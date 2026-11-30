@@ -28,6 +28,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=backend-lib.sh
 . "$ROOT/scripts/backend-lib.sh"
+# shellcheck source=age-lib.sh
+. "$ROOT/scripts/age-lib.sh"
 ENV_FILE="${MDB_ENV_FILE:-$MDB_HOME/.env}"
 [[ -f "$ENV_FILE" ]] || ENV_FILE="$ROOT/.env.example"
 
@@ -132,6 +134,19 @@ dump_or_fail() {
         rm -f "$out"
         log "FAILED: $what produced an empty file (no artifact kept)"
         return 1
+    fi
+    # MDB_BACKUP_ENCRYPT (design.md D-113): the dump becomes <name>.age, the
+    # plaintext goes, and the checksum is of the ciphertext -- so the off-site
+    # copy below only ever uploads ciphertext. A failed encryption keeps
+    # neither file: a plaintext dump left behind is what encryption is for.
+    if mdb_age_enabled "$ENV_FILE"; then
+        if ! mdb_age_encrypt "$ENV_FILE" "$out" "$out.age" || [[ ! -s "$out.age" ]]; then
+            rm -f "$out" "$out.age"
+            log "FAILED: encrypting $what (no artifact kept)"
+            return 1
+        fi
+        rm -f "$out"
+        out="$out.age"
     fi
     finish_artifact "$out"
 }

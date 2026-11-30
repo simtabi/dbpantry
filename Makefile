@@ -167,6 +167,10 @@ build: $(DBPANTRY) ## Build every image for this architecture (engines, cli, cad
 certs-renew: $(DBPANTRY) ## Rotate server certs with live reload (no downtime)
 	@$(DBPANTRY) certs renew
 
+.PHONY: backup-key
+backup-key: $(DBPANTRY) ## Make the age key pair that encrypts backups (MDB_BACKUP_ENCRYPT)
+	@$(DBPANTRY) backup key
+
 .PHONY: certs-trust
 certs-trust: $(DBPANTRY) ## Trust the web CA in this machine's store so browsers accept the UIs
 	@$(DBPANTRY) certs trust

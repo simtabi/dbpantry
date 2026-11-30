@@ -59,6 +59,9 @@ func (a *app) up(c *cobra.Command) error {
 		return a.upFormatted(c)
 	}
 	return a.runSteps(c,
+		// MDB_BACKUP_ENCRYPT=true with no public key gets its key pair here,
+		// before check-env would refuse it (design.md D-113); silent otherwise.
+		script("scripts/backup-key", "--heal"),
 		script("scripts/check-env", "--quiet"),
 		script("scripts/render-config"),
 		step{Args: []string{"scripts/gen-compose"}, Quiet: true},

@@ -21,6 +21,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=backend-lib.sh
 . "$ROOT/scripts/backend-lib.sh"
+# shellcheck source=age-lib.sh
+. "$ROOT/scripts/age-lib.sh"
 ENV_FILE="${MDB_ENV_FILE:-$MDB_HOME/.env}"
 [[ -f "$ENV_FILE" ]] || ENV_FILE="$ROOT/.env.example"
 
@@ -64,7 +66,9 @@ secret() {
 }
 
 # compress_ext is part of the contract the family hooks are written against.
-compress_ext() { case "$FILE" in *.zst) printf '.zst' ;; *) printf '' ;; esac; }
+# An encrypted dump (<name>.zst.age, design.md D-113) is judged by the name
+# inside the encryption.
+compress_ext() { case "${FILE%.age}" in *.zst) printf '.zst' ;; *) printf '' ;; esac; }
 
 # Engine operations come from the descriptor and its family hooks
 # (SPEC section 22.1); nothing below branches on an engine name.
@@ -96,6 +100,15 @@ else
        Nothing was changed. To restore it anyway: MDB_RESTORE_ALLOW_UNVERIFIED=yes"
 fi
 
+# An encrypted dump must open with the private key BEFORE the database is
+# dropped below: a missing or wrong key found mid-restore leaves it empty.
+if [[ "$FILE" == *.age ]]; then
+    age_err="$(mdb_age_check "$ENV_FILE" "$FILE" 2>&1)" \
+        || die "cannot decrypt $FILE; nothing was changed.
+       $age_err"
+    log "the private key opens $(basename "$FILE")"
+fi
+
 # -----------------------------------------------------------------------------
 # Confirmation
 # -----------------------------------------------------------------------------
@@ -109,12 +122,7 @@ if [[ "${CONFIRM:-}" != "yes" ]]; then
     [[ "$answer" == "$DB" ]] || die "confirmation did not match; nothing was changed"
 fi
 
-decompress() {
-    case "$FILE" in
-        *.zst) zstd -dc "$FILE" ;;
-        *)     cat "$FILE" ;;
-    esac
-}
+decompress() { mdb_dump_stream "$ENV_FILE" "$FILE"; }
 
 log "recreating database $DB"
 hook_recreate_database "$DB" || die "could not recreate $DB"

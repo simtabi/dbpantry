@@ -29,7 +29,7 @@ printf '%s %s|stdin=%s|profiles=%s|tags=%s|checks=%s\n' "${0#"$STUB_ROOT/"}" "$*
 exit "${STUB_EXIT:-0}"
 `
 	for _, s := range []string{
-		"init", "self-update", "check-env", "render-config", "gen-compose", "prod-overlay",
+		"init", "self-update", "backup-key", "check-env", "render-config", "gen-compose", "prod-overlay",
 		"runtime", "exposure-notice", "destroy", "new-project", "project", "backup", "verify-backups",
 		"restore", "pitr", "transfer", "upgrade", "ha", "certs", "certs-renew", "rotate-secrets",
 		"build", "scan", "lint.sh", "release-notes", "verify/run.sh",
@@ -116,8 +116,8 @@ func TestCommandsRunTheirScripts(t *testing.T) {
 		{[]string{"config", "validate"}, []string{"scripts/check-env " + p}},
 		{[]string{"config", "render"}, []string{"scripts/render-config " + p, "scripts/gen-compose " + p}},
 		{[]string{"config", "prod-overlay", ".env.prod"}, []string{"scripts/prod-overlay .env.prod" + p}},
-		{[]string{"up"}, []string{"scripts/check-env --quiet" + p, "scripts/render-config " + p, "scripts/gen-compose " + p, "scripts/certs --heal" + p, "scripts/runtime up" + p, "scripts/exposure-notice " + p}},
-		{[]string{"up", "--profiles", "pg,mysql"}, []string{"scripts/check-env --quiet|stdin=|profiles=pg,mysql|tags=|checks=", "scripts/render-config |stdin=|profiles=pg,mysql|tags=|checks=", "scripts/gen-compose |stdin=|profiles=pg,mysql|tags=|checks=", "scripts/certs --heal|stdin=|profiles=pg,mysql|tags=|checks=", "scripts/runtime up|stdin=|profiles=pg,mysql|tags=|checks=", "scripts/exposure-notice |stdin=|profiles=pg,mysql|tags=|checks="}},
+		{[]string{"up"}, []string{"scripts/backup-key --heal" + p, "scripts/check-env --quiet" + p, "scripts/render-config " + p, "scripts/gen-compose " + p, "scripts/certs --heal" + p, "scripts/runtime up" + p, "scripts/exposure-notice " + p}},
+		{[]string{"up", "--profiles", "pg,mysql"}, []string{"scripts/backup-key --heal|stdin=|profiles=pg,mysql|tags=|checks=", "scripts/check-env --quiet|stdin=|profiles=pg,mysql|tags=|checks=", "scripts/render-config |stdin=|profiles=pg,mysql|tags=|checks=", "scripts/gen-compose |stdin=|profiles=pg,mysql|tags=|checks=", "scripts/certs --heal|stdin=|profiles=pg,mysql|tags=|checks=", "scripts/runtime up|stdin=|profiles=pg,mysql|tags=|checks=", "scripts/exposure-notice |stdin=|profiles=pg,mysql|tags=|checks="}},
 		{[]string{"up", "--profile", "test"}, []string{"scripts/render-config " + p, "scripts/gen-compose " + p, "scripts/runtime up -f docker-compose.yml -f compose.engines.yml -f compose.test.yml" + p}},
 		{[]string{"down"}, []string{"scripts/runtime down" + p}},
 		{[]string{"status"}, []string{"scripts/runtime status" + p}},
@@ -154,6 +154,7 @@ func TestCommandsRunTheirScripts(t *testing.T) {
 		{[]string{"ha", "reinit", "--node", "patroni2"}, []string{"scripts/ha reinit --node patroni2" + p}},
 		{[]string{"pooler", "sync", "mysql"}, []string{"scripts/runtime compose restart mysql-pooler" + p}},
 		{[]string{"pooler", "sync", "mariadb"}, nil},
+		{[]string{"backup", "key"}, []string{"scripts/backup-key " + p}},
 		{[]string{"certs", "init"}, []string{"scripts/certs " + p}},
 		{[]string{"certs", "renew"}, []string{"scripts/certs-renew " + p}},
 		{[]string{"certs", "trust"}, []string{"scripts/certs --trust" + p}},
@@ -202,7 +203,7 @@ func TestScriptStatusPassesThrough(t *testing.T) {
 			t.Errorf("script exited %d, binary %d", want, code)
 		}
 	}
-	// A failing step stops the rest: up stops after check-env.
+	// A failing step stops the rest: up stops after its first step.
 	_, _, _, calls := runStub(t, root, log, []string{"STUB_EXIT=1"}, "", "up")
 	if len(calls) != 1 {
 		t.Fatalf("up ran %d step(s) after a failure: %v", len(calls), calls)

@@ -27,6 +27,7 @@ var wantTree = []string{
 	"api token ls",
 	"api token revoke",
 	"backup",
+	"backup key",
 	"backup run",
 	"backup verify",
 	"certs",

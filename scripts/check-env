@@ -14,6 +14,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=backend-lib.sh
 . "$ROOT/scripts/backend-lib.sh"
+# shellcheck source=age-lib.sh
+. "$ROOT/scripts/age-lib.sh"
 ENV_FILE="${MDB_ENV_FILE:-$MDB_HOME/.env}"
 QUIET=0
 [[ "${1:-}" == "--quiet" ]] && QUIET=1
@@ -533,17 +535,20 @@ fi
 # all -- two switches for one thing, free to disagree.
 
 # -----------------------------------------------------------------------------
-# 5b. Reserved settings: present in .env, implemented by nothing yet
+# 5b. Backup encryption (design.md D-113)
 # -----------------------------------------------------------------------------
-# MDB_BACKUP_ENCRYPT=true was set by init --prod, which then printed "backups
-# encrypted" over dumps that were plaintext. A warning rather than an error:
-# every .env.prod written by that init has it, and refusing to start a
-# running production stack over a switch that never did anything trades a
-# false claim for an outage. The warning is what removes the false claim.
-if [[ "$(get MDB_BACKUP_ENCRYPT)" == "true" ]]; then
-    warn "MDB_BACKUP_ENCRYPT=true does nothing: dumps are NOT encrypted, in
-       MDB_BACKUP_DIR or on S3 (nothing encrypts them yet). Set it to false and
-       encrypt the disk and the bucket; see docs/runbooks/operations.md (Backups)."
+# MDB_BACKUP_ENCRYPT=true encrypts every dump to MDB_BACKUP_AGE_RECIPIENT, so
+# it needs a valid public key: without one a backup would fail, and a typo'd
+# key would encrypt to nobody. `dbpantry up` creates the pair when encryption
+# is on and the key is missing (scripts/backup-key --heal), which is what keeps
+# an older .env.prod -- init --prod once wrote ENCRYPT=true while it did
+# nothing -- booting; run on its own, check-env says what is missing.
+if mdb_age_enabled "$ENV_FILE"; then
+    if [[ -z "$(mdb_age_recipients "$ENV_FILE")" ]]; then
+        err "MDB_BACKUP_ENCRYPT=true needs MDB_BACKUP_AGE_RECIPIENT (an age public key): run dbpantry backup key"
+    elif ! mdb_age_recipients_valid "$ENV_FILE"; then
+        err "MDB_BACKUP_AGE_RECIPIENT is not a list of age public keys (age1 followed by 58 characters)"
+    fi
 fi
 
 # -----------------------------------------------------------------------------

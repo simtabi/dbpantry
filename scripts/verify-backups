@@ -20,6 +20,8 @@ TW_VERIFY="mdb-throwaway-verify-${_mdb_tw_salt}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=backend-lib.sh
 . "$ROOT/scripts/backend-lib.sh"
+# shellcheck source=age-lib.sh
+. "$ROOT/scripts/age-lib.sh"
 cd "$ROOT" || exit 1
 
 ENV_FILE="${MDB_ENV_FILE:-$MDB_HOME/.env}"
@@ -98,7 +100,7 @@ for engine in $(engine_list); do
     IN_CONTAINER=0
     engine_exec() { shift; mdb_ctr exec -i "$c" "$@"; }
     secret() { printf '%s' "${TW_VERIFY}"; }
-    compress_ext() { case "$f" in *.zst) printf '.zst' ;; *) printf '' ;; esac; }
+    compress_ext() { case "${f%.age}" in *.zst) printf '.zst' ;; *) printf '' ;; esac; }
     engine_load_hooks || { log "$engine: no hooks"; failed=$(( failed + 1 )); continue; }
 
     ready=0
@@ -109,18 +111,25 @@ for engine in $(engine_list); do
     (( ready )) || { log "$engine: FAILED, throwaway container never became ready"
                      failed=$(( failed + 1 )); continue; }
 
+    # An encrypted dump that the private key does not open is a failed
+    # verification, said as such rather than as "0 rows" (design.md D-113).
+    if [[ "$f" == *.age ]] && ! age_err="$(mdb_age_check "$ENV_FILE" "$f" 2>&1)"; then
+        log "$engine: FAILED, $age_err"
+        failed=$(( failed + 1 )); continue
+    fi
+
     # PostgreSQL roles live only in the globals dump; restoring data without
     # them produces broken grants.
     if [ -n "${MDB_ENGINE_DUMP_GLOBALS:-}" ]; then
         globals="$(find "$BACKUP_DIR" -maxdepth 1 -name "${engine}_globals_*" ! -name '*.sha256' | sort | tail -1)"
         if [ -n "$globals" ]; then
-            zstd -dc "$globals" 2>/dev/null | mdb_ctr exec -i "$c" psql -U postgres -q >/dev/null 2>&1 || true
+            mdb_dump_stream "$ENV_FILE" "$globals" 2>/dev/null | mdb_ctr exec -i "$c" psql -U postgres -q >/dev/null 2>&1 || true
             log "restored globals from $(basename "$globals")"
         fi
     fi
 
     hook_recreate_database "$db" >/dev/null 2>&1 || true
-    zstd -dc "$f" 2>/dev/null | hook_restore_database "$db" >/dev/null 2>&1 || true
+    mdb_dump_stream "$ENV_FILE" "$f" 2>/dev/null | hook_restore_database "$db" >/dev/null 2>&1 || true
 
     rows="$(hook_row_count "$db" 2>/dev/null || echo 0)"
     objects="$(hook_object_count "$db" 2>/dev/null || echo 0)"
