@@ -111,6 +111,10 @@ fi
 mv "$id_file.away" "$id_file"
 vinfo "restore without the private key refuses and names keys/backup.age-identity"
 
-# 6. verify-backups restores the encrypted dumps into throwaway containers.
+# 6. verify-backups restores the encrypted dumps into throwaway containers. It
+# proves the newest dump of each engine, and refuses one of an empty database;
+# the scheduled sidecar dumps the empty postgres database at start, so those
+# scratch dumps go first.
+find "$dumps" -maxdepth 1 -name 'pg_postgres_*' -delete
 out="$(scratch_run make verify-backups 2>&1)" || vfail "verify-backups failed on encrypted dumps: $(tail -8 <<< "$out")"
 vinfo "verify-backups restores the encrypted dumps"
