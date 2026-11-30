@@ -386,6 +386,18 @@ mdb_export_caddy_config_hash() {
         MDB_CADDY_CONFIG_HASH=""
     fi
     export MDB_CADDY_CONFIG_HASH
+    # Prometheus reads its config and rules once, at start, the same way
+    # (design.md D-115): MDB_PROMETHEUS_CONFIG_HASH labels its service.
+    files=()
+    for f in "$home/config/prometheus/prometheus.yml" "${MDB_RT_ROOT:-.}/config/prometheus/rules.yml"; do
+        [[ -f "$f" ]] && files+=("$f")
+    done
+    if (( ${#files[@]} )); then
+        MDB_PROMETHEUS_CONFIG_HASH="$(cat "${files[@]}" | cksum | awk '{print $1 "-" $2}')"
+    else
+        MDB_PROMETHEUS_CONFIG_HASH=""
+    fi
+    export MDB_PROMETHEUS_CONFIG_HASH
 }
 
 # `compose up -d --wait` where the implementation has --wait, otherwise up -d

@@ -86,8 +86,14 @@ pgadmin.${MDB_UI_DOMAIN:-db.localhost} {
 	reverse_proxy pgadmin:80
 }
 
+# The monitoring profile's Prometheus (design.md D-115); 502 when it is off.
+prometheus.${MDB_UI_DOMAIN:-db.localhost} {
+	import mdb_ui
+	reverse_proxy prometheus:9090
+}
+
 # http:// on the published HTTP port goes to https:// on the published HTTPS
 # port ({host} carries no port).
-http://adminer.${MDB_UI_DOMAIN:-db.localhost}, http://pma.${MDB_UI_DOMAIN:-db.localhost}, http://pgadmin.${MDB_UI_DOMAIN:-db.localhost} {
+http://adminer.${MDB_UI_DOMAIN:-db.localhost}, http://pma.${MDB_UI_DOMAIN:-db.localhost}, http://pgadmin.${MDB_UI_DOMAIN:-db.localhost}, http://prometheus.${MDB_UI_DOMAIN:-db.localhost} {
 	redir https://{host}:${MDB_CADDY_HTTPS_PORT:-443}{uri} permanent
 }

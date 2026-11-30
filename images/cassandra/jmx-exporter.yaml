@@ -1,0 +1,19 @@
+# The Prometheus JMX exporter agent's configuration for Cassandra (design.md
+# D-115). Cassandra's metrics MBeans and the JVM's memory and GC, under
+# lowercase names (org_apache_cassandra_metrics_...).
+#
+# The per-table MBeans are left out: Table and its legacy alias ColumnFamily
+# were 33,000 of the 40,000 series on an empty 5.0 node, every scrape, and they
+# grow with each table. Keyspace-level, client request, compaction, commit log,
+# thread pool and cache metrics stay.
+lowercaseOutputName: true
+lowercaseOutputLabelNames: true
+includeObjectNames:
+  - "org.apache.cassandra.metrics:*"
+  - "java.lang:type=Memory"
+  - "java.lang:type=GarbageCollector,*"
+excludeObjectNames:
+  - "org.apache.cassandra.metrics:type=Table,*"
+  - "org.apache.cassandra.metrics:type=ColumnFamily,*"
+rules:
+  - pattern: ".*"

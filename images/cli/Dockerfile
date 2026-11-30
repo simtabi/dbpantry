@@ -38,6 +38,12 @@ ARG AGE_VERSION=1.3.2
 RUN build-go-tool age https://github.com/FiloSottile/age "v${AGE_VERSION}" ./cmd/age /out/age \
  && build-go-tool age-keygen https://github.com/FiloSottile/age "v${AGE_VERSION}" ./cmd/age-keygen /out/age-keygen
 
+# Percona's MongoDB exporter (design.md D-115), run by the mongodb-exporter
+# service from this image, so it can read its password from a secret file
+# rather than from the container's environment.
+ARG MONGODB_EXPORTER_VERSION=0.54.0
+RUN build-go-tool mongodb_exporter https://github.com/percona/mongodb_exporter "v${MONGODB_EXPORTER_VERSION}" . /out/mongodb_exporter
+
 FROM ${BASE_IMAGE}
 
 ARG PG_CLIENT_VERSION=17
@@ -104,7 +110,7 @@ RUN set -eux; \
 
 # rclone for S3-compatible targets, matching the engine images' version.
 # rclone from the gotools stage (design.md D-51).
-COPY --from=gotools /out/rclone /out/age /out/age-keygen /usr/local/bin/
+COPY --from=gotools /out/rclone /out/age /out/age-keygen /out/mongodb_exporter /usr/local/bin/
 RUN set -eux; rclone version | head -1
 
 # The toolkit scripts, so backup/restore/new-project are available here too.

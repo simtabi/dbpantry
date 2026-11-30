@@ -218,7 +218,7 @@ func lastVerify(home string) *dashboard.VerifyResult {
 
 // webUIs are the browser front ends the ui profile serves behind Caddy, for
 // the ones whose service is running (Caddyfile.tmpl: adminer., pma.,
-// pgadmin. under MDB_UI_DOMAIN).
+// pgadmin. and, with the monitoring profile, prometheus. under MDB_UI_DOMAIN).
 func webUIs(s *config.Settings, up func(string) bool) []dashboard.WebUI {
 	domain := s.Effective("MDB_UI_DOMAIN")
 	if domain == "" {
@@ -233,6 +233,7 @@ func webUIs(s *config.Settings, up func(string) bool) []dashboard.WebUI {
 		{"adminer", "Adminer", "adminer"},
 		{"phpmyadmin", "phpMyAdmin", "pma"},
 		{"pgadmin", "pgAdmin", "pgadmin"},
+		{"prometheus", "Prometheus", "prometheus"},
 	} {
 		if up(u.service) {
 			out = append(out, dashboard.WebUI{Name: u.name, URL: fmt.Sprintf("https://%s.%s%s/", u.host, domain, port)})

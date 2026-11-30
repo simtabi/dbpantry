@@ -43,6 +43,7 @@ MDB_ENGINE_PORT=6379
 MDB_ENGINE_HOST_PORT_DEFAULT=6379
 MDB_ENGINE_DATA_DIR=/data
 MDB_ENGINE_USER=redis
+# @credential-literal-exempt: the secret FILE's name under secrets/, not a secret
 MDB_ENGINE_ROOT_SECRET=redis_root_password.txt
 MDB_ENGINE_ROOT_PW_ENV=REDIS_PASSWORD_FILE
 MDB_ENGINE_ADMIN_USER=default
@@ -53,9 +54,13 @@ MDB_ENGINE_DUMP='redis-cli --rdb'
 MDB_ENGINE_RESTORE='redis-cli'
 MDB_ENGINE_BACKUP_EXT=rdb
 
+# @credential-literal-exempt: the name of an auth method, not a password
 MDB_ENGINE_AUTH_METHOD=requirepass
 MDB_ENGINE_TLS_ALWAYS=false
 # MDB_ENGINE_ROTATE_SECRETS=true once scripts/rotate-secrets can ALTER its passwords
+# host:port of its metrics on the stack network, for the monitoring profile's
+# Prometheus (scripts/gen-prometheus); leave empty when it has no exporter
+MDB_ENGINE_METRICS=
 
 MDB_ENGINE_POOLING=driver
 MDB_ENGINE_POOLING_RATIONALE='clients multiplex over one connection'

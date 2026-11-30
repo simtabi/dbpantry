@@ -84,6 +84,19 @@ RUN set -eux; \
         replace-jars /usr/local/share/mdb/cassandra-jars.tsv "$series" "${CASSANDRA_HOME:?}/lib"; \
     cassandra -v
 
+# The Prometheus JMX exporter agent (design.md D-115): scripts/run-engine.sh
+# loads it when MDB_CASSANDRA_METRICS is true (the default), serving Cassandra's
+# metrics on :9404 inside the stack's network for the monitoring profile.
+# Downloaded through mdb-fetch, so its digest is checked against
+# _shared/supply/checksums.txt.
+ARG JMX_EXPORTER_VERSION=1.7.0
+RUN set -eux; \
+    mkdir -p /opt/mdb; \
+    mdb-fetch "https://github.com/prometheus/jmx_exporter/releases/download/${JMX_EXPORTER_VERSION}/jmx_prometheus_javaagent-${JMX_EXPORTER_VERSION}.jar" \
+        /opt/mdb/jmx_prometheus_javaagent.jar; \
+    chmod 0644 /opt/mdb/jmx_prometheus_javaagent.jar
+COPY cassandra/jmx-exporter.yaml /etc/mdb/jmx-exporter.yaml
+
 # gosu from the gotools stage (design.md D-51). gosu replaces
 # the base image's copy in place, so its entrypoint keeps calling the same path.
 COPY --from=gotools /out/gosu /usr/local/bin/
