@@ -49,8 +49,13 @@ metrics() {
 # await_metric SERVICE PORT REGEX WHAT
 await_metric() {
     local i
+    local out
     for (( i = 0; i < 60; i++ )); do
-        metrics "$1" "$2" 2>/dev/null | grep -qE "$3" && return 0
+        # Read whole, then match: piped into grep -q, a large page (Cassandra
+        # serves thousands of series) has its writer killed by SIGPIPE at the
+        # first match, which pipefail reports as a failure.
+        out="$(metrics "$1" "$2" 2>/dev/null || true)"
+        grep -qE "$3" <<< "$out" && return 0
         sleep 3
     done
     # The exporter's own account of why, which the metric alone does not give.
@@ -107,6 +112,10 @@ vinfo "Prometheus loaded the dbpantry alert rules"
 
 # 5. Prometheus publishes no host port: it is on the stack's network (and
 # behind Caddy with the ui profile), like the exporters.
-[[ -z "$(scratch_call mdb_compose port prometheus 9090 2>/dev/null)" ]] \
-    || vfail "Prometheus publishes a host port"
+# The container's own bindings: `compose port` prints ":0" for an exposed but
+# unpublished port, so its output is not a test.
+id="$(scratch_call mdb_compose ps -q prometheus | head -1)"
+[[ -n "$id" ]] || vfail "no prometheus container"
+bindings="$(mdb_ctr inspect -f '{{json .NetworkSettings.Ports}}' "$id" 2>/dev/null)"
+grep -q 'HostPort' <<< "$bindings" && vfail "Prometheus publishes a host port: $bindings"
 vinfo "Prometheus publishes nothing to the host"
