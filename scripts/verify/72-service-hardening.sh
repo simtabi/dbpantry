@@ -33,7 +33,9 @@ rsync -a --exclude /.git --exclude /backups --exclude /secrets --exclude /certs 
 cp "$MDB_ROOT/.env.example" "$s/.env"
 ( cd "$s" && MDB_ENV_FILE="$s/.env" scripts/gen-compose >/dev/null ) || vfail "gen-compose failed"
 
-profiles=(pg mysql mariadb mongodb cassandra pg-pooler mysql-pooler mariadb-pooler ui backup metrics ha ha-pooler prod)
+# metrics is listed with what scripts/profiles expands it to (D-115), and
+# monitoring adds Prometheus, so every exporter and Prometheus are inspected.
+profiles=(pg mysql mariadb mongodb cassandra pg-pooler mysql-pooler mariadb-pooler ui backup metrics pg-metrics mysql-metrics mariadb-metrics mongodb-metrics monitoring ha ha-pooler prod)
 files=(docker-compose.yml compose.engines.yml compose.proxy.yml compose.ha.yml compose.prod.yml compose.prod.engines.yml)
 args=()
 for f in "${files[@]}"; do args+=(-f "$s/$f"); done

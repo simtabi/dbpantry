@@ -54,8 +54,16 @@ need_file "$MDB_ROOT/docker-compose.yml"
 
 # In a stack of its own (scratch_stack). It used to boot the operator's project
 # and `make down` it at exit, stopping every service there.
-scratch_stack "pg,metrics"
-scratch_up || vfail "make up PROFILES=pg,metrics failed"
+scratch_stack "pg,mysql,metrics"
+scratch_up || vfail "make up PROFILES=pg,mysql,metrics failed"
+# The metrics profile starts the exporters of the selected engines only
+# (design.md D-115: each has its engine's profile, which scripts/profiles
+# expands): pg's and mysql's here, never mariadb's or mongodb's.
+for svc in mariadb-exporter mongodb-exporter; do
+    [[ -z "$(scratch_call mdb_compose ps -q "$svc" 2>/dev/null)" ]] \
+        || vfail "$svc started, though its engine is not in the profiles"
+done
+vinfo "only the selected engines' exporters start under metrics"
 
 wait_for 60 "the pg-exporter service" scratch_call mdb_service_running pg-exporter
 
