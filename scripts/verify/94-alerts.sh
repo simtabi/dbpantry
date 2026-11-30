@@ -119,3 +119,11 @@ for e in backup.stale cert.expiring service.down; do
     (( $(received "$e") > 0 )) || vfail "watch raised no $e alert: $(cat "$got")"
 done
 vinfo "watch raises backup.stale, cert.expiring and service.down, and exits 1"
+
+# 7. A verification that proves nothing is a failure and an alert, not a log
+# line on a schedule nobody reads.
+mv "$home/backups" "$home/backups.away" && mkdir "$home/backups"
+add_cleanup "rm -rf '$home/backups'; mv '$home/backups.away' '$home/backups' 2>/dev/null || true"
+scratch_run make verify-backups >/dev/null 2>&1 && vfail "verify-backups with no dumps succeeded"
+await backup.verify_failed 20
+vinfo "a verify-backups run that proves nothing raises backup.verify_failed"
