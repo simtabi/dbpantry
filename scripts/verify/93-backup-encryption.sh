@@ -108,8 +108,11 @@ if out="$(scratch_run make restore ENGINE=pg DB=enc_sidecar FILE="$f" CONFIRM=ye
     vfail "a restore of an encrypted dump succeeded with no private key"
 fi
 [[ "$out" == *backup.age-identity* ]] || vfail "the refusal does not name the private key file: $(tail -3 <<< "$out")"
+# The key is checked before the database is dropped: it must be untouched.
+[[ "$(rows enc_sidecar)" == 200 ]] \
+    || vfail "a restore refused for a missing key still changed the database ($(rows enc_sidecar) rows, expected 200)"
 mv "$id_file.away" "$id_file"
-vinfo "restore without the private key refuses and names keys/backup.age-identity"
+vinfo "restore without the private key refuses before touching the database, and names keys/backup.age-identity"
 
 # 6. verify-backups restores the encrypted dumps into throwaway containers. It
 # proves the newest dump of each engine, and refuses one of an empty database;
