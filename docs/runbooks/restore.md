@@ -38,6 +38,11 @@ Before anything is touched it checks the dump against the `.sha256` that
 made by hand and trust, restore it anyway with
 `MDB_RESTORE_ALLOW_UNVERIFIED=yes make restore ...`.
 
+An encrypted dump (`*.age`) is opened with the private key in `keys/backup.age-identity`
+(or `MDB_BACKUP_AGE_IDENTITY_FILE`) **before** the database is dropped, so a missing or wrong key
+is refused with nothing changed. Restoring on another machine: copy the private key there first,
+from wherever you keep it off the server.
+
 Without `FILE=`, it lists what is available and asks.
 
 ## Restore into a copy instead

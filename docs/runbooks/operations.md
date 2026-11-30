@@ -207,11 +207,23 @@ files in the directory are left alone. That includes the backup checks in
 enforced today: `MDB_BACKUP_RETAIN_WEEKLY` and `MDB_BACKUP_RETAIN_MONTHLY` are
 read by nothing yet.
 
-Dumps are compressed and checksummed, **not encrypted**, both in `MDB_BACKUP_DIR` and in the copy
-pushed to S3. `MDB_BACKUP_ENCRYPT` is reserved: `true` does nothing, and `make check-env` warns
-when it is set (a warning, so an existing `.env.prod` from an older `init --prod` still starts).
-Encrypt the bucket on the provider side and keep `backups/` on an encrypted disk. The PITR
-repository is different: pgBackRest encrypts it before it leaves the machine.
+Dumps are compressed and checksummed, and with `MDB_BACKUP_ENCRYPT=true` encrypted with
+[age](https://github.com/FiloSottile/age) before they are kept or pushed to S3 (design.md D-113).
+`init --prod` turns it on. Each dump becomes `<name>.age`, no plaintext is left beside it, and the
+`.sha256` is of the ciphertext.
+
+- **The public key** is `MDB_BACKUP_AGE_RECIPIENT` in `.env`. It is not secret, so the backup
+  sidecars hold it. You can put your own public key there and keep the private key off the
+  server altogether.
+- **The private key** is `keys/backup.age-identity` (0600), outside `secrets/`, which the backup
+  sidecars mount, so no container ever sees it. Only `make restore` and `make verify-backups`
+  read it, on the host. **Copy it off the machine** (a password manager): without it no encrypted
+  dump can be restored, and anyone holding it can read them all.
+- `make backup-key` (`dbpantry backup key`) makes the pair and never replaces an existing private
+  key. `make up` makes one when encryption is on and the public key is missing.
+- age runs on the host when it has one, otherwise in the `cli` image (`MDB_BACKUP_AGE_TOOL`).
+
+The PITR repository is encrypted separately: pgBackRest encrypts it before it leaves the machine.
 
 Two things that are not optional on a server:
 

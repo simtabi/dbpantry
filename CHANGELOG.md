@@ -34,6 +34,10 @@ waiving them.
   at once.
 
 ### Added
+- **Backups are encrypted** (D-113): with `MDB_BACKUP_ENCRYPT=true`, which `init --prod` now sets, every dump
+  is encrypted with age to `MDB_BACKUP_AGE_RECIPIENT` before it is kept or pushed to S3, and no plaintext is left.
+  The private key (`keys/backup.age-identity`) never reaches a container; restore and `verify-backups` use it on
+  the host. `dbpantry backup key` (`make backup-key`) makes the pair, and `up` makes one when it is missing.
 - **The tool generates its own web CA, and `dbpantry certs trust` makes browsers accept the UIs** (D-112).
   `scripts/certs` writes `certs/web/`, a root name-constrained to localhost names plus an intermediate that
   Caddy issues every UI's certificate from; `certs trust` (`make certs-trust`) installs the root once in the
@@ -208,6 +212,9 @@ waiving them.
   exist and is not a known generated file.
 
 ### Changed
+- **`MDB_BACKUP_ENCRYPT=true` is no longer a no-op.** It was reserved and only warned; it now encrypts, and
+  `check-env` refuses it without a valid public key. An `.env.prod` from an older `init --prod` that has it set
+  gets a key pair on its next `up` (keep `keys/backup.age-identity` off the machine).
 - **The release ships the `dbpantry` binary.** `release.yml` now publishes through `simtabi/.github`'s
   shared `go-release.yml`: the binary for Linux, macOS (plus a universal build), Windows and FreeBSD on
   amd64 and arm64, each with the kit inside (`make kit` runs first), the source archive, checksums,

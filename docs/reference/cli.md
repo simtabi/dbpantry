@@ -108,6 +108,7 @@ These follow the table dbpantry shares with mesobia (refactor plan §7). Codes 2
 | `project rotate --name N [--engine E] [--confirm N] [--no-pooler-sync]` | `scripts/new-project --rotate`: new passwords for both roles, set on the engine before the password files are replaced; then `pooler sync` | none |
 | `project drop --name N [--engine E] [--confirm N] [--no-pooler-sync]` | `scripts/project drop`: the database, both roles, their password files and client certificate; backups are kept. Only a project with a password file, never a reserved name, never while the engine is not answering; then `pooler sync` | none |
 | `backup run (--engine E [--db D] \| --all)` | `scripts/backup` | `backup`, `backup-all` |
+| `backup key` | `scripts/backup-key` | `backup-key` |
 | `backup verify` | `scripts/verify-backups` | `verify-backups` |
 | `restore --engine --db --file [--confirm DB]` | `scripts/restore` | `restore` |
 | `pitr info\|backup\|restore` | `scripts/pitr` | `pitr-info`, `pitr-backup`, `pitr-restore` |
