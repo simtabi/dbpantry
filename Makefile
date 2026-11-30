@@ -171,6 +171,10 @@ certs-renew: $(DBPANTRY) ## Rotate server certs with live reload (no downtime)
 backup-key: $(DBPANTRY) ## Make the age key pair that encrypts backups (MDB_BACKUP_ENCRYPT)
 	@$(DBPANTRY) backup key
 
+.PHONY: watch
+watch: $(DBPANTRY) ## Check once for down engines, stale backups, expiring certs, low disk; alert on each
+	@$(DBPANTRY) watch
+
 .PHONY: certs-trust
 certs-trust: $(DBPANTRY) ## Trust the web CA in this machine's store so browsers accept the UIs
 	@$(DBPANTRY) certs trust

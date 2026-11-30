@@ -21,6 +21,7 @@ render	config render	47	3
 certs	certs init	12,20	3
 certs-renew	certs renew	12,68	3
 backup-key	backup key	93	3
+watch	watch	94	3
 certs-trust	certs trust	18,92	3
 certs-untrust	certs untrust	92	3
 rotate-secrets	secrets rotate	57	3	then pooler sync for mirroring poolers (N8)

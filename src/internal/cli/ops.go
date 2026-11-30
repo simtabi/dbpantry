@@ -299,3 +299,18 @@ func (a *app) devCmd() *cobra.Command {
 	cmd.AddCommand(lint, notes)
 	return cmd
 }
+
+func (a *app) watchCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "watch",
+		Short: "Check once for what must not fail silently, and alert on each problem (exit 1 when any)",
+		Long: `One pass over the stack (scripts/watch, design.md D-114): engines in the
+active profiles that are down or unhealthy, backups older than
+MDB_ALERT_BACKUP_MAX_AGE_HOURS, certificates expiring within MDB_ALERT_CERT_DAYS,
+and a backup disk below MDB_ALERT_DISK_MIN_FREE_PCT. Each problem is an alert to
+MDB_ALERT_WEBHOOK_URL (scripts/alert). Exits 1 when it raised any, so a
+scheduler can tell. Schedule it with cron, a systemd timer or launchd.`,
+		Args: cobra.NoArgs,
+		RunE: func(c *cobra.Command, _ []string) error { return a.runSteps(c, script("scripts/watch")) },
+	}
+}

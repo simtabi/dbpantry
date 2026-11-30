@@ -97,6 +97,9 @@ gen_secret pgbouncer_password.txt
 # The PITR repository is encrypted before it leaves the machine, so the
 # passphrase is generated up front rather than when someone enables S3.
 gen_secret pgbackrest_cipher_passphrase.txt
+# The bearer token alerts carry to MDB_ALERT_WEBHOOK_URL (scripts/alert,
+# design.md D-114), so a receiver can tell them from anyone else's POST.
+gen_secret alert_webhook_token.txt
 
 gen_secret proxysql_admin_password.txt
 gen_secret proxysql_monitor_password.txt

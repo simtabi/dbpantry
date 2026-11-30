@@ -29,7 +29,7 @@ printf '%s %s|stdin=%s|profiles=%s|tags=%s|checks=%s\n' "${0#"$STUB_ROOT/"}" "$*
 exit "${STUB_EXIT:-0}"
 `
 	for _, s := range []string{
-		"init", "self-update", "backup-key", "check-env", "render-config", "gen-compose", "prod-overlay",
+		"init", "self-update", "backup-key", "watch", "alert", "check-env", "render-config", "gen-compose", "prod-overlay",
 		"runtime", "exposure-notice", "destroy", "new-project", "project", "backup", "verify-backups",
 		"restore", "pitr", "transfer", "upgrade", "ha", "certs", "certs-renew", "rotate-secrets",
 		"build", "scan", "lint.sh", "release-notes", "verify/run.sh",
@@ -155,6 +155,7 @@ func TestCommandsRunTheirScripts(t *testing.T) {
 		{[]string{"pooler", "sync", "mysql"}, []string{"scripts/runtime compose restart mysql-pooler" + p}},
 		{[]string{"pooler", "sync", "mariadb"}, nil},
 		{[]string{"backup", "key"}, []string{"scripts/backup-key " + p}},
+		{[]string{"watch"}, []string{"scripts/watch " + p}},
 		{[]string{"certs", "init"}, []string{"scripts/certs " + p}},
 		{[]string{"certs", "renew"}, []string{"scripts/certs-renew " + p}},
 		{[]string{"certs", "trust"}, []string{"scripts/certs --trust" + p}},

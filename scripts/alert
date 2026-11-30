@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+#
+# Raise an alert (design.md D-114): the one way a script, a backup sidecar or
+# `dbpantry watch` tells someone that something needs them.
+#
+# Usage: scripts/alert EVENT SUMMARY [DETAIL]
+#   EVENT    a dotted name: backup.failed, disk.low, backup.stale,
+#            cert.expiring, service.down, service.unhealthy ...
+#   SUMMARY  one line a person reads first
+#   DETAIL   optional, more lines
+#
+# Always written to stderr. With MDB_ALERT_WEBHOOK_URL set, also POSTed there as
+# JSON: event, summary, detail, host, project, time, and `text` (summary and
+# host), which Slack, Mattermost and Discord-compatible incoming webhooks show
+# as is. When secrets/alert_webhook_token.txt exists the request carries
+# `Authorization: Bearer <token>`, passed to curl in a header FILE, so the token
+# never appears on a command line. MDB_BACKUP_NOTIFY_URL, the older backup-only
+# setting, receives every alert too.
+#
+# Alerting never fails its caller: an unreachable receiver is reported on
+# stderr and the exit status is still 0, so a backup is not lost to a webhook.
+
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=env-lib.sh
+. "$ROOT/scripts/env-lib.sh"
+ENV_FILE="${MDB_ENV_FILE:-$MDB_HOME/.env}"
+[[ -f "$ENV_FILE" ]] || ENV_FILE="$ROOT/.env.example"
+
+event="${1:?usage: scripts/alert EVENT SUMMARY [DETAIL]}"
+summary="${2:?usage: scripts/alert EVENT SUMMARY [DETAIL]}"
+detail="${3:-}"
+
+get() { mdb_env_get "$1" "$ENV_FILE"; }
+project="$(get COMPOSE_PROJECT_NAME)"; project="${project:-mdb}"
+host="$(hostname 2>/dev/null || printf unknown)"
+when="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+
+printf '[alert] %s: %s (%s, %s)\n' "$event" "$summary" "$project" "$host" >&2
+[[ -n "$detail" ]] && printf '%s\n' "$detail" | sed 's/^/[alert]   /' >&2
+
+# JSON string escaping for the fields above: backslash, quote, control chars.
+json() {
+    local s="$1"
+    s="${s//\\/\\\\}"; s="${s//\"/\\\"}"
+    s="${s//$'\n'/\\n}"; s="${s//$'\r'/\\r}"; s="${s//$'\t'/\\t}"
+    printf '"%s"' "$s"
+}
+body="{\"event\": $(json "$event"), \"summary\": $(json "$summary"), \"detail\": $(json "$detail"), \"host\": $(json "$host"), \"project\": $(json "$project"), \"time\": $(json "$when"), \"text\": $(json "dbpantry $event on $host ($project): $summary")}"
+
+urls=()
+for k in MDB_ALERT_WEBHOOK_URL MDB_BACKUP_NOTIFY_URL; do
+    u="$(get "$k")"
+    [[ -n "$u" ]] && urls+=("$u")
+done
+(( ${#urls[@]} )) || exit 0
+command -v curl >/dev/null 2>&1 || { printf '[alert] curl is not installed; the alert was not sent\n' >&2; exit 0; }
+
+# The token, from the container's /run/secrets or the home's secrets/.
+token_file="$MDB_HOME/secrets/alert_webhook_token.txt"
+[[ "${MDB_IN_CONTAINER:-0}" == 1 ]] && token_file=/run/secrets/alert_webhook_token.txt
+hdr="$(mktemp "${TMPDIR:-/tmp}/mdb-alert.XXXXXX")" || exit 0
+trap 'rm -f "$hdr"' EXIT
+printf 'Content-Type: application/json\n' > "$hdr"
+if [[ -r "$token_file" ]]; then
+    printf 'Authorization: Bearer %s\n' "$(tr -d '\n' < "$token_file")" >> "$hdr"
+fi
+
+for u in "${urls[@]}"; do
+    if ! curl -fsS --max-time 15 -X POST -H "@$hdr" --data-binary "$body" "$u" >/dev/null 2>&1; then
+        printf '[alert] could not deliver to %s\n' "${u%%\?*}" >&2
+    fi
+done
+exit 0

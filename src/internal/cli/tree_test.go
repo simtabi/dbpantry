@@ -108,6 +108,7 @@ var wantTree = []string{
 	"upgrade",
 	"verify",
 	"version",
+	"watch",
 }
 
 func newRoot() *cobra.Command {

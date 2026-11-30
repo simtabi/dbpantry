@@ -153,15 +153,21 @@ for engine in $(engine_list); do
 done
 
 printf '\n'
+# Every way this run can end without proof raises backup.verify_failed
+# (design.md D-114): a scheduled verification nobody reads is no verification.
+verify_failed() {
+    "$ROOT/scripts/alert" backup.verify_failed "$1" "scripts/verify-backups in ${BACKUP_DIR#"$ROOT"/}" || true
+    die "$1"
+}
 if (( failed )); then
-    die "$failed engine(s) failed restore verification"
+    verify_failed "$failed engine(s) failed restore verification"
 fi
 if (( ! verified )); then
     if (( empty )); then
-        die "$empty engine(s) restored only empty databases; nothing was actually proven.
+        verify_failed "$empty engine(s) restored only empty databases; nothing was actually proven.
        Back up a database that has data before trusting this."
     fi
-    die "nothing was verified: no backups found in ${BACKUP_DIR#"$ROOT"/}"
+    verify_failed "nothing was verified: no backups found in ${BACKUP_DIR#"$ROOT"/}"
 fi
 (( empty )) && log "$empty engine(s) had an empty source database (not counted either way)"
 

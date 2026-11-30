@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+#
+# One pass over what should never fail silently (design.md D-114): each
+# problem raises an alert (scripts/alert), and the exit status is 1 when there
+# was any, 0 when all is well. `dbpantry watch` runs this; schedule it
+# (cron, a systemd timer, launchd) to watch continuously.
+#
+# Checked:
+#   services  every engine in the active profiles is running, and none is
+#             unhealthy (service.down, service.unhealthy)
+#   backups   the newest dump of each running engine is younger than
+#             MDB_ALERT_BACKUP_MAX_AGE_HOURS (backup.stale). Checked when that is
+#             set, or when the backup profile is on (then twice the backup
+#             interval), so a development stack with no scheduled backups is
+#             not nagged.
+#   certs     the toolkit CA, each engine and pooler certificate and the web CA
+#             expire later than MDB_ALERT_CERT_DAYS from now (default 21;
+#             cert.expiring)
+#   disk      the backup disk has at least MDB_ALERT_DISK_MIN_FREE_PCT free
+#             (default 10; disk.low)
+#
+# A setting in the environment wins over .env, as elsewhere.
+
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=backend-lib.sh
+. "$ROOT/scripts/backend-lib.sh"
+# shellcheck source=engine-lib.sh
+. "$ROOT/scripts/engine-lib.sh"
+ENV_FILE="${MDB_ENV_FILE:-$MDB_HOME/.env}"
+[[ -f "$ENV_FILE" ]] || ENV_FILE="$ROOT/.env.example"
+
+# setting KEY DEFAULT -- the environment, else .env, else DEFAULT.
+setting() {
+    local v="${!1:-}"
+    [[ -n "$v" ]] || v="$(mdb_env_get "$1" "$ENV_FILE")"
+    printf '%s' "${v:-$2}"
+}
+problems=0
+alert() { problems=$(( problems + 1 )); "$ROOT/scripts/alert" "$@" || true; }
+log() { printf '[watch] %s\n' "$*"; }
+
+profiles=",$(setting MDB_PROFILES pg),"
+running="$( ( cd "$ROOT" && mdb_be_running ) 2>/dev/null || true )"
+
+# --- services -------------------------------------------------------------------
+for e in $(engine_list); do
+    [[ "$profiles" == *",$e,"* ]] || continue
+    if ! printf '%s\n' "$running" | grep -qx "$e"; then
+        alert service.down "$e is not running" "it is in MDB_PROFILES; start it with dbpantry up"
+        continue
+    fi
+    h="$(mdb_svc_health "$e" 2>/dev/null || true)"
+    [[ "$h" == unhealthy ]] && alert service.unhealthy "$e is unhealthy" "see dbpantry logs $e"
+done
+
+# --- backups --------------------------------------------------------------------
+max_age="$(setting MDB_ALERT_BACKUP_MAX_AGE_HOURS "")"
+if [[ -z "$max_age" && "$profiles" == *",backup,"* ]]; then
+    interval="$(setting MDB_BACKUP_INTERVAL_SECONDS 86400)"
+    max_age=$(( interval * 2 / 3600 ))
+fi
+if [[ "$max_age" =~ ^[0-9]+$ ]]; then
+    dir="$(mdb_backup_dir "$MDB_HOME" "$ENV_FILE")"
+    for e in $(engine_list); do
+        [[ "$profiles" == *",$e,"* ]] || continue
+        newest="$(find "$dir" -maxdepth 1 -type f -name "${e}_*" ! -name '*.sha256' ! -name '*globals*' -mmin "-$(( max_age * 60 ))" 2>/dev/null | head -1)"
+        if [[ -z "$newest" ]]; then
+            last="$(find "$dir" -maxdepth 1 -type f -name "${e}_*" ! -name '*.sha256' ! -name '*globals*' 2>/dev/null | sort | tail -1)"
+            alert backup.stale "no $e backup in the last ${max_age}h" "newest: ${last:+$(basename "$last")}${last:-none} in $dir"
+        fi
+    done
+fi
+
+# --- certificates ---------------------------------------------------------------
+days="$(setting MDB_ALERT_CERT_DAYS 21)"
+if command -v openssl >/dev/null 2>&1 && [[ "$days" =~ ^[0-9]+$ ]]; then
+    certs="$MDB_HOME/certs"
+    for c in "$certs/ca.crt" "$certs"/*/server.crt "$certs/pooler/client.crt" \
+             "$certs/web/root.crt" "$certs/web/intermediate.crt"; do
+        [[ -s "$c" ]] || continue
+        if ! openssl x509 -in "$c" -noout -checkend $(( days * 86400 )) >/dev/null 2>&1; then
+            alert cert.expiring "${c#"$MDB_HOME"/} expires within ${days} days" \
+                "$(openssl x509 -in "$c" -noout -enddate 2>/dev/null); renew with dbpantry certs renew"
+        fi
+    done
+fi
+
+# --- disk -----------------------------------------------------------------------
+min="$(setting MDB_ALERT_DISK_MIN_FREE_PCT 10)"
+dir="$(mdb_backup_dir "$MDB_HOME" "$ENV_FILE")"
+[[ -d "$dir" ]] || dir="$MDB_HOME"
+free="$(df -P "$dir" 2>/dev/null | awk 'NR == 2 { sub("%", "", $5); print 100 - $5 }')"
+if [[ "$free" =~ ^[0-9]+$ ]] && (( free < min )); then
+    alert disk.low "the backup disk has ${free}% free (below ${min}%)" "$(df -Ph "$dir" 2>/dev/null | tail -1)"
+fi
+
+if (( problems )); then
+    log "$problems problem(s) raised"
+    exit 1
+fi
+log "all well"
