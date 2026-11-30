@@ -32,6 +32,12 @@ ARG RCLONE_VERSION=1.75.1
 RUN LDFLAGS="-X github.com/rclone/rclone/fs.VersionSuffix=" \
     build-go-tool rclone https://github.com/rclone/rclone "v${RCLONE_VERSION}" . /out/rclone
 
+# age and age-keygen (design.md D-113): the host's fallback for encrypting and
+# decrypting backups and for making their key pair, when it has no age itself.
+ARG AGE_VERSION=1.3.2
+RUN build-go-tool age https://github.com/FiloSottile/age "v${AGE_VERSION}" ./cmd/age /out/age \
+ && build-go-tool age-keygen https://github.com/FiloSottile/age "v${AGE_VERSION}" ./cmd/age-keygen /out/age-keygen
+
 FROM ${BASE_IMAGE}
 
 ARG PG_CLIENT_VERSION=17
@@ -98,7 +104,7 @@ RUN set -eux; \
 
 # rclone for S3-compatible targets, matching the engine images' version.
 # rclone from the gotools stage (design.md D-51).
-COPY --from=gotools /out/rclone /usr/local/bin/
+COPY --from=gotools /out/rclone /out/age /out/age-keygen /usr/local/bin/
 RUN set -eux; rclone version | head -1
 
 # The toolkit scripts, so backup/restore/new-project are available here too.
