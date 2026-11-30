@@ -100,9 +100,11 @@ scratch_run env MDB_ALERT_DISK_MIN_FREE_PCT=100 make backup ENGINE=pg DB=alertdb
 await disk.low 20
 vinfo "a backup on a disk below MDB_ALERT_DISK_MIN_FREE_PCT raises disk.low"
 
-# 5. dbpantry watch: quiet and exit 0 when all is well.
+# 5. dbpantry watch: quiet and exit 0 when all is well. The disk floor is 0
+# here: disk.low is step 4's, and this host's disk is not this check's to
+# judge (it was 99% full when the check was written, and watch said so).
 : > "$got"
-out="$(scratch_run "$DBPANTRY_BIN" watch --plain 2>&1)" || vfail "watch failed on a healthy stack: $(tail -5 <<< "$out")"
+out="$(scratch_run env MDB_ALERT_DISK_MIN_FREE_PCT=0 "$DBPANTRY_BIN" watch --plain 2>&1)" || vfail "watch failed on a healthy stack: $(tail -5 <<< "$out")"
 [[ ! -s "$got" ]] || vfail "watch raised an alert on a healthy stack: $(cat "$got")"
 vinfo "watch is quiet on a healthy stack"
 
@@ -111,7 +113,7 @@ vinfo "watch is quiet on a healthy stack"
 find "$home/backups" -type f -exec touch -t 202001010000 {} +
 printf 'MDB_ALERT_BACKUP_MAX_AGE_HOURS=1\nMDB_ALERT_CERT_DAYS=5000\n' >> "$home/.env"
 scratch_call mdb_compose stop pg >/dev/null 2>&1 || vfail "could not stop pg"
-rc=0; out="$(scratch_run "$DBPANTRY_BIN" watch --plain 2>&1)" || rc=$?
+rc=0; out="$(scratch_run env MDB_ALERT_DISK_MIN_FREE_PCT=0 "$DBPANTRY_BIN" watch --plain 2>&1)" || rc=$?
 (( rc == 1 )) || vfail "watch exited $rc with problems to report, not 1: $(tail -5 <<< "$out")"
 for e in backup.stale cert.expiring service.down; do
     (( $(received "$e") > 0 )) || vfail "watch raised no $e alert: $(cat "$got")"
