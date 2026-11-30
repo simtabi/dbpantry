@@ -465,6 +465,11 @@ services:
   # exporter's own process holds it.
   mongodb-exporter:
     profiles: [metrics]
+    # Built on up when it is missing, as every service on a dbpantry image is
+    # (check 84): there is no registry to pull dbpantry-cli from.
+    build:
+      context: ./images
+      dockerfile: cli/Dockerfile
     image: ${MDB_IMAGE_PREFIX:-localhost}/dbpantry-cli:dev
     restart: unless-stopped
     <<: *hardening
