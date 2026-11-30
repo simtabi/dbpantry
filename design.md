@@ -40,8 +40,11 @@ that + 100 (`make endpoints` prints them); in `none` (the default) nothing but C
 | `pgadmin` | `docker.io/dpage/pgadmin4:9.9` | `ui` | 80 | `MDB_PGADMIN_HOST_PORT` | no (via Caddy) |
 | `caddy` | `localhost/dbpantry-caddy:dev` (built on `caddy:2.11.4`) | `ui`, `prod` | 80/443 | `MDB_CADDY_HTTP_PORT` / `_HTTPS_PORT` | yes (the only web surface) |
 | `backup-pg`, `backup-mysql`, `backup-mariadb` | the engine's own image (`localhost/dbpantry-<engine>:<ver>`), running `scripts/backup --schedule` | `backup` | — | — | no |
-| `pg-exporter` | `quay.io/prometheuscommunity/postgres-exporter:v0.20.1` | `metrics` | 9187 | — | no |
-| `mysqld-exporter` | `docker.io/prom/mysqld-exporter:v0.19.0` | `metrics` | 9104 | — | no |
+| `pg-exporter` | `quay.io/prometheuscommunity/postgres-exporter:v0.20.1` | `pg-metrics` (from `metrics`) | 9187 | — | no |
+| `mysqld-exporter` | `docker.io/prom/mysqld-exporter:v0.19.0` | `mysql-metrics` (from `metrics`) | 9104 | — | no |
+| `mariadb-exporter` | `docker.io/prom/mysqld-exporter:v0.19.0` | `mariadb-metrics` (from `metrics`) | 9104 | — | no |
+| `mongodb-exporter` | `localhost/dbpantry-cli:dev` (Percona's exporter, built in) | `mongodb-metrics` (from `metrics`) | 9216 | — | no |
+| `prometheus` | `docker.io/prom/prometheus:v3.16.0` | `monitoring` | 9090 | — | no (via Caddy) |
 | `etcd1`, `etcd2`, `etcd3` | `quay.io/coreos/etcd:v3.5.21` | `ha` | 2379/2380 | — | no |
 | `patroni1`, `patroni2`, `patroni3` | `localhost/dbpantry-patroni:<ver>` | `ha` | 5432 | — | no |
 | `haproxy` | `docker.io/library/haproxy:3.0-alpine` | `ha` | 5432 w / 5433 r | `MDB_HAPROXY_*_PORT` | no |
@@ -725,6 +728,7 @@ References: https://github.com/FiloSottile/age (release v1.3.2, its tag resolved
 
 - **The MySQL exporter never worked.** It was given `MYSQLD_EXPORTER_PASSWORD_FILE`, which `mysqld_exporter` (v0.19.0 and v0.21.0, both run) does not read: it connected with no password (`Access denied ... using password: NO`) and reported `mysql_up 0` from the day it was added, and nothing checked the value it reported. Both MySQL-family exporters now start through the image's busybox `sh`, which reads the secret file into `MYSQLD_EXPORTER_PASSWORD`; the password lives only in the exporter's process, never in `docker inspect`. Check 95 asserts `mysql_up 1`.
 - **MariaDB** shares the pinned `mysqld-exporter` image as `mariadb-exporter`; one image, two containers.
+- **An exporter runs only with its engine.** The `metrics` profile started every exporter, selected engine or not (Compose profiles are OR), and a new one that cannot start without its engine broke `make up PROFILES=pg,metrics` (check 24). Each exporter now has its engine's profile (`pg-metrics`, `mysql-metrics`, `mariadb-metrics`, `mongodb-metrics`), and `scripts/profiles` expands `metrics` into the ones for the selected engines, as it already expanded `pooler` (`pg,metrics` becomes `pg,metrics,pg-metrics`).
 - **MongoDB:** Percona's `mongodb_exporter` takes its password in the URI or `MONGODB_PASSWORD`, never from a file, and either would show in `docker inspect`, which the other exporters avoid (D-75). So it is built from its tag (v0.54.0; v0.55.0 was under two weeks old) by `build-go-tool` into the cli image, like `postgres_exporter` into the pg image, and the `mongodb-exporter` service reads the password from the secret file as it starts. Check 95 asserts no exporter's definition holds a password.
 - **Cassandra:** the Prometheus JMX exporter agent 1.7.0, fetched through `mdb-fetch` against its SHA-256 (GitHub's own asset digest) into the cassandra image, loaded by `run-engine.sh` through `JVM_EXTRA_OPTS` on `:9404`, with only Cassandra's metrics MBeans and the JVM's memory and GC. On by default, `MDB_CASSANDRA_METRICS=false` to leave it out; the standalone Cassandra exporters are unmaintained.
 - **Where to scrape is a descriptor fact:** `MDB_ENGINE_METRICS` (host:port) in each engine's `engine.conf`, so no engine list is written into a script. `scripts/gen-prometheus`, run by `render-config` on every `up`, writes `config/prometheus/prometheus.yml` with a job per engine in `MDB_PROFILES` that names one; an exporter of an engine that is not there is never scraped, so never reported down.

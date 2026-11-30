@@ -122,6 +122,9 @@ services:
   backup-mariadb: *aux-limits
   pg-exporter: *aux-limits
   mysqld-exporter: *aux-limits
+  mariadb-exporter: *aux-limits
+  mongodb-exporter: *aux-limits
+  prometheus: *aux-limits
   etcd1: *aux-limits
   etcd2: *aux-limits
   etcd3: *aux-limits

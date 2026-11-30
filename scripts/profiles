@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 #
-# Expand the `pooler` profile into the per-engine pooler profiles.
+# Expand the `pooler` profile into the per-engine pooler profiles, and the
+# `metrics` profile into the per-engine exporter profiles (D-115).
 #
 # Compose profiles are OR, not AND: a service starts if ANY of its profiles is
 # active. So a single shared `pooler` profile starts every pooler, including the
@@ -12,6 +13,7 @@
 # `make up PROFILES=pg,pooler` working without compose needing AND.
 #
 # Usage: scripts/profiles pg,mysql,pooler   ->  pg,mysql,pg-pooler,mysql-pooler
+#        scripts/profiles pg,metrics        ->  pg,metrics,pg-metrics
 #        scripts/profiles ha,pooler         ->  ha,ha-pooler
 
 set -euo pipefail
@@ -22,7 +24,7 @@ input="${1:-}"
 [[ -n "$input" ]] || { printf '\n'; exit 0; }
 
 case ",${input}," in
-    *",pooler,"*) ;;
+    *",pooler,"*|*",metrics,"*) ;;
     *) printf '%s\n' "$input"; exit 0 ;;
 esac
 
@@ -34,6 +36,21 @@ for p in ${input//,/ }; do
     [[ "$p" == "pooler" ]] && continue
     out="${out:+$out,}$p"
 done
+# `metrics` likewise (design.md D-115): each exporter has its engine's own
+# profile, so only the selected engines' exporters start. `metrics` itself is
+# kept, for anything that names it.
+case ",${input}," in
+    *",metrics,"*)
+        for engine in $(engine_list); do
+            case ",${input}," in
+                *",${engine},"*) out="${out:+$out,}${engine}-metrics" ;;
+            esac
+        done ;;
+esac
+case ",${input}," in
+    *",pooler,"*) ;;
+    *) printf '%s\n' "$out"; exit 0 ;;
+esac
 
 for engine in $(engine_list); do
     engine_load "$engine" || continue

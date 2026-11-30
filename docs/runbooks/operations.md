@@ -292,7 +292,8 @@ crontab -e
 make up PROFILES=pg,mariadb,mongodb,metrics,monitoring,ui
 ```
 
-`metrics` runs an exporter per engine, on the stack's network and published to
+`metrics` runs an exporter for each selected engine (it expands to `pg-metrics`,
+`mysql-metrics` and so on, as `pooler` does), on the stack's network and published to
 nothing: PostgreSQL (`pg-exporter`), MySQL and MariaDB (`mysqld-exporter`,
 `mariadb-exporter`), MongoDB (`mongodb-exporter`, Percona's, built into the cli
 image so its password comes from a file), and Cassandra itself, whose image loads

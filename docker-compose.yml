@@ -369,9 +369,14 @@ services:
   # Your own monitoring stack can scrape these over the mdb network; the
   # monitoring profile below adds a Prometheus that does (design.md D-115, the
   # refactor plan's X13). Grafana is not shipped.
+  #
+  # Each exporter has its engine's own profile (pg-metrics, ...), as each pooler
+  # does: Compose profiles are OR, so a shared `metrics` profile started the
+  # exporter of every engine, selected or not. scripts/profiles expands
+  # `metrics` into the ones for the selected engines.
   # ---------------------------------------------------------------------------
   pg-exporter:
-    profiles: [metrics]
+    profiles: [pg-metrics]
     image: quay.io/prometheuscommunity/postgres-exporter:v0.20.1@sha256:ac5ec343104fae0e2d84a27bb8d69b38430a11910c5382cad85d478d2bab713e
     restart: unless-stopped
     <<: *hardening
@@ -406,7 +411,7 @@ services:
       start_period: 15s
 
   mysqld-exporter:
-    profiles: [metrics]
+    profiles: [mysql-metrics]
     image: docker.io/prom/mysqld-exporter:v0.19.0@sha256:eacb4b18e2ec1e0abdf2d64851b68526c964f6d9cb3e9458fb5d5f5062ea94c1
     restart: unless-stopped
     <<: *hardening
@@ -436,7 +441,7 @@ services:
   # MariaDB speaks the MySQL protocol and the same exporter reads it (design.md
   # D-115), a second container pointed at mariadb.
   mariadb-exporter:
-    profiles: [metrics]
+    profiles: [mariadb-metrics]
     image: docker.io/prom/mysqld-exporter:v0.19.0@sha256:eacb4b18e2ec1e0abdf2d64851b68526c964f6d9cb3e9458fb5d5f5062ea94c1
     restart: unless-stopped
     <<: *hardening
@@ -464,7 +469,7 @@ services:
   # and the password is read from the secret file as it starts: only the
   # exporter's own process holds it.
   mongodb-exporter:
-    profiles: [metrics]
+    profiles: [mongodb-metrics]
     # Built on up when it is missing, as every service on a dbpantry image is
     # (check 84): there is no registry to pull dbpantry-cli from.
     build:
