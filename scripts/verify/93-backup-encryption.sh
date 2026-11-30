@@ -93,7 +93,10 @@ seed enc_sidecar
 scratch_exec backup-pg /mdb/scripts/backup --engine pg --db enc_sidecar >/dev/null 2>&1 \
     || vfail "a backup inside the sidecar failed"
 f="$(assert_encrypted enc_sidecar)"
-if scratch_exec backup-pg sh -c 'grep -rlsq "AGE-SECRET-KEY-" /run/secrets /mdb /backups'; then
+# Everything the sidecar mounts that could hold a key: its secrets, the dumps,
+# the .env, and any keys/ directory. Not /mdb/scripts, which names the key
+# format in its own source.
+if scratch_exec backup-pg sh -c 'grep -rlsq "AGE-SECRET-KEY-" /run/secrets /backups /mdb/.env || ls -d /mdb/keys /keys 2>/dev/null | grep -q .'; then
     vfail "the backup sidecar can read an age private key"
 fi
 vinfo "the sidecar wrote ciphertext with the public key only; no private key is visible to it"
