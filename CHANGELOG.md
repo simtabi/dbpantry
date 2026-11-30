@@ -34,6 +34,10 @@ waiving them.
   at once.
 
 ### Added
+- **Alerts** (D-114): `scripts/alert` POSTs JSON with a bearer token to `MDB_ALERT_WEBHOOK_URL` (Slack-compatible),
+  raised for a failed backup, low disk after a backup, and a failed `verify-backups`. `dbpantry watch`
+  (`make watch`) checks once for stopped or unhealthy engines, stale backups, expiring certificates and low disk,
+  and exits 1 when it raised anything; schedule it on the host.
 - **Backups are encrypted** (D-113): with `MDB_BACKUP_ENCRYPT=true`, which `init --prod` now sets, every dump
   is encrypted with age to `MDB_BACKUP_AGE_RECIPIENT` before it is kept or pushed to S3, and no plaintext is left.
   The private key (`keys/backup.age-identity`) never reaches a container; restore and `verify-backups` use it on
@@ -376,6 +380,9 @@ waiving them.
   maintained menu. Each still runs through `MDB_<ENGINE>_BASE_IMAGE`, unsupported.
 
 ### Fixed
+- **A failing scheduled backup told nobody.** Failures were reported by an exit trap, and the backup sidecar's loop
+  never exits, so a nightly backup that failed was logged and retried for ever. Each failed run now raises
+  `backup.failed`.
 - **The web UIs failed in a browser** (D-112): every certificate was untrusted (Caddy's CA lived in its volume),
   phpMyAdmin said "Failed to read configuration file" (its capabilities), pgAdmin said "Failed to load
   preferences" (`Referrer-Policy: no-referrer`), and `http://` redirected to port 443 instead of the published

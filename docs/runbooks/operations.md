@@ -250,9 +250,41 @@ pgBackRest's own S3 repository — see below — which is what makes recovery to
 point in time survive losing the host.
 
 **Scheduled verification.** `make verify-backups` restores the latest set into
-throwaway containers and asserts the row counts. Put it on a schedule and alert
-on failure via `MDB_BACKUP_NOTIFY_URL`. An unverified backup is a hypothesis,
-and the moment you need it is the worst possible time to test it.
+throwaway containers and asserts the row counts, and raises `backup.verify_failed`
+when it cannot. Schedule it on the host (it starts containers, which a sidecar
+cannot without the container socket); see *Alerts* below. An unverified backup
+is a hypothesis, and the moment you need it is the worst possible time to test it.
+
+## Alerts
+
+Everything that must not fail silently goes through `scripts/alert` (design.md
+D-114). It always logs, and with `MDB_ALERT_WEBHOOK_URL` set it POSTs JSON
+(`event`, `summary`, `detail`, `host`, `project`, `time`, and a `text` that Slack,
+Mattermost and Discord-style incoming webhooks show as is), with
+`Authorization: Bearer` from `secrets/alert_webhook_token.txt`, so your receiver
+can tell these from anyone else's. `MDB_BACKUP_NOTIFY_URL`, the older setting,
+receives every alert too. An unreachable receiver never fails a backup.
+
+| Event | Raised by | When |
+|---|---|---|
+| `backup.failed` | `scripts/backup`, every run, scheduled or not | a dump, its encryption or its upload failed |
+| `disk.low` | `scripts/backup` after each run, `dbpantry watch` | the backup disk is below `MDB_ALERT_DISK_MIN_FREE_PCT` (10%) free |
+| `backup.verify_failed` | `make verify-backups` | a dump would not restore, or proved nothing |
+| `backup.stale` | `dbpantry watch` | an engine's newest dump is older than `MDB_ALERT_BACKUP_MAX_AGE_HOURS` (default twice the interval with the backup profile) |
+| `cert.expiring` | `dbpantry watch` | the toolkit CA, an engine or pooler certificate, or the web CA expires within `MDB_ALERT_CERT_DAYS` (21) |
+| `service.down`, `service.unhealthy` | `dbpantry watch` | an engine in the active profiles is not running, or is unhealthy |
+
+`dbpantry watch` (`make watch`) checks once and exits 1 when it raised anything.
+Schedule it, and the restore check, on the host:
+
+```bash
+crontab -e
+```
+
+```text
+*/15 * * * * cd /srv/dbpantry && build/linux/dbpantry watch --plain >/dev/null 2>&1
+30 4 * * *   cd /srv/dbpantry && build/linux/dbpantry backup verify --plain >/dev/null 2>&1
+```
 
 ## Monitoring
 
@@ -271,7 +303,7 @@ wrong:
 | disk free on the data volume | the most common cause of a database that stops |
 | connection count vs `max_connections` | you are about to refuse connections |
 | replication lag | a replica that is silently far behind is not a replica |
-| backup job success **and** verification success | the second one is the one that matters |
+| backup job success **and** verification success | the second one is the one that matters (both are alerts: see *Alerts*) |
 | oldest transaction age | long-running transactions block vacuum and grow the disk |
 
 ## Rotating secrets and certificates
