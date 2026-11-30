@@ -34,6 +34,10 @@ waiving them.
   at once.
 
 ### Added
+- **Metrics for every engine, and an optional Prometheus** (D-115): exporters for MariaDB, MongoDB (built into the
+  cli image, so its password comes from a file) and Cassandra (the JMX exporter agent) join PostgreSQL's and MySQL's
+  under the `metrics` profile. The new `monitoring` profile runs a Prometheus that scrapes the engines in
+  `MDB_PROFILES`, with alert rules, at `prometheus.db.localhost` behind Caddy.
 - **Alerts** (D-114): `scripts/alert` POSTs JSON with a bearer token to `MDB_ALERT_WEBHOOK_URL` (Slack-compatible),
   raised for a failed backup, low disk after a backup, and a failed `verify-backups`. `dbpantry watch`
   (`make watch`) checks once for stopped or unhealthy engines, stale backups, expiring certificates and low disk,
@@ -380,6 +384,9 @@ waiving them.
   maintained menu. Each still runs through `MDB_<ENGINE>_BASE_IMAGE`, unsupported.
 
 ### Fixed
+- **The MySQL exporter connected with no password.** It was given `MYSQLD_EXPORTER_PASSWORD_FILE`, which
+  `mysqld_exporter` does not read, so it reported `mysql_up 0` from the day it was added. It now reads its secret
+  file into `MYSQLD_EXPORTER_PASSWORD` as it starts (D-115).
 - **A failing scheduled backup told nobody.** Failures were reported by an exit trap, and the backup sidecar's loop
   never exits, so a nightly backup that failed was logged and retried for ever. Each failed run now raises
   `backup.failed`.

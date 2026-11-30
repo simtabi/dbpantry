@@ -289,11 +289,24 @@ crontab -e
 ## Monitoring
 
 ```bash
-make up PROFILES=pg,metrics
+make up PROFILES=pg,mariadb,mongodb,metrics,monitoring,ui
 ```
 
-Prometheus exporters per engine, on the metrics network. Scrape them with your
-existing Prometheus; nothing here assumes it owns your monitoring stack.
+`metrics` runs an exporter per engine, on the stack's network and published to
+nothing: PostgreSQL (`pg-exporter`), MySQL and MariaDB (`mysqld-exporter`,
+`mariadb-exporter`), MongoDB (`mongodb-exporter`, Percona's, built into the cli
+image so its password comes from a file), and Cassandra itself, whose image loads
+the JMX exporter agent on `:9404` (`MDB_CASSANDRA_METRICS=false` leaves it out).
+
+`monitoring` adds a Prometheus (design.md D-115). `up` writes its scrape config
+for the engines in `MDB_PROFILES` only, so an engine that is not there is never
+reported down, and recreates it when that config or `config/prometheus/rules.yml`
+changes. The rules cover an unreachable exporter, an engine its exporter cannot
+reach, and connections above 80% of the limit. With the `ui` profile it is at
+`https://prometheus.db.localhost` (behind basic auth in prod); it publishes no
+port. It shows alerts but delivers none (no Alertmanager is shipped);
+`dbpantry watch` delivers the signals that matter most (*Alerts*, above). To use
+your own Prometheus, leave `monitoring` off and scrape the exporters.
 
 Worth alerting on, in rough order of how often each one is what actually went
 wrong:
