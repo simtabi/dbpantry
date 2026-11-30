@@ -31,6 +31,7 @@ generated_stand_in() {
         config/caddy/Caddyfile)        printf 'config/caddy/Caddyfile.tmpl' ;;
         config/caddy/servers.json)     printf 'config/caddy/servers.json.tmpl' ;;
         config/caddy/layer4.caddy)     printf 'scripts/gen-compose' ;;
+        config/prometheus/prometheus.yml) printf 'scripts/gen-prometheus' ;;
         *)                             return 1 ;;
     esac
 }
