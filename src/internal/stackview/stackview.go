@@ -62,6 +62,7 @@ type View struct {
 	n     int
 	log   []string
 	clock func() time.Time
+	steps map[string]*bkStep // BuildKit's build steps, by vertex digest
 }
 
 // New returns an empty view.
@@ -72,6 +73,14 @@ func (v *View) Feed(line string) {
 	line = strings.TrimRight(line, "\r\n")
 	if strings.TrimSpace(line) == "" {
 		return
+	}
+	if strings.HasPrefix(strings.TrimSpace(line), "{") {
+		v.mu.Lock()
+		taken := v.buildkit(line)
+		v.mu.Unlock()
+		if taken {
+			return
+		}
 	}
 	var e event
 	if !strings.HasPrefix(line, "{") || json.Unmarshal([]byte(line), &e) != nil || e.ID == "" {
@@ -154,6 +163,11 @@ func (v *View) Failed() bool {
 			return true
 		}
 	}
+	for _, st := range v.steps {
+		if st.state == ui.Failed {
+			return true
+		}
+	}
 	return false
 }
 
@@ -224,6 +238,9 @@ func (v *View) node(r *resource, kids []*resource) *ui.Node {
 		for _, c := range running {
 			n.Log = append(n.Log, c.name)
 		}
+	}
+	if len(kids) == 0 {
+		v.buildNode(r, n)
 	}
 	return n
 }
