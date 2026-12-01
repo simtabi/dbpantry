@@ -13,7 +13,7 @@
 #   --bin        the dbpantry binary the units run (`dbpantry install` passes
 #                its own path)
 #   --print      show the units, write and enable nothing
-#   --uninstall  stop, disable and remove exactly these units
+#   --uninstall  disable and remove exactly these units; the stack keeps running
 #
 # Each unit names the binary, the instance home and the kit by absolute path,
 # so nothing depends on the environment of a boot or a scheduler, and carries
@@ -80,8 +80,12 @@ install_systemd() {
     fi
     local timers="$name-watch.timer $name-verify-backups.timer"
     if (( UNINSTALL )); then
+        # The timers stop; the boot unit is only disabled, because stopping it
+        # runs its ExecStop and would take the stack down. Uninstalling leaves
+        # the stack as it is; dbpantry down stops it.
         # shellcheck disable=SC2086  # unit names have no spaces
-        ${as[@]+"${as[@]}"} "${ctl[@]}" disable --now $timers "$name.service" 2>/dev/null || true
+        ${as[@]+"${as[@]}"} "${ctl[@]}" disable --now $timers 2>/dev/null || true
+        ${as[@]+"${as[@]}"} "${ctl[@]}" disable "$name.service" 2>/dev/null || true
         for file in "$name.service" "$name-watch.service" "$name-watch.timer" \
                     "$name-verify-backups.service" "$name-verify-backups.timer"; do
             ${as[@]+"${as[@]}"} rm -f "$dir/$file"
