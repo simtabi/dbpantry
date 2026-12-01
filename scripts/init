@@ -68,6 +68,15 @@ gen_secret() {
     printf '  generated %s\n' "$name"
 }
 
+# A secret secrets.refs manages comes from its store, never from here
+# (design.md D-118): gen_secret below keeps a file that exists, so pulling first
+# is all it takes. A managed secret the store cannot give fails init, rather
+# than being generated and then disagreeing with the store.
+if [[ -f "$MDB_HOME/secrets.refs" ]]; then
+    printf 'fetching the secrets secrets.refs names\n'
+    "$ROOT/scripts/secrets-pull" || { printf 'init: could not fetch the secrets secrets.refs names (see above)\n' >&2; exit 1; }
+fi
+
 printf 'generating secrets\n'
 
 # Driven by the descriptors rather than a list maintained here. A hardcoded

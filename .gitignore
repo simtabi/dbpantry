@@ -25,6 +25,9 @@ certs/*
 .env
 .env.prod
 .env.local
+# Instance configuration that names secret stores (design.md D-118)
+/secrets.refs
+/secrets.sops.*
 !.env.example
 
 # Build output.
