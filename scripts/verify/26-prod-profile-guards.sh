@@ -25,7 +25,7 @@ add_cleanup "rm -rf '$tmp'"
 # landed in the checkout's keys/, where the next scratch copy took it and
 # check 93's `backup key` refused to replace it.
 keys_before="$(find "$MDB_ROOT/keys" -type f -exec cksum {} + 2>/dev/null | sort | cksum)"
-out="$(make init-prod ENV_FILE="$tmp/.env.prod" 2>&1)" \
+out="$(MDB_HOME="$tmp" make init-prod ENV_FILE="$tmp/.env.prod" 2>&1)" \
     || vfail "make init-prod failed: $(tail -5 <<<"$out")"
 if [[ "$out" == *"dumps are encrypted with age"* ]]; then
     [[ -s "$tmp/keys/backup.age-identity" ]] \
