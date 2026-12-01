@@ -145,13 +145,17 @@ func (a *app) certsCmd() *cobra.Command {
 		Use:   "init",
 		Short: "Create the toolkit CA and per-engine server certificates",
 		Args:  cobra.NoArgs,
-		RunE:  func(c *cobra.Command, _ []string) error { return a.runSteps(c, script("scripts/certs")) },
+		RunE: func(c *cobra.Command, _ []string) error {
+			return a.runQuiet(c, "certs init", quietStep{"Create the CA and the server certificates", script("scripts/certs")})
+		},
 	}
 	renew := &cobra.Command{
 		Use:   "renew",
 		Short: "Rotate the server certificates with a live reload (no downtime)",
 		Args:  cobra.NoArgs,
-		RunE:  func(c *cobra.Command, _ []string) error { return a.runSteps(c, script("scripts/certs-renew")) },
+		RunE: func(c *cobra.Command, _ []string) error {
+			return a.runQuiet(c, "certs renew", quietStep{"Rotate the server certificates", script("scripts/certs-renew")})
+		},
 	}
 	trust := &cobra.Command{
 		Use:   "trust",
@@ -232,7 +236,9 @@ written; a file whose value differs from the store is left alone, because the
 engines still hold it, and the command exits 3: dbpantry secrets rotate applies
 the store's value to the engine and then to the file. up runs it with --heal.`,
 		Args: cobra.NoArgs,
-		RunE: func(c *cobra.Command, _ []string) error { return a.runSteps(c, script("scripts/secrets-pull")) },
+		RunE: func(c *cobra.Command, _ []string) error {
+			return a.runQuiet(c, "secrets pull", quietStep{"Fetch the secrets secrets.refs names", script("scripts/secrets-pull")})
+		},
 	}
 	cmd.AddCommand(rotate, pull)
 	return cmd
@@ -247,6 +253,9 @@ func (a *app) imagesCmd() *cobra.Command {
 		Use:   "build [IMAGE...]",
 		Short: "Build images for this architecture: engines, cli, caddy, pgbouncer, patroni (default: all)",
 		RunE: func(c *cobra.Command, args []string) error {
+			if a.formatted() && !a.verboseOn() {
+				return a.buildFormatted(c, args)
+			}
 			return a.runSteps(c, script(append([]string{"scripts/build"}, args...)...))
 		},
 	}
@@ -255,7 +264,7 @@ func (a *app) imagesCmd() *cobra.Command {
 		Short: "Scan built images for vulnerabilities, every image by default (honours .trivyignore.yaml)",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {
-			return a.runSteps(c, script(append([]string{"scripts/scan"}, args...)...))
+			return a.runQuiet(c, "images scan", quietStep{"Scan the images for vulnerabilities", script(append([]string{"scripts/scan"}, args...)...)})
 		},
 	}
 	cmd.AddCommand(build, scan)

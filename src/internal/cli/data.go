@@ -93,10 +93,10 @@ func (a *app) backupCmd() *cobra.Command {
 		Args:  cobra.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) error {
 			if all {
-				return a.runSteps(c, script("scripts/backup", "--all"))
+				return a.runQuiet(c, "backup", quietStep{"Back up every engine", script("scripts/backup", "--all")})
 			}
 			argv := append([]string{"scripts/backup"}, strArg(c, "engine", eng)...)
-			return a.runSteps(c, script(append(argv, strArg(c, "db", db)...)...))
+			return a.runQuiet(c, "backup", quietStep{"Back up", script(append(argv, strArg(c, "db", db)...)...)})
 		},
 	}
 	run.Flags().StringVar(&eng, "engine", "", "the engine to dump")
@@ -117,7 +117,9 @@ needs it to restore. It never replaces an existing private key.`,
 		Use:   "verify",
 		Short: "Restore the latest set into throwaway containers and assert row counts",
 		Args:  cobra.NoArgs,
-		RunE:  func(c *cobra.Command, _ []string) error { return a.runSteps(c, script("scripts/verify-backups")) },
+		RunE: func(c *cobra.Command, _ []string) error {
+			return a.runQuiet(c, "backup verify", quietStep{"Restore the latest backups and count their rows", script("scripts/verify-backups")})
+		},
 	}
 	cmd.AddCommand(run, key, verify)
 	return cmd

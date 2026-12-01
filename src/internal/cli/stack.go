@@ -2,6 +2,7 @@ package cli
 
 import (
 	"path/filepath"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -128,7 +129,7 @@ func (a *app) restartCmd() *cobra.Command {
 		Short: "Restart services in place, keeping their data (a changed compose file needs up)",
 		Args:  cobra.MinimumNArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {
-			return a.runSteps(c, script(append([]string{"scripts/runtime", "restart"}, args...)...))
+			return a.runQuiet(c, "restart", quietStep{"Restart " + strings.Join(args, ", "), script(append([]string{"scripts/runtime", "restart"}, args...)...)})
 		},
 	}
 }
@@ -145,7 +146,7 @@ func (a *app) serviceCmd() *cobra.Command {
 			Short: "Start existing stopped services (does not recreate; use up for that)",
 			Args:  cobra.MinimumNArgs(1),
 			RunE: func(c *cobra.Command, args []string) error {
-				return a.runSteps(c, script(append([]string{"scripts/runtime", "start"}, args...)...))
+				return a.runQuiet(c, "service start", quietStep{"Start " + strings.Join(args, ", "), script(append([]string{"scripts/runtime", "start"}, args...)...)})
 			},
 		},
 		&cobra.Command{
@@ -153,7 +154,7 @@ func (a *app) serviceCmd() *cobra.Command {
 			Short: "Stop services without removing containers or volumes",
 			Args:  cobra.MinimumNArgs(1),
 			RunE: func(c *cobra.Command, args []string) error {
-				return a.runSteps(c, script(append([]string{"scripts/runtime", "stop"}, args...)...))
+				return a.runQuiet(c, "service stop", quietStep{"Stop " + strings.Join(args, ", "), script(append([]string{"scripts/runtime", "stop"}, args...)...)})
 			},
 		},
 		&cobra.Command{
@@ -161,7 +162,7 @@ func (a *app) serviceCmd() *cobra.Command {
 			Short: "Restart services in place (same as dbpantry restart)",
 			Args:  cobra.MinimumNArgs(1),
 			RunE: func(c *cobra.Command, args []string) error {
-				return a.runSteps(c, script(append([]string{"scripts/runtime", "restart"}, args...)...))
+				return a.runQuiet(c, "restart", quietStep{"Restart " + strings.Join(args, ", "), script(append([]string{"scripts/runtime", "restart"}, args...)...)})
 			},
 		},
 	)

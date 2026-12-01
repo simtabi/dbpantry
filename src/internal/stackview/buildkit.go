@@ -48,10 +48,13 @@ type bkStatus struct {
 type bkStep struct {
 	head, rest string
 	hidden     bool
-	state      ui.State
-	err        string
-	log        []string
-	order      int
+	// image is the image that was building alone when BuildKit named the
+	// step, for a step whose head is a stage and not a target.
+	image *resource
+	state ui.State
+	err   string
+	log   []string
+	order int
 }
 
 // stepLog is how many of a step's last output lines are kept.
@@ -82,6 +85,11 @@ func (v *View) buildkit(line string) bool {
 		st := v.step(x.Digest)
 		if x.Name != "" {
 			st.head, st.rest, st.hidden = parseStep(x.Name)
+			// A cached step can come back in the next image's build, so
+			// it belongs to whichever image is building alone now.
+			if r := v.soleBuilding(); r != nil {
+				st.image = r
+			}
 		}
 		switch {
 		case x.Error != "":
@@ -171,42 +179,32 @@ func matches(image, head string) bool {
 }
 
 // owner is the image a step builds: the one its head names as a target,
-// else, when the run builds a single image, that image (its steps then name
-// the Dockerfile's stages, not a target). Call with v.mu held.
+// else the image that was building alone when the step was named (its steps
+// then name the Dockerfile's stages, not a target). Call with v.mu held.
 func (v *View) owner(st *bkStep) *resource {
-	var only *resource
-	n := 0
 	for _, r := range v.res {
-		if r.kind != "Image" {
-			continue
-		}
-		if matches(r.name, st.head) {
+		if r.kind == "Image" && matches(r.name, st.head) {
 			return r
 		}
-		only = r
-		n++
 	}
-	if n == 1 && !v.anyTarget() {
-		return only
-	}
-	return nil
+	return st.image
 }
 
-// anyTarget reports whether some step's head is an image's build target,
-// which means the run is a Bake build and heads are targets. Call with v.mu
-// held.
-func (v *View) anyTarget() bool {
-	for _, st := range v.steps {
-		if st.hidden {
+// soleBuilding is the one image still building, or nil when none or several
+// are: a single image built on its own, or one of `images build`'s images,
+// which it builds one after another. Call with v.mu held.
+func (v *View) soleBuilding() *resource {
+	var only *resource
+	for _, r := range v.res {
+		if r.kind != "Image" || r.state != ui.Running {
 			continue
 		}
-		for _, r := range v.res {
-			if r.kind == "Image" && matches(r.name, st.head) {
-				return true
-			}
+		if only != nil {
+			return nil
 		}
+		only = r
 	}
-	return false
+	return only
 }
 
 // label is how a step reads under its image: the target is the image's own
