@@ -175,6 +175,16 @@ backup-key: $(DBPANTRY) ## Make the age key pair that encrypts backups (MDB_BACK
 watch: $(DBPANTRY) ## Check once for down engines, stale backups, expiring certs, low disk; alert on each
 	@$(DBPANTRY) watch
 
+.PHONY: install install-print uninstall
+install: $(DBPANTRY) ## Start the stack at boot; run watch every 15 min and backup verify daily (systemd/launchd)
+	@$(DBPANTRY) install
+
+install-print: $(DBPANTRY) ## Show the units install would write; change nothing
+	@$(DBPANTRY) install --print
+
+uninstall: $(DBPANTRY) ## Remove the units install wrote (the stack keeps running)
+	@$(DBPANTRY) uninstall
+
 .PHONY: certs-trust
 certs-trust: $(DBPANTRY) ## Trust the web CA in this machine's store so browsers accept the UIs
 	@$(DBPANTRY) certs trust

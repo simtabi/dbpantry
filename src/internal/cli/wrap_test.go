@@ -29,7 +29,7 @@ printf '%s %s|stdin=%s|profiles=%s|tags=%s|checks=%s\n' "${0#"$STUB_ROOT/"}" "$*
 exit "${STUB_EXIT:-0}"
 `
 	for _, s := range []string{
-		"init", "self-update", "backup-key", "watch", "alert", "check-env", "render-config", "gen-compose", "prod-overlay",
+		"init", "self-update", "backup-key", "watch", "install-host", "alert", "check-env", "render-config", "gen-compose", "prod-overlay",
 		"runtime", "exposure-notice", "destroy", "new-project", "project", "backup", "verify-backups",
 		"restore", "pitr", "transfer", "upgrade", "ha", "certs", "certs-renew", "rotate-secrets",
 		"build", "scan", "lint.sh", "release-notes", "verify/run.sh",
@@ -106,6 +106,10 @@ func TestCommandsRunTheirScripts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
 	cases := []struct {
 		args []string
 		want []string
@@ -156,6 +160,11 @@ func TestCommandsRunTheirScripts(t *testing.T) {
 		{[]string{"pooler", "sync", "mariadb"}, nil},
 		{[]string{"backup", "key"}, []string{"scripts/backup-key " + p}},
 		{[]string{"watch"}, []string{"scripts/watch " + p}},
+		// The units run this binary, so install passes its own path.
+		{[]string{"install"}, []string{"scripts/install-host --bin " + exe + p}},
+		{[]string{"install", "--user", "--print"}, []string{"scripts/install-host --bin " + exe + " --user --print" + p}},
+		{[]string{"uninstall"}, []string{"scripts/install-host --bin " + exe + " --uninstall" + p}},
+		{[]string{"uninstall", "--user"}, []string{"scripts/install-host --bin " + exe + " --user --uninstall" + p}},
 		{[]string{"certs", "init"}, []string{"scripts/certs " + p}},
 		{[]string{"certs", "renew"}, []string{"scripts/certs-renew " + p}},
 		{[]string{"certs", "trust"}, []string{"scripts/certs --trust" + p}},
