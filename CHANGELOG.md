@@ -34,6 +34,11 @@ waiving them.
   at once.
 
 ### Added
+- **The Kubernetes chart runs the UIs and checks its backups** (D-120): the `ui` profile deploys Adminer, phpMyAdmin
+  and pgAdmin (server mode, its own login) as ClusterIP Services, and the `backup` profile adds a daily restore check per
+  engine that restores the newest dump into a throwaway server in its own pod. `dbpantry backup verify` runs those checks
+  on Kubernetes instead of looking in the host's `backups/`.
+- **Checks numbered past 99** (D-119): the harness finds, orders and selects three-digit checks.
 - **Passwords from 1Password, Vault or SOPS** (D-118): `secrets.refs` in the home names an `op://`, `vault://` or
   `sops://` reference per file in `secrets/`. `init` and `up` fetch missing files from it, `secrets pull` reports a
   store value that differs from the file without replacing it, and `secrets rotate` applies a new store value to the
