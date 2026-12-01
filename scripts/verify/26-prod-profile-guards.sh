@@ -24,14 +24,20 @@ add_cleanup "rm -rf '$tmp'"
 # file belongs to. Left at the checkout, that home was the operator's: the key
 # landed in the checkout's keys/, where the next scratch copy took it and
 # check 93's `backup key` refused to replace it.
-keys_before="$(find "$MDB_ROOT/keys" -type f -exec cksum {} + 2>/dev/null | sort | cksum)"
+# A checkout with no keys/ is the usual case: find fails on it, and under
+# pipefail that ended the check with no message (found 2026-12-01).
+keys_sum() {
+    [[ -d "$MDB_ROOT/keys" ]] || { printf 'no keys/'; return 0; }
+    find "$MDB_ROOT/keys" -type f -exec cksum {} + | sort | cksum
+}
+keys_before="$(keys_sum)"
 out="$(MDB_HOME="$tmp" make init-prod ENV_FILE="$tmp/.env.prod" 2>&1)" \
     || vfail "make init-prod failed: $(tail -5 <<<"$out")"
 if [[ "$out" == *"dumps are encrypted with age"* ]]; then
     [[ -s "$tmp/keys/backup.age-identity" ]] \
         || vfail "init-prod's backup key is not in its own home ($tmp/keys): it was written to another home"
 fi
-[[ "$(find "$MDB_ROOT/keys" -type f -exec cksum {} + 2>/dev/null | sort | cksum)" == "$keys_before" ]] \
+[[ "$(keys_sum)" == "$keys_before" ]] \
     || vfail "init-prod changed the checkout's keys/"
 
 grep -q '^MDB_TLS_ENFORCE=true' "$tmp/.env.prod" \
