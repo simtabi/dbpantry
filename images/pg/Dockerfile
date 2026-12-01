@@ -128,6 +128,11 @@ ARG RCLONE_VERSION=1.75.1
 RUN LDFLAGS="-X github.com/rclone/rclone/fs.VersionSuffix=" \
     build-go-tool rclone https://github.com/rclone/rclone "v${RCLONE_VERSION}" . /out/rclone
 
+# age (design.md D-113): encrypts each dump to MDB_BACKUP_AGE_RECIPIENT. Only
+# the encrypting binary: the private key never reaches this image.
+ARG AGE_VERSION=1.3.2
+RUN build-go-tool age https://github.com/FiloSottile/age "v${AGE_VERSION}" ./cmd/age /out/age
+
 # postgres_exporter: x/net and x/crypto are raised from
 # _shared/gotools/floors.txt (design.md D-70). Version is stamped the way the
 # upstream release is.
@@ -207,7 +212,7 @@ RUN set -eux; \
 #     `docker run` can self-report while compose runs it as a separate service.
 #   - gosu replaces the base image's copy in place, so the upstream entrypoint and
 #     our convergence scripts keep calling the same path.
-COPY --from=gotools /out/gosu /out/rclone /out/postgres_exporter /usr/local/bin/
+COPY --from=gotools /out/gosu /out/rclone /out/postgres_exporter /out/age /usr/local/bin/
 RUN set -eux; gosu --version; gosu nobody true; rclone version | head -1; postgres_exporter --version 2>&1 | head -1
 
 # --- the four extensions built or fetched above ------------------------------

@@ -34,6 +34,11 @@ ARG RCLONE_VERSION=1.75.1
 RUN LDFLAGS="-X github.com/rclone/rclone/fs.VersionSuffix=" \
     build-go-tool rclone https://github.com/rclone/rclone "v${RCLONE_VERSION}" . /out/rclone
 
+# age (design.md D-113): encrypts each dump to MDB_BACKUP_AGE_RECIPIENT. Only
+# the encrypting binary: the private key never reaches this image.
+ARG AGE_VERSION=1.3.2
+RUN build-go-tool age https://github.com/FiloSottile/age "v${AGE_VERSION}" ./cmd/age /out/age
+
 FROM ${BASE_IMAGE}
 
 ARG ENGINE_VERSION=8.4
@@ -170,7 +175,7 @@ RUN set -eux; \
 # S3 push tool SPEC section 6.1 requires baked into every engine image.
 # gosu, rclone from the gotools stage (design.md D-51). gosu replaces
 # the base image's copy in place, so its entrypoint keeps calling the same path.
-COPY --from=gotools /out/gosu /out/rclone /usr/local/bin/
+COPY --from=gotools /out/gosu /out/rclone /out/age /usr/local/bin/
 RUN set -eux; gosu --version; gosu nobody true; rclone version | head -1
 
 # s6-overlay v3 as PID 1.

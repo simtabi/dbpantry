@@ -1,0 +1,179 @@
+#!/usr/bin/env bash
+#
+# Start the stack at boot and run its checks on a schedule (design.md D-117):
+#   <project>                 dbpantry up at boot, down at shutdown
+#   <project>-watch           dbpantry watch every 15 minutes (D-114, D-116)
+#   <project>-verify-backups  dbpantry backup verify daily at 04:30 (D-114)
+#
+# Linux: systemd system units in /etc/systemd/system through sudo, running as
+# the installing user; --user writes the user's own units instead (no sudo).
+# macOS: launchd agents in ~/Library/LaunchAgents.
+#
+# Usage: scripts/install-host --bin PATH [--user] [--print] [--uninstall]
+#   --bin        the dbpantry binary the units run (`dbpantry install` passes
+#                its own path)
+#   --print      show the units, write and enable nothing
+#   --uninstall  disable and remove exactly these units; the stack keeps running
+#
+# Each unit names the binary, the instance home and the kit by absolute path,
+# so nothing depends on the environment of a boot or a scheduler, and carries
+# the project name (COMPOSE_PROJECT_NAME), so several homes can be installed.
+# No unit holds a secret: the binary reads them from the home as it always does.
+#
+# The firewall is not touched: dbpantry publishes nothing by default, Docker
+# bypasses host firewalls such as ufw for published ports, and a rule written
+# blind on a remote host can lock its operator out. The exposure notice at the
+# end says what is reachable (docs/runbooks/operations.md, Exposure).
+#
+# MDB_INSTALL_ROOT prefixes /etc for the system units: empty on a real host, a
+# scratch tree in check 97.
+
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=env-lib.sh
+. "$ROOT/scripts/env-lib.sh"
+ENV_FILE="${MDB_ENV_FILE:-$MDB_HOME/.env}"
+
+BIN="" USER_UNITS=0 PRINT=0 UNINSTALL=0
+while (( $# )); do
+    case "$1" in
+        --bin) BIN="${2:?--bin needs a path}"; shift 2 ;;
+        --user) USER_UNITS=1; shift ;;
+        --print) PRINT=1; shift ;;
+        --uninstall) UNINSTALL=1; shift ;;
+        *) printf 'install-host: unknown argument %s\n' "$1" >&2; exit 2 ;;
+    esac
+done
+[[ -n "$BIN" && "$BIN" == /* && -x "$BIN" ]] || { printf 'install-host: --bin must be the absolute path of the dbpantry binary\n' >&2; exit 2; }
+[[ -f "$ENV_FILE" ]] || { printf 'install-host: no %s; run dbpantry init first\n' "$ENV_FILE" >&2; exit 1; }
+
+project="$(mdb_env_get COMPOSE_PROJECT_NAME "$ENV_FILE")"; project="${project:-mdb}"
+[[ "$project" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || { printf 'install-host: COMPOSE_PROJECT_NAME %s is not a safe unit name\n' "$project" >&2; exit 2; }
+home="$(cd "$(mdb_instance_dir)" && pwd)"
+run_args="$BIN --home $home --root $ROOT --plain"
+name="dbpantry-$project"
+sys="${MDB_INSTALL_ROOT:-}"
+
+# --- systemd ------------------------------------------------------------------------
+systemd_units() {   # prints "file<TAB>content" blocks separated by NUL
+    local user_line=""
+    (( USER_UNITS )) || user_line="User=$(id -un)"
+    printf '%s.service\t[Unit]\nDescription=dbpantry stack (%s)\nWants=network-online.target\nAfter=network-online.target docker.service podman.service\n\n[Service]\nType=oneshot\nRemainAfterExit=yes\n%s\nWorkingDirectory=%s\nExecStart=%s up\nExecStop=%s down\nTimeoutStartSec=900\nTimeoutStopSec=300\n\n[Install]\nWantedBy=%s\n\0' \
+        "$name" "$project" "$user_line" "$home" "$run_args" "$run_args" \
+        "$( (( USER_UNITS )) && printf default.target || printf multi-user.target)"
+    printf '%s-watch.service\t[Unit]\nDescription=dbpantry watch (%s)\n\n[Service]\nType=oneshot\n%s\nExecStart=%s watch\n\0' \
+        "$name" "$project" "$user_line" "$run_args"
+    printf '%s-watch.timer\t[Unit]\nDescription=dbpantry watch every 15 minutes (%s)\n\n[Timer]\nOnBootSec=10min\nOnUnitActiveSec=15min\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n\0' \
+        "$name" "$project"
+    printf '%s-verify-backups.service\t[Unit]\nDescription=dbpantry backup verify (%s)\n\n[Service]\nType=oneshot\n%s\nExecStart=%s backup verify\n\0' \
+        "$name" "$project" "$user_line" "$run_args"
+    printf '%s-verify-backups.timer\t[Unit]\nDescription=dbpantry backup verify daily (%s)\n\n[Timer]\nOnCalendar=*-*-* 04:30:00\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n\0' \
+        "$name" "$project"
+}
+install_systemd() {
+    local dir ctl=(systemctl) as=() file body
+    if (( USER_UNITS )); then
+        dir="$HOME/.config/systemd/user"; ctl=(systemctl --user)
+    else
+        dir="$sys/etc/systemd/system"; as=(sudo)
+    fi
+    local timers="$name-watch.timer $name-verify-backups.timer"
+    if (( UNINSTALL )); then
+        # The timers stop; the boot unit is only disabled, because stopping it
+        # runs its ExecStop and would take the stack down. Uninstalling leaves
+        # the stack as it is; dbpantry down stops it.
+        # shellcheck disable=SC2086  # unit names have no spaces
+        ${as[@]+"${as[@]}"} "${ctl[@]}" disable --now $timers 2>/dev/null || true
+        ${as[@]+"${as[@]}"} "${ctl[@]}" disable "$name.service" 2>/dev/null || true
+        for file in "$name.service" "$name-watch.service" "$name-watch.timer" \
+                    "$name-verify-backups.service" "$name-verify-backups.timer"; do
+            ${as[@]+"${as[@]}"} rm -f "$dir/$file"
+        done
+        ${as[@]+"${as[@]}"} "${ctl[@]}" daemon-reload
+        printf 'removed the %s units from %s\n' "$name" "$dir"
+        return
+    fi
+    while IFS=$'\t' read -r -d '' file body; do
+        if (( PRINT )); then
+            printf '# %s/%s\n%s\n' "$dir" "$file" "$body"
+        else
+            ${as[@]+"${as[@]}"} mkdir -p "$dir"
+            printf '%s' "$body" | ${as[@]+"${as[@]}"} tee "$dir/$file" >/dev/null
+        fi
+    done < <(systemd_units)
+    (( PRINT )) && return
+    ${as[@]+"${as[@]}"} "${ctl[@]}" daemon-reload
+    ${as[@]+"${as[@]}"} "${ctl[@]}" enable "$name.service"
+    # shellcheck disable=SC2086  # unit names have no spaces
+    ${as[@]+"${as[@]}"} "${ctl[@]}" enable --now $timers
+    printf 'installed the %s units in %s: the stack starts at boot; watch runs every 15 minutes, backup verify daily at 04:30\n' "$name" "$dir"
+    if (( USER_UNITS )); then
+        printf 'user units stop when you log out; to keep them running: loginctl enable-linger %s\n' "$(id -un)"
+    fi
+}
+
+# --- launchd ------------------------------------------------------------------------
+plist() {   # LABEL ARGS-AS-XML SCHEDULE-XML
+    printf '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0">\n<dict>\n  <key>Label</key><string>%s</string>\n  <key>ProgramArguments</key>\n  <array>\n%s  </array>\n  <key>WorkingDirectory</key><string>%s</string>\n%s  <key>StandardOutPath</key><string>%s</string>\n  <key>StandardErrorPath</key><string>%s</string>\n</dict>\n</plist>\n' \
+        "$1" "$2" "$home" "$3" "$home/$1.log" "$home/$1.log"
+}
+install_launchd() {
+    local dir="$HOME/Library/LaunchAgents" uid label kind args sched f
+    uid="$(id -u)"
+    local base
+    base="$(printf '    <string>%s</string>\n    <string>--home</string>\n    <string>%s</string>\n    <string>--root</string>\n    <string>%s</string>\n    <string>--plain</string>\n' "$BIN" "$home" "$ROOT")"
+    for kind in up watch verify-backups; do
+        label="com.simtabi.dbpantry.$project.$kind"
+        f="$dir/$label.plist"
+        if (( UNINSTALL )); then
+            launchctl bootout "gui/$uid/$label" 2>/dev/null || true
+            rm -f "$f"
+            continue
+        fi
+        case "$kind" in
+            up) args="$base
+    <string>up</string>
+"; sched='  <key>RunAtLoad</key><true/>
+' ;;
+            watch) args="$base
+    <string>watch</string>
+"; sched='  <key>StartInterval</key><integer>900</integer>
+' ;;
+            verify-backups) args="$base
+    <string>backup</string>
+    <string>verify</string>
+"; sched='  <key>StartCalendarInterval</key><dict><key>Hour</key><integer>4</integer><key>Minute</key><integer>30</integer></dict>
+' ;;
+        esac
+        if (( PRINT )); then
+            printf '# %s\n' "$f"; plist "$label" "$args" "$sched"
+            continue
+        fi
+        mkdir -p "$dir"
+        plist "$label" "$args" "$sched" > "$f"
+        plutil -lint "$f" >/dev/null 2>&1 || true
+        launchctl bootout "gui/$uid/$label" 2>/dev/null || true
+        launchctl bootstrap "gui/$uid" "$f"
+    done
+    (( PRINT )) && return
+    if (( UNINSTALL )); then
+        printf 'removed the dbpantry %s agents from %s\n' "$project" "$dir"
+    else
+        printf 'installed the dbpantry %s agents in %s: the stack starts at login; watch runs every 15 minutes, backup verify daily at 04:30\n' "$project" "$dir"
+    fi
+}
+
+case "$(uname -s)" in
+    Linux) install_systemd ;;
+    Darwin)
+        (( USER_UNITS )) && printf 'install-host: --user applies to systemd; macOS always uses your LaunchAgents\n' >&2
+        install_launchd ;;
+    *)
+        printf 'install-host: no systemd or launchd here; use --print and install the units by hand\n' >&2
+        exit 1 ;;
+esac
+
+if (( ! PRINT && ! UNINSTALL )) && [[ -x "$ROOT/scripts/exposure-notice" ]]; then
+    "$ROOT/scripts/exposure-notice" 2>/dev/null || true
+fi

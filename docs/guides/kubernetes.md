@@ -234,6 +234,47 @@ Dumps in the claim stay in the cluster. Copy them off the cluster, for
 example with a pod that mounts the claim plus `kubectl cp`, or object storage
 of your own.
 
+### Restore checks
+
+With the backup profile, each engine also gets a CronJob,
+`<release>-verify-backup-<engine>`, that restores the newest dump in its claim
+into a throwaway server and checks that rows came back, as `make
+verify-backups` does under Compose (design.md D-120). The server runs inside
+the job's own pod, as a native sidecar on an empty data directory with a
+password made for that run, so the engine's own server is never touched. It
+runs daily at 05:30 (`MDB_K8S_VERIFY_SCHEDULE`), after the backup's deadline,
+because both mount the same ReadWriteOnce claim. A failed check is a failed Job,
+and raises `backup.verify_failed` when `MDB_ALERT_WEBHOOK_URL` is set.
+
+```bash
+dbpantry backup verify     # runs every restore check once and waits for each
+```
+
+Encrypted dumps need the age identity, which is kept off the server by default
+(D-113). To check them in the cluster, give it a Secret:
+
+```bash
+kubectl -n <ns> create secret generic <release>-backup-identity --from-file=identity=keys/backup.age-identity
+```
+
+Without it, an encrypted dump fails its check and says why.
+
+## The UIs
+
+With the `ui` profile, the chart runs Adminer, phpMyAdmin (when MySQL or
+MariaDB is on) and pgAdmin (when PostgreSQL is), on the images Compose pins.
+Each is a `ClusterIP` Service on port 80, covered by the chart's NetworkPolicy:
+
+```bash
+kubectl -n <ns> port-forward svc/<release>-pgadmin 8082:80   # then http://127.0.0.1:8082
+```
+
+pgAdmin runs in server mode, with its own login: `MDB_PGADMIN_EMAIL` (default
+`admin@db.localhost`) and `secrets/pgadmin_password.txt`. Under Compose it is a
+desktop app behind the host's loopback; in a cluster any pod in the namespace
+can reach it. There is no Caddy and no Ingress: put your own in front if the
+UIs must be reachable from outside the cluster.
+
 ## Reaching the databases
 
 Inside the cluster, connect to the Service: `pg.<namespace>.svc:5432`. From
@@ -248,8 +289,8 @@ The Services are `ClusterIP`. Set `service.type: LoadBalancer` in an
 
 ## Differences from Compose
 
-- **Not on Kubernetes yet:** the poolers, the UIs (Adminer, CloudBeaver,
-  Caddy) and the exporters. `make up` names any profile it skips. HA and
+- **Not on Kubernetes yet:** the poolers, Caddy and the exporters (the
+  `metrics` and `monitoring` profiles). `make up` names any profile it skips. HA and
   scheduled backups are covered above. `make pitr` restore and `make upgrade` need the
   Compose backend and refuse to run here.
 - **No Ingress.** The database protocols are not HTTP, so an Ingress cannot

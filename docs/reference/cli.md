@@ -108,6 +108,10 @@ These follow the table dbpantry shares with mesobia (refactor plan §7). Codes 2
 | `project rotate --name N [--engine E] [--confirm N] [--no-pooler-sync]` | `scripts/new-project --rotate`: new passwords for both roles, set on the engine before the password files are replaced; then `pooler sync` | none |
 | `project drop --name N [--engine E] [--confirm N] [--no-pooler-sync]` | `scripts/project drop`: the database, both roles, their password files and client certificate; backups are kept. Only a project with a password file, never a reserved name, never while the engine is not answering; then `pooler sync` | none |
 | `backup run (--engine E [--db D] \| --all)` | `scripts/backup` | `backup`, `backup-all` |
+| `backup key` | `scripts/backup-key` | `backup-key` |
+| `watch` | `scripts/watch` (exit 1 when it raised an alert) | `watch` |
+| `install [--user] [--print]` | `scripts/install-host --bin <this binary>`: boot and schedule units (systemd or launchd) | `install`, `install-print` |
+| `uninstall [--user]` | `scripts/install-host --uninstall`; the stack keeps running | `uninstall` |
 | `backup verify` | `scripts/verify-backups` | `verify-backups` |
 | `restore --engine --db --file [--confirm DB]` | `scripts/restore` | `restore` |
 | `pitr info\|backup\|restore` | `scripts/pitr` | `pitr-info`, `pitr-backup`, `pitr-restore` |
@@ -116,6 +120,7 @@ These follow the table dbpantry shares with mesobia (refactor plan §7). Codes 2
 | `ha status\|failover\|reinit` | `scripts/ha` | `ha-status`, `ha-failover`, `ha-reinit` |
 | `pooler sync ENGINE` | restarts the engine's pooler when it mirrors credentials at start | none |
 | `certs init\|renew\|trust\|untrust` | `scripts/certs`, `scripts/certs-renew`, `scripts/certs --trust\|--untrust` | `certs`, `certs-renew`, `certs-trust`, `certs-untrust` |
+| `secrets pull` | `scripts/secrets-pull`: fill `secrets/` from the references in `secrets.refs`; exit 3 when a store value differs from its file ([secret stores](../guides/secret-stores.md)) | `secrets-pull` |
 | `secrets rotate [--yes] [--confirm ROTATE] [--engine pg\|mysql\|mariadb]` | `scripts/rotate-secrets [--engine E]`, then `pooler sync` (only E's pooler with `--engine`) | `rotate-secrets` |
 | `images build [IMAGE…]`, `images scan [IMAGE]` | `scripts/build`, `scripts/scan` | `build`, `scan` |
 | `verify [--checks …] [--tags …] [--fast] [--structure]` | `scripts/verify/run.sh` | `verify`, `verify-fast`, `verify-structure` |

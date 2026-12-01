@@ -207,11 +207,23 @@ files in the directory are left alone. That includes the backup checks in
 enforced today: `MDB_BACKUP_RETAIN_WEEKLY` and `MDB_BACKUP_RETAIN_MONTHLY` are
 read by nothing yet.
 
-Dumps are compressed and checksummed, **not encrypted**, both in `MDB_BACKUP_DIR` and in the copy
-pushed to S3. `MDB_BACKUP_ENCRYPT` is reserved: `true` does nothing, and `make check-env` warns
-when it is set (a warning, so an existing `.env.prod` from an older `init --prod` still starts).
-Encrypt the bucket on the provider side and keep `backups/` on an encrypted disk. The PITR
-repository is different: pgBackRest encrypts it before it leaves the machine.
+Dumps are compressed and checksummed, and with `MDB_BACKUP_ENCRYPT=true` encrypted with
+[age](https://github.com/FiloSottile/age) before they are kept or pushed to S3 (design.md D-113).
+`init --prod` turns it on. Each dump becomes `<name>.age`, no plaintext is left beside it, and the
+`.sha256` is of the ciphertext.
+
+- **The public key** is `MDB_BACKUP_AGE_RECIPIENT` in `.env`. It is not secret, so the backup
+  sidecars hold it. You can put your own public key there and keep the private key off the
+  server altogether.
+- **The private key** is `keys/backup.age-identity` (0600), outside `secrets/`, which the backup
+  sidecars mount, so no container ever sees it. Only `make restore` and `make verify-backups`
+  read it, on the host. **Copy it off the machine** (a password manager): without it no encrypted
+  dump can be restored, and anyone holding it can read them all.
+- `make backup-key` (`dbpantry backup key`) makes the pair and never replaces an existing private
+  key. `make up` makes one when encryption is on and the public key is missing.
+- age runs on the host when it has one, otherwise in the `cli` image (`MDB_BACKUP_AGE_TOOL`).
+
+The PITR repository is encrypted separately: pgBackRest encrypts it before it leaves the machine.
 
 Two things that are not optional on a server:
 
@@ -238,18 +250,81 @@ pgBackRest's own S3 repository — see below — which is what makes recovery to
 point in time survive losing the host.
 
 **Scheduled verification.** `make verify-backups` restores the latest set into
-throwaway containers and asserts the row counts. Put it on a schedule and alert
-on failure via `MDB_BACKUP_NOTIFY_URL`. An unverified backup is a hypothesis,
-and the moment you need it is the worst possible time to test it.
+throwaway containers and asserts the row counts, and raises `backup.verify_failed`
+when it cannot. Schedule it on the host (it starts containers, which a sidecar
+cannot without the container socket); see *Alerts* below. An unverified backup
+is a hypothesis, and the moment you need it is the worst possible time to test it.
+
+## Alerts
+
+Everything that must not fail silently goes through `scripts/alert` (design.md
+D-114). It always logs, and with `MDB_ALERT_WEBHOOK_URL` set it POSTs JSON
+(`event`, `summary`, `detail`, `host`, `project`, `time`, and a `text` that Slack,
+Mattermost and Discord-style incoming webhooks show as is), with
+`Authorization: Bearer` from `secrets/alert_webhook_token.txt`, so your receiver
+can tell these from anyone else's. `MDB_BACKUP_NOTIFY_URL`, the older setting,
+receives every alert too. An unreachable receiver never fails a backup.
+
+| Event | Raised by | When |
+|---|---|---|
+| `backup.failed` | `scripts/backup`, every run, scheduled or not | a dump, its encryption or its upload failed |
+| `disk.low` | `scripts/backup` after each run, `dbpantry watch` | the backup disk is below `MDB_ALERT_DISK_MIN_FREE_PCT` (10%) free |
+| `backup.verify_failed` | `make verify-backups` | a dump would not restore, or proved nothing |
+| `backup.stale` | `dbpantry watch` | an engine's newest dump is older than `MDB_ALERT_BACKUP_MAX_AGE_HOURS` (default twice the interval with the backup profile) |
+| `cert.expiring` | `dbpantry watch` | the toolkit CA, an engine or pooler certificate, or the web CA expires within `MDB_ALERT_CERT_DAYS` (21) |
+| `service.down`, `service.unhealthy` | `dbpantry watch` | an engine in the active profiles is not running, or is unhealthy |
+
+`dbpantry watch` (`make watch`) checks once and exits 1 when it raised anything.
+`dbpantry install` schedules it, and the restore check, on the host (see
+[Start at boot](#start-at-boot)).
+
+## Start at boot
+
+```bash
+dbpantry install --print   # show the units; change nothing
+dbpantry install
+```
+
+`install` starts the stack at boot and stops it at shutdown, runs `dbpantry watch`
+every 15 minutes and `dbpantry backup verify` daily at 04:30, all for this home
+(design.md D-117):
+
+| System | What it writes |
+|---|---|
+| Linux | systemd units `dbpantry-<project>.service`, `-watch.timer`, `-verify-backups.timer` and their services in `/etc/systemd/system` (through sudo, running as you) |
+| Linux, `--user` | the same units in `~/.config/systemd/user`, no sudo; run `loginctl enable-linger $USER` so they keep running after you log out |
+| macOS | launchd agents `com.simtabi.dbpantry.<project>.{up,watch,verify-backups}` in `~/Library/LaunchAgents` |
+
+`<project>` is `COMPOSE_PROJECT_NAME`, so two homes on one host install side by
+side. The units name the binary, the home and the kit by absolute path and hold no
+secret; run `install` again after moving the binary. `dbpantry uninstall`
+removes exactly these units and leaves the stack running. Elsewhere, `install
+--print` shows the units to write by hand. The firewall is left alone: by default
+nothing is published beyond loopback, and Docker bypasses host firewalls such as
+ufw for published ports.
 
 ## Monitoring
 
 ```bash
-make up PROFILES=pg,metrics
+make up PROFILES=pg,mariadb,mongodb,metrics,monitoring,ui
 ```
 
-Prometheus exporters per engine, on the metrics network. Scrape them with your
-existing Prometheus; nothing here assumes it owns your monitoring stack.
+`metrics` runs an exporter for each selected engine (it expands to `pg-metrics`,
+`mysql-metrics` and so on, as `pooler` does), on the stack's network and published to
+nothing: PostgreSQL (`pg-exporter`), MySQL and MariaDB (`mysqld-exporter`,
+`mariadb-exporter`), MongoDB (`mongodb-exporter`, Percona's, built into the cli
+image so its password comes from a file), and Cassandra itself, whose image loads
+the JMX exporter agent on `:9404` (`MDB_CASSANDRA_METRICS=false` leaves it out).
+
+`monitoring` adds a Prometheus (design.md D-115). `up` writes its scrape config
+for the engines in `MDB_PROFILES` only, so an engine that is not there is never
+reported down, and recreates it when that config or `config/prometheus/rules.yml`
+changes. The rules cover an unreachable exporter, an engine its exporter cannot
+reach, and connections above 80% of the limit. With the `ui` profile it is at
+`https://prometheus.db.localhost` (behind basic auth in prod); it publishes no
+port. It shows alerts but delivers none (no Alertmanager is shipped);
+`dbpantry watch` delivers the signals that matter most (*Alerts*, above). To use
+your own Prometheus, leave `monitoring` off and scrape the exporters.
 
 Worth alerting on, in rough order of how often each one is what actually went
 wrong:
@@ -259,10 +334,18 @@ wrong:
 | disk free on the data volume | the most common cause of a database that stops |
 | connection count vs `max_connections` | you are about to refuse connections |
 | replication lag | a replica that is silently far behind is not a replica |
-| backup job success **and** verification success | the second one is the one that matters |
+| backup job success **and** verification success | the second one is the one that matters (both are alerts: see *Alerts*) |
 | oldest transaction age | long-running transactions block vacuum and grow the disk |
 
 ## Rotating secrets and certificates
+
+Engine, pooler and role certificates renew themselves (design.md D-116): within
+`MDB_CERT_RENEW_DAYS` (30) of expiry, `dbpantry up` and `dbpantry watch` re-issue
+them from the same CA and reload each engine with no restart (pgBouncer keeps the
+old pair until it restarts). Schedule `dbpantry watch` (*Alerts*) and nothing
+expires unnoticed; a failed renewal raises `cert.renew_failed`. The CA is never
+replaced automatically, since every client trusts it: `cert.expiring` warns about
+it in time to plan the change. `MDB_CERT_AUTO_RENEW=false` turns renewal off.
 
 ```bash
 make rotate-secrets     # every database password, applied to running engines

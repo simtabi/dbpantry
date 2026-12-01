@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+#
+# Write config/prometheus/prometheus.yml for the monitoring profile's
+# Prometheus (design.md D-115): one scrape job per engine in MDB_PROFILES whose
+# descriptor names a metrics endpoint (MDB_ENGINE_METRICS), and the alert rules
+# in config/prometheus/rules.yml. Only the engines that run are scraped, so an
+# exporter of an engine that is not there is never reported down.
+#
+# Run by scripts/render-config on every `up`; written whatever the profiles,
+# because Compose would create a directory where a missing bind-mounted file
+# should be.
+
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=env-lib.sh
+. "$ROOT/scripts/env-lib.sh"
+# shellcheck source=engine-lib.sh
+. "$ROOT/scripts/engine-lib.sh"
+ENV_FILE="${MDB_ENV_FILE:-$MDB_HOME/.env}"
+[[ -f "$ENV_FILE" ]] || ENV_FILE="$ROOT/.env.example"
+
+profiles="${MDB_PROFILES:-$(mdb_env_get MDB_PROFILES "$ENV_FILE")}"
+profiles=",${profiles:-pg},"
+interval="$(mdb_env_get MDB_PROMETHEUS_SCRAPE_INTERVAL "$ENV_FILE")"
+out="$MDB_HOME/config/prometheus/prometheus.yml"
+mkdir -p "$(dirname "$out")"
+
+{
+    printf '# Written by scripts/gen-prometheus on every up (design.md D-115); do not edit.\n'
+    printf 'global:\n  scrape_interval: %s\n  evaluation_interval: %s\n' "${interval:-30s}" "${interval:-30s}"
+    printf 'rule_files:\n  - /etc/prometheus/rules.yml\n'
+    printf 'scrape_configs:\n'
+    n=0
+    for e in $(engine_list); do
+        [[ "$profiles" == *",$e,"* ]] || continue
+        target="$( (engine_load "$e" >/dev/null 2>&1 && printf '%s' "${MDB_ENGINE_METRICS:-}") || true)"
+        [[ -n "$target" ]] || continue
+        printf '  - job_name: %s\n    static_configs:\n      - targets: ["%s"]\n' "$e" "$target"
+        n=$(( n + 1 ))
+    done
+    if (( n == 0 )); then
+        printf '  []\n'
+    fi
+} > "$out.tmp"
+mv "$out.tmp" "$out"

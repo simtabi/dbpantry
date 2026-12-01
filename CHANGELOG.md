@@ -34,6 +34,35 @@ waiving them.
   at once.
 
 ### Added
+- **The Kubernetes chart runs the UIs and checks its backups** (D-120): the `ui` profile deploys Adminer, phpMyAdmin
+  and pgAdmin (server mode, its own login) as ClusterIP Services, and the `backup` profile adds a daily restore check per
+  engine that restores the newest dump into a throwaway server in its own pod. `dbpantry backup verify` runs those checks
+  on Kubernetes instead of looking in the host's `backups/`.
+- **Checks numbered past 99** (D-119): the harness finds, orders and selects three-digit checks.
+- **Passwords from 1Password, Vault or SOPS** (D-118): `secrets.refs` in the home names an `op://`, `vault://` or
+  `sops://` reference per file in `secrets/`. `init` and `up` fetch missing files from it, `secrets pull` reports a
+  store value that differs from the file without replacing it, and `secrets rotate` applies a new store value to the
+  engine first and the file second. No value is passed on a command line, and nothing is written to a store
+  ([secret stores](docs/guides/secret-stores.md)).
+- **`dbpantry install` starts the stack at boot** (D-117): systemd units (system, or `--user`) or launchd
+  agents that run `up` at boot, `watch` every 15 minutes and `backup verify` daily at 04:30, naming the
+  binary, home and kit by absolute path and holding no secret. `dbpantry uninstall` removes them and
+  leaves the stack running; `install --print` shows them and changes nothing.
+- **Certificates renew themselves** (D-116): `dbpantry up` and `dbpantry watch` re-issue a server, pooler or role
+  certificate within `MDB_CERT_RENEW_DAYS` (30) of expiry, from the same CA with a live reload, and raise
+  `cert.renew_failed` if that fails. `MDB_CERT_AUTO_RENEW=false` leaves it to you.
+- **Metrics for every engine, and an optional Prometheus** (D-115): exporters for MariaDB, MongoDB (built into the
+  cli image, so its password comes from a file) and Cassandra (the JMX exporter agent) join PostgreSQL's and MySQL's
+  under the `metrics` profile. The new `monitoring` profile runs a Prometheus that scrapes the engines in
+  `MDB_PROFILES`, with alert rules, at `prometheus.db.localhost` behind Caddy.
+- **Alerts** (D-114): `scripts/alert` POSTs JSON with a bearer token to `MDB_ALERT_WEBHOOK_URL` (Slack-compatible),
+  raised for a failed backup, low disk after a backup, and a failed `verify-backups`. `dbpantry watch`
+  (`make watch`) checks once for stopped or unhealthy engines, stale backups, expiring certificates and low disk,
+  and exits 1 when it raised anything; schedule it on the host.
+- **Backups are encrypted** (D-113): with `MDB_BACKUP_ENCRYPT=true`, which `init --prod` now sets, every dump
+  is encrypted with age to `MDB_BACKUP_AGE_RECIPIENT` before it is kept or pushed to S3, and no plaintext is left.
+  The private key (`keys/backup.age-identity`) never reaches a container; restore and `verify-backups` use it on
+  the host. `dbpantry backup key` (`make backup-key`) makes the pair, and `up` makes one when it is missing.
 - **The tool generates its own web CA, and `dbpantry certs trust` makes browsers accept the UIs** (D-112).
   `scripts/certs` writes `certs/web/`, a root name-constrained to localhost names plus an intermediate that
   Caddy issues every UI's certificate from; `certs trust` (`make certs-trust`) installs the root once in the
@@ -208,6 +237,9 @@ waiving them.
   exist and is not a known generated file.
 
 ### Changed
+- **`MDB_BACKUP_ENCRYPT=true` is no longer a no-op.** It was reserved and only warned; it now encrypts, and
+  `check-env` refuses it without a valid public key. An `.env.prod` from an older `init --prod` that has it set
+  gets a key pair on its next `up` (keep `keys/backup.age-identity` off the machine).
 - **The release ships the `dbpantry` binary.** `release.yml` now publishes through `simtabi/.github`'s
   shared `go-release.yml`: the binary for Linux, macOS (plus a universal build), Windows and FreeBSD on
   amd64 and arm64, each with the kit inside (`make kit` runs first), the source archive, checksums,
@@ -369,6 +401,14 @@ waiving them.
   maintained menu. Each still runs through `MDB_<ENGINE>_BASE_IMAGE`, unsupported.
 
 ### Fixed
+- **`certs-renew` put the MySQL and MariaDB root password on a command line** (`docker exec ... -p<password>`),
+  visible in the host's process list on every renewal. It now reads the secret inside the engine (D-116).
+- **The MySQL exporter connected with no password.** It was given `MYSQLD_EXPORTER_PASSWORD_FILE`, which
+  `mysqld_exporter` does not read, so it reported `mysql_up 0` from the day it was added. It now reads its secret
+  file into `MYSQLD_EXPORTER_PASSWORD` as it starts (D-115).
+- **A failing scheduled backup told nobody.** Failures were reported by an exit trap, and the backup sidecar's loop
+  never exits, so a nightly backup that failed was logged and retried for ever. Each failed run now raises
+  `backup.failed`.
 - **The web UIs failed in a browser** (D-112): every certificate was untrusted (Caddy's CA lived in its volume),
   phpMyAdmin said "Failed to read configuration file" (its capabilities), pgAdmin said "Failed to load
   preferences" (`Referrer-Policy: no-referrer`), and `http://` redirected to port 443 instead of the published

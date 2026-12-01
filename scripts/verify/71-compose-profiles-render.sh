@@ -248,7 +248,7 @@ vinfo "$bcases MDB_BACKUP_DIR settings: every backup sidecar mounts the director
 # pins MDB_IMAGE_PREFIX to its default: a user's registry override changes what
 # runs, not what design.md should say.
 design_render() {  # NAME
-    MDB_IMAGE_PREFIX=localhost render "$1" pg,mysql,mariadb,mongodb,cassandra,pooler,ui,backup,metrics,ha none false "$base_files"
+    MDB_IMAGE_PREFIX=localhost render "$1" pg,mysql,mariadb,mongodb,cassandra,pooler,ui,backup,metrics,monitoring,ha none false "$base_files"
 }
 # design_drift RENDERED_JSON DESIGN_MD -> prints one line per disagreement
 design_drift() {

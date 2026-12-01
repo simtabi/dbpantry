@@ -97,13 +97,24 @@ func (a *app) backupCmd() *cobra.Command {
 	run.Flags().StringVar(&eng, "engine", "", "the engine to dump")
 	run.Flags().StringVar(&db, "db", "", "one database (default: every one)")
 	run.Flags().BoolVar(&all, "all", false, "every database on every enabled engine, plus PG globals")
+	key := &cobra.Command{
+		Use:   "key",
+		Short: "Make the age key pair that encrypts backups (MDB_BACKUP_ENCRYPT)",
+		Long: `Make the age key pair backups are encrypted with (scripts/backup-key,
+design.md D-113): the private key in keys/backup.age-identity (0600, in a
+directory no container mounts), the public key as MDB_BACKUP_AGE_RECIPIENT in
+.env. Keep a copy of the private key off the machine: every encrypted backup
+needs it to restore. It never replaces an existing private key.`,
+		Args: cobra.NoArgs,
+		RunE: func(c *cobra.Command, _ []string) error { return a.runSteps(c, script("scripts/backup-key")) },
+	}
 	verify := &cobra.Command{
 		Use:   "verify",
 		Short: "Restore the latest set into throwaway containers and assert row counts",
 		Args:  cobra.NoArgs,
 		RunE:  func(c *cobra.Command, _ []string) error { return a.runSteps(c, script("scripts/verify-backups")) },
 	}
-	cmd.AddCommand(run, verify)
+	cmd.AddCommand(run, key, verify)
 	return cmd
 }
 

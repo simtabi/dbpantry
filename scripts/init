@@ -13,6 +13,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=backend-lib.sh
 . "$ROOT/scripts/backend-lib.sh"
+# shellcheck source=network-lib.sh
+. "$ROOT/scripts/network-lib.sh"
 cd "$ROOT" || exit 1
 
 PROD=0
@@ -66,6 +68,15 @@ gen_secret() {
     printf '  generated %s\n' "$name"
 }
 
+# A secret secrets.refs manages comes from its store, never from here
+# (design.md D-118): gen_secret below keeps a file that exists, so pulling first
+# is all it takes. A managed secret the store cannot give fails init, rather
+# than being generated and then disagreeing with the store.
+if [[ -f "$MDB_HOME/secrets.refs" ]]; then
+    printf 'fetching the secrets secrets.refs names\n'
+    "$ROOT/scripts/secrets-pull" || { printf 'init: could not fetch the secrets secrets.refs names (see above)\n' >&2; exit 1; }
+fi
+
 printf 'generating secrets\n'
 
 # Driven by the descriptors rather than a list maintained here. A hardcoded
@@ -95,6 +106,9 @@ gen_secret pgbouncer_password.txt
 # The PITR repository is encrypted before it leaves the machine, so the
 # passphrase is generated up front rather than when someone enables S3.
 gen_secret pgbackrest_cipher_passphrase.txt
+# The bearer token alerts carry to MDB_ALERT_WEBHOOK_URL (scripts/alert,
+# design.md D-114), so a receiver can tell them from anyone else's POST.
+gen_secret alert_webhook_token.txt
 
 gen_secret proxysql_admin_password.txt
 gen_secret proxysql_monitor_password.txt
@@ -170,10 +184,17 @@ if (( PROD )); then
     "$ROOT/scripts/prod-overlay" "$TARGET" >/dev/null
 
     printf '  TLS enforced, no engine ports published\n'
-    # Said every time, because the opposite was printed here until it was
-    # found to be false: nothing encrypts the dumps (MDB_BACKUP_ENCRYPT is
-    # reserved). Only the pgBackRest repository has a cipher.
-    printf '  dumps in %s are NOT encrypted; only the pgBackRest PITR repository is\n' "$(mdb_env_get MDB_BACKUP_DIR "$TARGET")"
+    # Production encrypts its dumps (design.md D-113): turned on here with a
+    # key pair from scripts/backup-key, so the claim below is true when it is
+    # printed. Until 2026-11 this said the opposite, because the switch did
+    # nothing; an .env.prod from then gets its pair on the next `up`.
+    mdb_network_env_set MDB_BACKUP_ENCRYPT true "$TARGET"
+    if MDB_ENV_FILE="$TARGET" "$ROOT/scripts/backup-key" --heal >/dev/null; then
+        printf '  dumps are encrypted with age; keep keys/backup.age-identity OFF this machine\n'
+    else
+        # shellcheck disable=SC2016  # backticks are prose here
+        printf '  dumps will be encrypted: no age on the host and no cli image yet, so `dbpantry up` makes the key\n'
+    fi
     printf '  UI login: admin / (see secrets/ui_password.txt)\n'
     printf '\n'
     # shellcheck disable=SC2016  # backticks are prose here, not substitution

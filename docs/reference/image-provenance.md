@@ -42,6 +42,7 @@ Not on the library namespace, but published by the project itself.
 | `quay.io/coreos/etcd` | the etcd project | etcd publishes to quay, not Docker Hub. |
 | `quay.io/prometheuscommunity/postgres-exporter` | Prometheus Community | The exporter's own publisher. |
 | `prom/mysqld-exporter` | Prometheus | The exporter's own publisher. |
+| `prom/prometheus` | Prometheus | The monitoring profile's Prometheus, from its own publisher (D-115). Percona's MongoDB exporter has no image here: it is built from its tag into `dbpantry-cli`, so it can read its password from a file. |
 | `aquasec/trivy` | Aqua Security | The scanner's own image. Pinned by version; the `trivy-action` GitHub Action is deliberately NOT used — 75 of its 76 tags were force-pushed in a 2026 supply-chain attack. |
 
 ## Justified exceptions

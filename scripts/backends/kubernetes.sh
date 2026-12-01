@@ -481,6 +481,39 @@ _mdb_be_kubernetes_forward() {
     for pid in "${pids[@]}"; do wait "$pid"; done
 }
 
+# `dbpantry backup verify` (design.md D-120): the dumps live in the backup
+# claims, so each engine's restore-check CronJob runs once, now, and its
+# outcome is polled (kubectl wait would sit out its timeout on a failed Job).
+# [ENGINE] limits it to one. Returns 1 when any check failed or none exists.
+_mdb_be_kubernetes_verify_backups() {
+    local only="${1:-}" rel cj eng job out failed=0 ran=0 deadline st
+    rel="$(_mdb_k8s_release)"
+    while IFS= read -r cj; do
+        [[ "$cj" == "$rel-verify-backup-"* ]] || continue
+        eng="${cj#"$rel-verify-backup-"}"
+        [[ -z "$only" || "$eng" == "$only" ]] || continue
+        job="$cj-$(date -u +%Y%m%d%H%M%S)"
+        printf '[verify-backups] %s: running the restore check (job %s)\n' "$eng" "$job"
+        _mdb_k8s_kubectl create job --from="cronjob/$cj" "$job" >/dev/null || { failed=$(( failed + 1 )); continue; }
+        ran=$(( ran + 1 ))
+        deadline=$(( SECONDS + ${MDB_K8S_VERIFY_TIMEOUT:-1800} ))
+        st=""
+        while (( SECONDS < deadline )); do
+            st="$(_mdb_k8s_kubectl get job "$job" -o jsonpath='{.status.succeeded} {.status.failed}' 2>/dev/null || true)"
+            [[ "$st" == [1-9]* || "$st" == *" "[1-9]* ]] && break
+            sleep 5
+        done
+        out="$(_mdb_k8s_kubectl logs "job/$job" -c verify 2>/dev/null || true)"
+        [[ -z "$out" ]] || printf '%s\n' "$out"
+        if [[ "$st" != [1-9]* ]]; then
+            printf '[verify-backups] %s: FAILED (job %s%s)\n' "$eng" "$job" "$( [[ "$st" == *" "[1-9]* ]] || printf ', no result in %ss' "${MDB_K8S_VERIFY_TIMEOUT:-1800}")" >&2
+            failed=$(( failed + 1 ))
+        fi
+    done < <(_mdb_k8s_kubectl get cronjobs -l "$(_mdb_k8s_sel)" -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}')
+    (( ran + failed )) || { _mdb_rt_err "no restore checks are deployed: they come with the backup profile (MDB_PROFILES=...,backup)"; return 1; }
+    (( failed == 0 ))
+}
+
 _mdb_be_kubernetes_info() {
     local ctx
     ctx="$(_mdb_k8s_ctx)" || return

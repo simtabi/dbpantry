@@ -25,7 +25,7 @@ add_cleanup "rm -rf '$tmp'"
 
 # --- 1. helm-values -------------------------------------------------------------
 cat > "$tmp/env" <<'ENV'
-MDB_PROFILES="pg,mongodb,ui"
+MDB_PROFILES="pg,mongodb,metrics"
 MDB_PG_VERSION=16
 MDB_PG_MEM_LIMIT=1g
 MDB_PG_CPU_LIMIT=1
@@ -41,7 +41,9 @@ section() { printf '%s\n' "$out" | awk -v e="  $1:" '$0 == e { f = 1; next } f &
 pg="$(section pg)"; mysql="$(section mysql)"; mongodb="$(section mongodb)"
 [[ "$pg" == *"enabled: true"* && "$mongodb" == *"enabled: true"* && "$mysql" == *"enabled: false"* ]] \
     || vfail "MDB_PROFILES did not pick pg and mongodb only"
-grep -q 'not deployed on Kubernetes yet: ui' "$tmp/err" || vfail "the ui profile was dropped silently"
+# A profile with no Kubernetes workload is named, not dropped: metrics (the
+# exporters). It was ui until the chart gained the UIs (design.md D-120).
+grep -q 'not deployed on Kubernetes yet: metrics' "$tmp/err" || vfail "the metrics profile was dropped silently"
 printf '%s\n' "$pg" | grep -qx '    tag: "16"' || vfail "MDB_PG_VERSION is not the tag"
 printf '%s\n' "$pg" | grep -qx '    memory: "1g"' || vfail "MDB_PG_MEM_LIMIT is not memory"
 printf '%s\n' "$pg" | grep -qx '    shm: "512m"' || vfail "MDB_PG_SHM is not shm"

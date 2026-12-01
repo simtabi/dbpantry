@@ -350,8 +350,25 @@ if (( HEAL )); then
         m="$(missing_sans "$engine" | tr '\n' ' ')"
         [[ -n "${m// /}" ]] && stale="$stale  $engine: lacks ${m% }\n"
     done
+    # Expiry (design.md D-116): a server, pooler or role certificate within
+    # MDB_CERT_RENEW_DAYS (30) of its end is re-issued the same way, from the
+    # same CA with a live reload. MDB_CERT_AUTO_RENEW=false leaves it to the
+    # operator (dbpantry watch then only alerts). The CA itself is never
+    # renewed here: every client trusts it, so replacing it is a planned change.
+    auto="${MDB_CERT_AUTO_RENEW:-$(get MDB_CERT_AUTO_RENEW)}"
+    if [[ "${auto:-true}" != false ]]; then
+        renew_days="${MDB_CERT_RENEW_DAYS:-$(get MDB_CERT_RENEW_DAYS)}"; renew_days="${renew_days:-30}"
+        [[ "$renew_days" =~ ^[0-9]+$ ]] || { printf 'certs: MDB_CERT_RENEW_DAYS must be a number of days, not %s\n' "$renew_days" >&2; exit 2; }
+        for c in "$CERT_DIR"/pg/server.crt "$CERT_DIR"/mysql/server.crt "$CERT_DIR"/mariadb/server.crt \
+                 "$CERT_DIR"/pooler/client.crt "$CERT_DIR"/clients/*/client.crt; do
+            [[ -s "$c" ]] || continue
+            if ! openssl x509 -in "$c" -noout -checkend $(( renew_days * 86400 )) >/dev/null 2>&1; then
+                stale="$stale  ${c#"$CERT_DIR"/}: expires $(openssl x509 -in "$c" -noout -enddate 2>/dev/null | cut -d= -f2), within ${renew_days} days\n"
+            fi
+        done
+    fi
     if [[ -n "$stale" ]]; then
-        printf 'certificates issued before their SANs changed:\n%b' "$stale"
+        printf 'certificates to re-issue:\n%b' "$stale"
         printf 're-issuing them from the same CA (scripts/certs-renew)\n'
         exec "$ROOT/scripts/certs-renew"
     fi

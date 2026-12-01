@@ -7,8 +7,30 @@
 # turns the hope into a fact, and it deliberately restores into fresh
 # containers rather than the running stack: a verification that damages
 # production to prove production is recoverable would be its own disaster.
+#
+# Usage: scripts/verify-backups [--engine ENGINE]
+#
+# Where the throwaway server runs depends on where this runs (design.md D-120):
+#   on the host     a container started through the runtime (mdb_ctr), and the
+#                   dumps in MDB_BACKUP_DIR
+#   MDB_VERIFY_SERVER=local
+#                   a server already running beside this script, on localhost,
+#                   whose password is in MDB_VERIFY_PASSWORD_FILE: the
+#                   Kubernetes restore check, whose pod holds that server
+#   a backend that keeps its dumps elsewhere (Kubernetes) runs its own checks
+#                   (mdb_be_verify_backups) and reports them here
 
 set -euo pipefail
+
+ONLY=""
+while (( $# )); do
+    case "$1" in
+        --engine) ONLY="${2:?--engine needs an engine}"; shift 2 ;;
+        *) printf '[verify-backups] ERROR: unknown argument %s (usage: scripts/verify-backups [--engine ENGINE])\n' "$1" >&2; exit 2 ;;
+    esac
+done
+LOCAL=0
+[[ "${MDB_VERIFY_SERVER:-}" == local ]] && LOCAL=1
 
 # Throwaway passwords for containers that live for seconds, generated per run so no
 # credential is ever written in the source. Each keeps the mdb-throwaway- prefix that
@@ -20,7 +42,16 @@ TW_VERIFY="mdb-throwaway-verify-${_mdb_tw_salt}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=backend-lib.sh
 . "$ROOT/scripts/backend-lib.sh"
+# shellcheck source=age-lib.sh
+. "$ROOT/scripts/age-lib.sh"
 cd "$ROOT" || exit 1
+
+# A backend whose dumps are not on this host runs the checks where they are.
+if (( ! LOCAL )) && [[ "$(mdb_be_verify_where 2>/dev/null || printf host)" != host ]]; then
+    rc=0
+    mdb_be_verify_backups ${ONLY:+"$ONLY"} || rc=$?
+    exit "$rc"
+fi
 
 ENV_FILE="${MDB_ENV_FILE:-$MDB_HOME/.env}"
 [[ -f "$ENV_FILE" ]] || ENV_FILE="$ROOT/.env.example"
@@ -58,6 +89,7 @@ failed=0
 empty=0
 
 for engine in $(engine_list); do
+    [[ -z "$ONLY" || "$engine" == "$ONLY" ]] || continue
     f="$(latest_for "$engine")"
     [ -z "$f" ] && { log "no $engine backup found to verify"; continue; }
 
@@ -67,7 +99,7 @@ for engine in $(engine_list); do
     upper="$(printf '%s' "$engine" | tr '[:lower:]-' '[:upper:]_')"
     ver="$(get "MDB_${upper}_VERSION")"; ver="${ver:-$MDB_ENGINE_DEFAULT_VERSION}"
 
-    if ! mdb_ctr image inspect "$prefix_img:$ver" >/dev/null 2>&1; then
+    if (( ! LOCAL )) && ! mdb_ctr image inspect "$prefix_img:$ver" >/dev/null 2>&1; then
         log "$engine: image $prefix_img:$ver not built; skipping"
         continue
     fi
@@ -75,30 +107,42 @@ for engine in $(engine_list); do
     # The database name is recovered from the artefact name, which is why the
     # naming scheme is <engine>_<db>_<timestamp> and not something prettier.
     db="$(basename "$f" | sed -E "s/^${engine}_(.+)_[0-9]{8}T[0-9]{6}Z\\..*\$/\\1/")"
-    log "restoring $engine database '$db' from $(basename "$f") into a throwaway container"
-
-    c="mdb-verifybak-${engine}-$$"
-    CONTAINERS+=("$c")
-
-    # A throwaway container, never the running stack: a verification that
-    # damaged production to prove production is recoverable would be its own
-    # disaster.
-    mdb_ctr run -d --name "$c" \
-        -e POSTGRES_PASSWORD="${TW_VERIFY}" \
-        -e MYSQL_ROOT_PASSWORD="${TW_VERIFY}" \
-        -e MARIADB_ROOT_PASSWORD="${TW_VERIFY}" \
-        "$prefix_img:$ver" >/dev/null 2>&1 || {
-            log "$engine: FAILED, could not start a throwaway container"
-            failed=$(( failed + 1 )); continue
-        }
-
-    # The hooks are written against this contract: engine_exec, secret and
-    # compress_ext. Here every one of them targets the throwaway container.
     # shellcheck disable=SC2034  # read by the family hooks
     IN_CONTAINER=0
-    engine_exec() { shift; mdb_ctr exec -i "$c" "$@"; }
-    secret() { printf '%s' "${TW_VERIFY}"; }
-    compress_ext() { case "$f" in *.zst) printf '.zst' ;; *) printf '' ;; esac; }
+    if (( LOCAL )); then
+        log "restoring $engine database '$db' from $(basename "$f") into the throwaway server beside this check"
+        [[ -r "${MDB_VERIFY_PASSWORD_FILE:-}" ]] || die "MDB_VERIFY_SERVER=local needs MDB_VERIFY_PASSWORD_FILE"
+        # The clients reach the server through PGHOST or MYSQL_HOST, which the
+        # caller sets; the hooks' contract is unchanged.
+        engine_exec() { shift; "$@"; }
+        secret() { tr -d '\n' < "$MDB_VERIFY_PASSWORD_FILE"; }
+        # PostgreSQL's clients take it from the environment over TCP; the
+        # MySQL-family hooks ask secret() for it.
+        PGPASSWORD="$(secret)"; export PGPASSWORD
+    else
+        log "restoring $engine database '$db' from $(basename "$f") into a throwaway container"
+
+        c="mdb-verifybak-${engine}-$$"
+        CONTAINERS+=("$c")
+
+        # A throwaway container, never the running stack: a verification that
+        # damaged production to prove production is recoverable would be its own
+        # disaster.
+        mdb_ctr run -d --name "$c" \
+            -e POSTGRES_PASSWORD="${TW_VERIFY}" \
+            -e MYSQL_ROOT_PASSWORD="${TW_VERIFY}" \
+            -e MARIADB_ROOT_PASSWORD="${TW_VERIFY}" \
+            "$prefix_img:$ver" >/dev/null 2>&1 || {
+                log "$engine: FAILED, could not start a throwaway container"
+                failed=$(( failed + 1 )); continue
+            }
+
+        # The hooks are written against this contract: engine_exec, secret and
+        # compress_ext. Here every one of them targets the throwaway container.
+        engine_exec() { shift; mdb_ctr exec -i "$c" "$@"; }
+        secret() { printf '%s' "${TW_VERIFY}"; }
+    fi
+    compress_ext() { case "${f%.age}" in *.zst) printf '.zst' ;; *) printf '' ;; esac; }
     engine_load_hooks || { log "$engine: no hooks"; failed=$(( failed + 1 )); continue; }
 
     ready=0
@@ -109,18 +153,25 @@ for engine in $(engine_list); do
     (( ready )) || { log "$engine: FAILED, throwaway container never became ready"
                      failed=$(( failed + 1 )); continue; }
 
+    # An encrypted dump that the private key does not open is a failed
+    # verification, said as such rather than as "0 rows" (design.md D-113).
+    if [[ "$f" == *.age ]] && ! age_err="$(mdb_age_check "$ENV_FILE" "$f" 2>&1)"; then
+        log "$engine: FAILED, $age_err"
+        failed=$(( failed + 1 )); continue
+    fi
+
     # PostgreSQL roles live only in the globals dump; restoring data without
     # them produces broken grants.
     if [ -n "${MDB_ENGINE_DUMP_GLOBALS:-}" ]; then
         globals="$(find "$BACKUP_DIR" -maxdepth 1 -name "${engine}_globals_*" ! -name '*.sha256' | sort | tail -1)"
         if [ -n "$globals" ]; then
-            zstd -dc "$globals" 2>/dev/null | mdb_ctr exec -i "$c" psql -U postgres -q >/dev/null 2>&1 || true
+            mdb_dump_stream "$ENV_FILE" "$globals" 2>/dev/null | engine_exec "$engine" psql -U postgres -q >/dev/null 2>&1 || true
             log "restored globals from $(basename "$globals")"
         fi
     fi
 
     hook_recreate_database "$db" >/dev/null 2>&1 || true
-    zstd -dc "$f" 2>/dev/null | hook_restore_database "$db" >/dev/null 2>&1 || true
+    mdb_dump_stream "$ENV_FILE" "$f" 2>/dev/null | hook_restore_database "$db" >/dev/null 2>&1 || true
 
     rows="$(hook_row_count "$db" 2>/dev/null || echo 0)"
     objects="$(hook_object_count "$db" 2>/dev/null || echo 0)"
@@ -140,19 +191,25 @@ for engine in $(engine_list); do
         empty=$(( empty + 1 ))
     fi
 
-    mdb_ctr rm -f -v "$c" >/dev/null 2>&1 || true
+    (( LOCAL )) || mdb_ctr rm -f -v "$c" >/dev/null 2>&1 || true
 done
 
 printf '\n'
+# Every way this run can end without proof raises backup.verify_failed
+# (design.md D-114): a scheduled verification nobody reads is no verification.
+verify_failed() {
+    "$ROOT/scripts/alert" backup.verify_failed "$1" "scripts/verify-backups in ${BACKUP_DIR#"$ROOT"/}" || true
+    die "$1"
+}
 if (( failed )); then
-    die "$failed engine(s) failed restore verification"
+    verify_failed "$failed engine(s) failed restore verification"
 fi
 if (( ! verified )); then
     if (( empty )); then
-        die "$empty engine(s) restored only empty databases; nothing was actually proven.
+        verify_failed "$empty engine(s) restored only empty databases; nothing was actually proven.
        Back up a database that has data before trusting this."
     fi
-    die "nothing was verified: no backups found in ${BACKUP_DIR#"$ROOT"/}"
+    verify_failed "nothing was verified: no backups found in ${BACKUP_DIR#"$ROOT"/}"
 fi
 (( empty )) && log "$empty engine(s) had an empty source database (not counted either way)"
 

@@ -46,3 +46,9 @@ pgadmin.${MDB_UI_DOMAIN} {
 	import mdb_ui
 	reverse_proxy pgadmin:80
 }
+
+# The monitoring profile's Prometheus, behind the same basic auth (D-115).
+prometheus.${MDB_UI_DOMAIN} {
+	import mdb_ui
+	reverse_proxy prometheus:9090
+}

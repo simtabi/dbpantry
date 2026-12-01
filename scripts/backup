@@ -28,6 +28,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=backend-lib.sh
 . "$ROOT/scripts/backend-lib.sh"
+# shellcheck source=age-lib.sh
+. "$ROOT/scripts/age-lib.sh"
 ENV_FILE="${MDB_ENV_FILE:-$MDB_HOME/.env}"
 [[ -f "$ENV_FILE" ]] || ENV_FILE="$ROOT/.env.example"
 
@@ -37,6 +39,7 @@ get() { mdb_env_get "$1" "$ENV_FILE"; }
 log() { printf '[backup] %s\n' "$*"; }
 die() { printf '[backup] ERROR: %s\n' "$*" >&2; exit 1; }
 
+ORIG_ARGS="$*"
 ENGINE=""
 DB=""
 ALL=0
@@ -132,6 +135,19 @@ dump_or_fail() {
         rm -f "$out"
         log "FAILED: $what produced an empty file (no artifact kept)"
         return 1
+    fi
+    # MDB_BACKUP_ENCRYPT (design.md D-113): the dump becomes <name>.age, the
+    # plaintext goes, and the checksum is of the ciphertext -- so the off-site
+    # copy below only ever uploads ciphertext. A failed encryption keeps
+    # neither file: a plaintext dump left behind is what encryption is for.
+    if mdb_age_enabled "$ENV_FILE"; then
+        if ! mdb_age_encrypt "$ENV_FILE" "$out" "$out.age" || [[ ! -s "$out.age" ]]; then
+            rm -f "$out" "$out.age"
+            log "FAILED: encrypting $what (no artifact kept)"
+            return 1
+        fi
+        rm -f "$out"
+        out="$out.age"
     fi
     finish_artifact "$out"
 }
@@ -254,12 +270,22 @@ push_s3() {
 # Failure notification, so backups never fail silently (SPEC section 11).
 # -----------------------------------------------------------------------------
 notify_failure() {
-    local url; url="$(get MDB_BACKUP_NOTIFY_URL)"
-    [[ -z "$url" ]] && return 0
-    command -v curl >/dev/null 2>&1 || return 0
-    curl -fsS -X POST -H 'Content-Type: application/json' \
-        -d "{\"text\":\"dbpantry backup FAILED on $(hostname) at $(date -u)\"}" \
-        "$url" >/dev/null 2>&1 || true
+    "$ROOT/scripts/alert" backup.failed "backup ${ENGINE:-run} failed" \
+        "scripts/backup ${ORIG_ARGS:-} exited non-zero at $(date -u); see its log" || true
+}
+
+# disk_check -- after every run, the free space where dumps land, against
+# MDB_ALERT_DISK_MIN_FREE_PCT (default 10): a disk that fills ends the backups
+# silently, so it is said while there is still room (design.md D-114).
+disk_check() {
+    local min free
+    min="${MDB_ALERT_DISK_MIN_FREE_PCT:-$(get MDB_ALERT_DISK_MIN_FREE_PCT)}"; min="${min:-10}"
+    free="$(df -P "$BACKUP_DIR" 2>/dev/null | awk 'NR == 2 { sub("%", "", $5); print 100 - $5 }')"
+    [[ "$free" =~ ^[0-9]+$ ]] || return 0
+    if (( free < min )); then
+        "$ROOT/scripts/alert" disk.low "the backup disk has ${free}% free (below ${min}%)" \
+            "$(df -Ph "$BACKUP_DIR" 2>/dev/null | tail -1)" || true
+    fi
 }
 # shellcheck disable=SC2154  # rc is assigned inside the trap body itself
 trap 'rc=$?; (( rc )) && notify_failure; exit $rc' EXIT
@@ -318,9 +344,15 @@ if (( SCHEDULE )); then
     log "scheduled backups for $ENGINE every ${interval}s"
     wait_for_engine "$ENGINE" || true
     while true; do
-        run_engine_backup "$ENGINE" || log "backup run failed; will retry next interval"
+        # The loop never exits, so the EXIT trap below never reports a
+        # scheduled failure: each failed run raises its own alert.
+        if ! run_engine_backup "$ENGINE"; then
+            log "backup run failed; will retry next interval"
+            notify_failure
+        fi
         prune
         push_s3
+        disk_check
         sleep "$interval"
     done
 fi
@@ -348,6 +380,7 @@ if (( ALL )); then
     done
     prune
     push_s3
+    disk_check
     log "backup-all complete"
     exit 0
 fi
@@ -356,3 +389,4 @@ fi
 run_engine_backup "$ENGINE" "$DB"
 prune
 push_s3
+disk_check

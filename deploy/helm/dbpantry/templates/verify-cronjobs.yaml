@@ -1,0 +1,213 @@
+{{- /*
+Scheduled restore checks (design.md D-120): the Kubernetes side of
+`make verify-backups`. Each job's pod holds its own throwaway server, a native
+sidecar (an init container with restartPolicy Always) that stops when the check
+ends, and runs scripts/verify-backups from the backup bundle against it. The
+engine's own server is never touched.
+*/}}
+{{- $root := . }}
+{{- $b := .Values.backup }}
+{{- if and $b.enabled $b.verify.enabled }}
+{{- range $name := $b.engines }}
+{{- $e := index $root.Values.engines $name }}
+{{- if $e.enabled }}
+{{- $ctx := dict "root" $root "name" (printf "verify-backup-%s" $name) "engine" $e }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ $root.Release.Name }}-verify-backup-{{ $name }}
+  labels:
+    {{- include "dbpantry.labels" $ctx | nindent 4 }}
+spec:
+  schedule: {{ $b.verify.schedule | quote }}
+  {{- with $b.timeZone }}
+  timeZone: {{ . | quote }}
+  {{- end }}
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: {{ $b.successfulJobsHistoryLimit }}
+  failedJobsHistoryLimit: {{ $b.failedJobsHistoryLimit }}
+  jobTemplate:
+    metadata:
+      labels:
+        {{- include "dbpantry.labels" $ctx | nindent 8 }}
+    spec:
+      # A failed check is a finding, not something to retry into a pass.
+      backoffLimit: 0
+      activeDeadlineSeconds: {{ $b.verify.activeDeadlineSeconds }}
+      template:
+        metadata:
+          labels:
+            {{- include "dbpantry.labels" $ctx | nindent 12 }}
+        spec:
+          restartPolicy: Never
+          serviceAccountName: {{ include "dbpantry.serviceAccountName" $root }}
+          automountServiceAccountToken: false
+          {{- with $root.Values.global.imagePullSecrets }}
+          imagePullSecrets:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with $root.Values.global.nodeSelector }}
+          nodeSelector:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with $root.Values.global.tolerations }}
+          tolerations:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          securityContext:
+            seccompProfile:
+              type: RuntimeDefault
+          initContainers:
+            # A password made for this run only, on a memory volume: never in
+            # the manifest, never on disk.
+            - name: password
+              image: {{ include "dbpantry.image" $ctx }}
+              imagePullPolicy: {{ $root.Values.global.imagePullPolicy }}
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: [ALL]
+              command:
+                - sh
+                - -c
+                - umask 022; od -An -N24 -tx1 /dev/urandom | tr -d ' \n' > /run/verify/password
+              volumeMounts:
+                - name: verify
+                  mountPath: /run/verify
+            # The throwaway server, on an empty data directory.
+            - name: server
+              restartPolicy: Always
+              image: {{ include "dbpantry.image" $ctx }}
+              imagePullPolicy: {{ $root.Values.global.imagePullPolicy }}
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: [ALL]
+                  add: [CHOWN, SETUID, SETGID, DAC_OVERRIDE, FOWNER]
+              env:
+                {{- range $k, $v := $e.env }}
+                - name: {{ $k }}
+                  value: {{ toString $v | quote }}
+                {{- end }}
+                {{- if $e.memLimitVar }}
+                - name: {{ $e.memLimitVar }}
+                  value: "1g"
+                {{- end }}
+                {{- range $k, $_ := $e.secretEnv }}
+                - name: {{ $k }}
+                  value: /run/verify/password
+                {{- end }}
+              resources:
+                requests:
+                  cpu: 250m
+                  memory: 512Mi
+                limits:
+                  memory: 2Gi
+              volumeMounts:
+                - name: data
+                  mountPath: {{ $e.dataPath }}
+                - name: verify
+                  mountPath: /run/verify
+                  readOnly: true
+                {{- if $e.shm }}
+                - name: shm
+                  mountPath: /dev/shm
+                {{- end }}
+          containers:
+            - name: verify
+              image: {{ include "dbpantry.image" $ctx }}
+              imagePullPolicy: {{ $root.Values.global.imagePullPolicy }}
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: [ALL]
+              # scripts/verify-backups, the file `make verify-backups` runs,
+              # from the same bundle as the backup jobs. It waits for the
+              # server itself.
+              command:
+                - bash
+                - -c
+                - |
+                  set -euo pipefail
+                  mkdir -p /tmp/mdb
+                  tar -xf /mdb-bundle/bundle.tar -C /tmp/mdb
+                  cd /tmp/mdb
+                  exec bash scripts/verify-backups --engine {{ $name }}
+              env:
+                - name: MDB_IN_CONTAINER
+                  value: "1"
+                - name: MDB_VERIFY_SERVER
+                  value: local
+                - name: MDB_VERIFY_PASSWORD_FILE
+                  value: /run/verify/password
+                - name: MDB_BACKUP_DIR
+                  value: /backups
+                - name: MDB_BACKUP_AGE_IDENTITY_FILE
+                  value: /run/backup-identity/identity
+                {{- if eq $name "pg" }}
+                - name: PGHOST
+                  value: 127.0.0.1
+                - name: PGUSER
+                  value: postgres
+                {{- else }}
+                - name: MYSQL_HOST
+                  value: 127.0.0.1
+                {{- end }}
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 128Mi
+                limits:
+                  memory: 1Gi
+              volumeMounts:
+                - name: backups
+                  mountPath: /backups
+                  readOnly: true
+                - name: verify
+                  mountPath: /run/verify
+                  readOnly: true
+                - name: bundle
+                  mountPath: /mdb-bundle
+                  readOnly: true
+                # For scripts/alert's bearer token, as in the backup jobs.
+                - name: secrets
+                  mountPath: /run/secrets
+                  readOnly: true
+                - name: backup-identity
+                  mountPath: /run/backup-identity
+                  readOnly: true
+          volumes:
+            - name: data
+              emptyDir: {}
+            - name: verify
+              emptyDir:
+                medium: Memory
+                sizeLimit: 1Mi
+            {{- if $e.shm }}
+            - name: shm
+              emptyDir:
+                medium: Memory
+                sizeLimit: {{ $e.shm }}
+            {{- end }}
+            - name: backups
+              persistentVolumeClaim:
+                claimName: {{ $root.Release.Name }}-backups-{{ $name }}
+                readOnly: true
+            - name: bundle
+              secret:
+                secretName: {{ $b.bundleSecret }}
+                defaultMode: 0400
+            - name: secrets
+              secret:
+                secretName: {{ $root.Values.global.secretName }}
+                defaultMode: 0400
+            - name: backup-identity
+              secret:
+                secretName: {{ default (printf "%s-backup-identity" $root.Release.Name) $b.verify.identitySecret }}
+                optional: true
+                defaultMode: 0400
+{{- end }}
+{{- end }}
+{{- end }}

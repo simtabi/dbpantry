@@ -25,6 +25,9 @@ certs/*
 .env
 .env.prod
 .env.local
+# Instance configuration that names secret stores (design.md D-118)
+/secrets.refs
+/secrets.sops.*
 !.env.example
 
 # Build output.
@@ -66,3 +69,5 @@ src/internal/kit/files/*
 
 # GoReleaser's working directory (src/.goreleaser.yaml dist:).
 .goreleaser-dist/
+# The backup encryption private key (design.md D-113).
+/keys/

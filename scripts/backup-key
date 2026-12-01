@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+#
+# The age key pair that encrypts backups (design.md D-113).
+#
+# Usage: scripts/backup-key          create the pair: the private key in
+#                                    keys/backup.age-identity (0600, in a 0700
+#                                    directory no container mounts), the public
+#                                    key as MDB_BACKUP_AGE_RECIPIENT in .env.
+#                                    Refuses to replace an existing private key.
+#        scripts/backup-key --heal   for `dbpantry up`: silent unless
+#                                    MDB_BACKUP_ENCRYPT=true has no public key,
+#                                    then the same as above (or, when the private
+#                                    key already exists, its public half).
+#
+# age-keygen runs on the host when it has one, else in the cli image
+# (MDB_BACKUP_AGE_TOOL, scripts/age-lib.sh).
+
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=backend-lib.sh
+. "$ROOT/scripts/backend-lib.sh"
+# shellcheck source=age-lib.sh
+. "$ROOT/scripts/age-lib.sh"
+# shellcheck source=network-lib.sh
+. "$ROOT/scripts/network-lib.sh"
+ENV_FILE="${MDB_ENV_FILE:-$MDB_HOME/.env}"
+
+HEAL=0
+case "${1:-}" in
+    --heal) HEAL=1 ;;
+    "") ;;
+    *) printf 'backup-key: unknown argument %s\n' "$1" >&2; exit 2 ;;
+esac
+
+[[ -f "$ENV_FILE" ]] || { printf 'backup-key: no %s; run init first\n' "$ENV_FILE" >&2; exit 1; }
+id="$(mdb_age_identity_file "$ENV_FILE")"
+
+if (( HEAL )); then
+    mdb_age_enabled "$ENV_FILE" || exit 0
+    [[ -n "$(mdb_age_recipients "$ENV_FILE")" ]] && exit 0
+    printf 'MDB_BACKUP_ENCRYPT=true has no MDB_BACKUP_AGE_RECIPIENT\n'
+fi
+
+# age-keygen on the host or in the cli image; its arguments are passed through.
+keygen() {
+    if [[ "$(_mdb_age_where "$ENV_FILE")" == native ]] && command -v age-keygen >/dev/null 2>&1; then
+        age-keygen "$@"
+    else
+        mdb_ctr run --rm -i --network none --entrypoint age-keygen "$(_mdb_age_image)" "$@"
+    fi
+}
+
+if [[ -s "$id" ]]; then
+    if (( ! HEAL )); then
+        printf 'backup-key: %s already exists; it decrypts every backup made with it, so it is never replaced.\n' "$id" >&2
+        printf '  Move it aside yourself (keep it: older dumps need it) to make a new pair.\n' >&2
+        exit 1
+    fi
+    # The private key is there and only the public half is missing from .env.
+    recipient="$(keygen -y < "$id")"
+else
+    mkdir -p "$(dirname "$id")"
+    chmod 0700 "$(dirname "$id")"
+    tmp="$(umask 077; mktemp "$(dirname "$id")/.identity.XXXXXX")"
+    trap 'rm -f "$tmp"' EXIT
+    keygen 2>/dev/null > "$tmp"
+    grep -q '^AGE-SECRET-KEY-' "$tmp" || { printf 'backup-key: age-keygen produced no key\n' >&2; exit 1; }
+    chmod 0600 "$tmp"
+    mv "$tmp" "$id"
+    trap - EXIT
+    recipient="$(sed -n 's/^# public key: //p' "$id")"
+    printf 'created the backup private key %s\n' "${id#"$(mdb_instance_dir)"/}"
+fi
+
+[[ "$recipient" =~ ^age1[a-z0-9]{58}$ ]] || { printf 'backup-key: no public key derived from %s\n' "$id" >&2; exit 1; }
+mdb_network_env_set MDB_BACKUP_AGE_RECIPIENT "$recipient" "$ENV_FILE"
+printf 'MDB_BACKUP_AGE_RECIPIENT=%s\n' "$recipient"
+printf 'Keep a copy of %s OFF this machine (a password manager): without it no\n' "${id#"$(mdb_instance_dir)"/}"
+printf 'encrypted backup can be restored, and anyone holding it can read them all.\n'

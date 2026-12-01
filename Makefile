@@ -167,6 +167,24 @@ build: $(DBPANTRY) ## Build every image for this architecture (engines, cli, cad
 certs-renew: $(DBPANTRY) ## Rotate server certs with live reload (no downtime)
 	@$(DBPANTRY) certs renew
 
+.PHONY: backup-key
+backup-key: $(DBPANTRY) ## Make the age key pair that encrypts backups (MDB_BACKUP_ENCRYPT)
+	@$(DBPANTRY) backup key
+
+.PHONY: watch
+watch: $(DBPANTRY) ## Check once for down engines, stale backups, expiring certs, low disk; alert on each
+	@$(DBPANTRY) watch
+
+.PHONY: install install-print uninstall
+install: $(DBPANTRY) ## Start the stack at boot; run watch every 15 min and backup verify daily (systemd/launchd)
+	@$(DBPANTRY) install
+
+install-print: $(DBPANTRY) ## Show the units install would write; change nothing
+	@$(DBPANTRY) install --print
+
+uninstall: $(DBPANTRY) ## Remove the units install wrote (the stack keeps running)
+	@$(DBPANTRY) uninstall
+
 .PHONY: certs-trust
 certs-trust: $(DBPANTRY) ## Trust the web CA in this machine's store so browsers accept the UIs
 	@$(DBPANTRY) certs trust
@@ -178,6 +196,10 @@ certs-untrust: $(DBPANTRY) ## Remove the web CA from this machine's trust store
 .PHONY: rotate-secrets
 rotate-secrets: $(DBPANTRY) ## Rotate every database password and secret file, applied live
 	@$(DBPANTRY) secrets rotate $(if $(YES),--yes,)
+
+.PHONY: secrets-pull
+secrets-pull: $(DBPANTRY) ## Fill secrets/ from the 1Password, Vault or SOPS references in secrets.refs
+	@$(DBPANTRY) secrets pull
 
 # -----------------------------------------------------------------------------
 # Lifecycle

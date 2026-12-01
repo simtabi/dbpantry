@@ -53,21 +53,28 @@ if running pg; then
     reloaded=$(( reloaded + 1 ))
 fi
 
+# The root password is read inside the engine, from its own /run/secrets, into
+# MYSQL_PWD: given as a -p argument it sat on the `docker exec` command line, in the
+# host's process list, on every renewal -- which now runs unattended
+# (design.md D-116, check 87).
+# shellcheck disable=SC2016  # expanded by the engine's sh, not here
+reload_mysql_family() {
+    local svc="$1" client="$2" secret="$3" sql="$4"
+    mdb_svc_exec "$svc" sh -c 'MYSQL_PWD="$(cat "/run/secrets/$1")" exec "$2" -uroot --protocol=socket -e "$3"' \
+        sh "$secret" "$client" "$sql"
+}
+
 if running mysql; then
-    pw="$(cat "$MDB_HOME/secrets/mysql_root_password.txt")"
     mdb_svc_exec mysql /usr/local/lib/mdb/30-certs.sh >/dev/null 2>&1 || true
-    mdb_svc_exec mysql mysql -uroot -p"$pw" --protocol=socket \
-        -e "ALTER INSTANCE RELOAD TLS;" >/dev/null 2>&1 \
+    reload_mysql_family mysql mysql mysql_root_password.txt "ALTER INSTANCE RELOAD TLS;" >/dev/null 2>&1 \
         || die "MySQL did not reload TLS"
     log "mysql reloaded via ALTER INSTANCE RELOAD TLS"
     reloaded=$(( reloaded + 1 ))
 fi
 
 if running mariadb; then
-    pw="$(cat "$MDB_HOME/secrets/mariadb_root_password.txt")"
     mdb_svc_exec mariadb /usr/local/lib/mdb/30-certs.sh >/dev/null 2>&1 || true
-    mdb_svc_exec mariadb mariadb -uroot -p"$pw" --protocol=socket \
-        -e "FLUSH SSL;" >/dev/null 2>&1 \
+    reload_mysql_family mariadb mariadb mariadb_root_password.txt "FLUSH SSL;" >/dev/null 2>&1 \
         || die "MariaDB did not reload TLS"
     log "mariadb reloaded via FLUSH SSL"
     reloaded=$(( reloaded + 1 ))

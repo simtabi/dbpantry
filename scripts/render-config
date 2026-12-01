@@ -33,6 +33,8 @@ fi
 
 MDB_ENV_FILE="$ENV_FILE" "$ROOT/scripts/env-render" "$caddy_template" "$MDB_HOME/config/caddy/Caddyfile"
 MDB_ENV_FILE="$ENV_FILE" "$ROOT/scripts/env-render" "config/caddy/servers.json.tmpl" "$MDB_HOME/config/caddy/servers.json"
+# The monitoring profile's Prometheus scrapes the running engines (D-115).
+MDB_ENV_FILE="$ENV_FILE" "$ROOT/scripts/gen-prometheus"
 
 # -----------------------------------------------------------------------------
 # Normalise the one secret whose mode must differ

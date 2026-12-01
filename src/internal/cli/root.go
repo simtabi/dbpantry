@@ -132,7 +132,9 @@ replaces them one bounded context at a time (refactor plan, phase 2).`,
 		// Environments (named instance homes)
 		a.envCmd(),
 		// Security
-		a.certsCmd(), a.secretsCmd(), a.imagesCmd(),
+		a.certsCmd(), a.secretsCmd(), a.imagesCmd(), a.watchCmd(),
+		// Host (boot and schedule units)
+		a.installCmd(), a.uninstallCmd(),
 		// Development
 		a.verifyCmd(), a.devCmd(),
 	)

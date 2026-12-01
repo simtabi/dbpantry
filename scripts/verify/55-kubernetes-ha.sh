@@ -125,7 +125,8 @@ grep -q 'cnpg.io/instanceRole: primary' "$tmp/cnpg.yaml" || vfail "Service pg do
 
 helm template r "$chart" --set engines.pg.enabled=true --set engines.mysql.enabled=true --set engines.mongodb.enabled=true \
     --set backup.enabled=true >"$tmp/backup.yaml" 2>"$tmp/err" || vfail "helm template (backup): $(cat "$tmp/err")"
-n="$(grep -c '^kind: CronJob' "$tmp/backup.yaml")"
+# By name: the restore checks are CronJobs too (design.md D-120).
+n="$(grep -c '^  name: r-backup-' "$tmp/backup.yaml")"
 [[ "$n" == 2 ]] || vfail "expected CronJobs for pg and mysql only (Compose has no MongoDB sidecar), rendered $n"
 for e in pg mysql; do
     grep -q "claimName: r-backups-$e\$" "$tmp/backup.yaml" || vfail "the $e backup job does not use its own volume"

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -221,7 +222,19 @@ compatibility. Poolers that mirror credentials at start are then restarted
 	rotate.Flags().BoolVar(&yes, "yes", false, "skip the prompt (make rotate-secrets YES=1)")
 	rotate.Flags().StringVar(&confirm, "confirm", "", "the typed confirmation: ROTATE")
 	rotate.Flags().StringVar(&engine, "engine", "", "rotate only this engine's passwords (pg, mysql or mariadb)")
-	cmd.AddCommand(rotate)
+	pull := &cobra.Command{
+		Use:   "pull",
+		Short: "Fill secrets/ from the 1Password, Vault or SOPS references in secrets.refs",
+		Long: `Fetches each secret $MDB_HOME/secrets.refs names (scripts/secrets-pull,
+design.md D-118): op://VAULT/ITEM/FIELD through op read, vault://MOUNT/PATH#FIELD
+through vault kv get, sops://FILE#KEY through sops decrypt. A missing file is
+written; a file whose value differs from the store is left alone, because the
+engines still hold it, and the command exits 3: dbpantry secrets rotate applies
+the store's value to the engine and then to the file. up runs it with --heal.`,
+		Args: cobra.NoArgs,
+		RunE: func(c *cobra.Command, _ []string) error { return a.runSteps(c, script("scripts/secrets-pull")) },
+	}
+	cmd.AddCommand(rotate, pull)
 	return cmd
 }
 
@@ -297,5 +310,86 @@ func (a *app) devCmd() *cobra.Command {
 		},
 	}
 	cmd.AddCommand(lint, notes)
+	return cmd
+}
+
+func (a *app) watchCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "watch",
+		Short: "Check once for what must not fail silently, and alert on each problem (exit 1 when any)",
+		Long: `One pass over the stack (scripts/watch, design.md D-114): engines in the
+active profiles that are down or unhealthy, backups older than
+MDB_ALERT_BACKUP_MAX_AGE_HOURS, certificates expiring within MDB_ALERT_CERT_DAYS,
+and a backup disk below MDB_ALERT_DISK_MIN_FREE_PCT. Each problem is an alert to
+MDB_ALERT_WEBHOOK_URL (scripts/alert). Exits 1 when it raised any, so a
+scheduler can tell. Schedule it with cron, a systemd timer or launchd.`,
+		Args: cobra.NoArgs,
+		RunE: func(c *cobra.Command, _ []string) error { return a.runSteps(c, script("scripts/watch")) },
+	}
+}
+
+// hostInstallArgs builds the scripts/install-host argv for this binary.
+func hostInstallArgs(user, printOnly, uninstall bool) ([]string, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return nil, err
+	}
+	args := []string{"scripts/install-host", "--bin", exe}
+	if user {
+		args = append(args, "--user")
+	}
+	if printOnly {
+		args = append(args, "--print")
+	}
+	if uninstall {
+		args = append(args, "--uninstall")
+	}
+	return args, nil
+}
+
+func (a *app) installCmd() *cobra.Command {
+	var user, printOnly bool
+	cmd := &cobra.Command{
+		Use:   "install",
+		Short: "Start the stack at boot, run watch every 15 minutes and backup verify daily (systemd or launchd)",
+		Long: `Writes and enables units for this home (scripts/install-host, design.md D-117):
+the stack starts at boot and stops at shutdown, dbpantry watch runs every 15
+minutes, and dbpantry backup verify daily at 04:30. Linux gets systemd system
+units through sudo, running as you (--user writes your own user units instead);
+macOS gets launchd agents in ~/Library/LaunchAgents. The units name this binary,
+the home and the kit by absolute path and hold no secret. Run it again after
+moving the binary; --print shows the units and changes nothing.`,
+		Args: cobra.NoArgs,
+		RunE: func(c *cobra.Command, _ []string) error {
+			args, err := hostInstallArgs(user, printOnly, false)
+			if err != nil {
+				return err
+			}
+			return a.runSteps(c, script(args...))
+		},
+	}
+	cmd.Flags().BoolVar(&user, "user", false, "systemd user units, no sudo (Linux)")
+	cmd.Flags().BoolVar(&printOnly, "print", false, "show the units; write and enable nothing")
+	return cmd
+}
+
+func (a *app) uninstallCmd() *cobra.Command {
+	var user bool
+	cmd := &cobra.Command{
+		Use:   "uninstall",
+		Short: "Stop, disable and remove the units dbpantry install wrote for this home",
+		Long: `Removes exactly the boot and schedule units dbpantry install wrote for this
+home's project (scripts/install-host --uninstall). The stack keeps running and
+no data is touched; use dbpantry down to stop it.`,
+		Args: cobra.NoArgs,
+		RunE: func(c *cobra.Command, _ []string) error {
+			args, err := hostInstallArgs(user, false, true)
+			if err != nil {
+				return err
+			}
+			return a.runSteps(c, script(args...))
+		},
+	}
+	cmd.Flags().BoolVar(&user, "user", false, "the systemd user units (Linux)")
 	return cmd
 }

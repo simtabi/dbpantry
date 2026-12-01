@@ -366,14 +366,17 @@ services:
   # ---------------------------------------------------------------------------
   # Metrics — exporters on the internal network, published to nothing.
   #
-  # Prometheus and Grafana are not shipped yet: SPEC section 12 left them out,
-  # and the refactor plan's X13 (accepted 2026-11-02) brings them in as an
-  # opt-in profile in its phase 5, not built (design.md D-110). Until then
-  # these expose the endpoints and your monitoring stack scrapes them over
-  # the mdb network.
+  # Your own monitoring stack can scrape these over the mdb network; the
+  # monitoring profile below adds a Prometheus that does (design.md D-115, the
+  # refactor plan's X13). Grafana is not shipped.
+  #
+  # Each exporter has its engine's own profile (pg-metrics, ...), as each pooler
+  # does: Compose profiles are OR, so a shared `metrics` profile started the
+  # exporter of every engine, selected or not. scripts/profiles expands
+  # `metrics` into the ones for the selected engines.
   # ---------------------------------------------------------------------------
   pg-exporter:
-    profiles: [metrics]
+    profiles: [pg-metrics]
     image: quay.io/prometheuscommunity/postgres-exporter:v0.20.1@sha256:ac5ec343104fae0e2d84a27bb8d69b38430a11910c5382cad85d478d2bab713e
     restart: unless-stopped
     <<: *hardening
@@ -408,18 +411,22 @@ services:
       start_period: 15s
 
   mysqld-exporter:
-    profiles: [metrics]
+    profiles: [mysql-metrics]
     image: docker.io/prom/mysqld-exporter:v0.19.0@sha256:eacb4b18e2ec1e0abdf2d64851b68526c964f6d9cb3e9458fb5d5f5062ea94c1
     restart: unless-stopped
     <<: *hardening
     # As pg-exporter: read the 0600 password file on a Linux host.
     user: "0:0"
     cap_add: [DAC_READ_SEARCH]
-    command:
-      - "--mysqld.address=mysql:3306"
-      - "--mysqld.username=root"
-    environment:
-      MYSQLD_EXPORTER_PASSWORD_FILE: /run/secrets/mysql_root_password.txt
+    # mysqld_exporter reads MYSQLD_EXPORTER_PASSWORD, not a *_FILE variant:
+    # given MYSQLD_EXPORTER_PASSWORD_FILE it connected with no password and
+    # reported mysql_up 0 from the day it was added (check 95, design.md
+    # D-115). The busybox shell reads the secret file into the variable as it
+    # starts, so only the exporter's own process holds the password.
+    entrypoint:
+      - sh
+      - -c
+      - MYSQLD_EXPORTER_PASSWORD="$$(cat /run/secrets/mysql_root_password.txt)" exec /bin/mysqld_exporter --mysqld.address=mysql:3306 --mysqld.username=root
     volumes:
       - ${MDB_HOME:-.}/secrets:/run/secrets:ro
     networks: [mdb]
@@ -430,6 +437,97 @@ services:
       timeout: 5s
       retries: 4
       start_period: 15s
+
+  # MariaDB speaks the MySQL protocol and the same exporter reads it (design.md
+  # D-115), a second container pointed at mariadb.
+  mariadb-exporter:
+    profiles: [mariadb-metrics]
+    image: docker.io/prom/mysqld-exporter:v0.19.0@sha256:eacb4b18e2ec1e0abdf2d64851b68526c964f6d9cb3e9458fb5d5f5062ea94c1
+    restart: unless-stopped
+    <<: *hardening
+    user: "0:0"
+    cap_add: [DAC_READ_SEARCH]
+    # The password from its file, as for mysqld-exporter above.
+    entrypoint:
+      - sh
+      - -c
+      - MYSQLD_EXPORTER_PASSWORD="$$(cat /run/secrets/mariadb_root_password.txt)" exec /bin/mysqld_exporter --mysqld.address=mariadb:3306 --mysqld.username=root
+    volumes:
+      - ${MDB_HOME:-.}/secrets:/run/secrets:ro
+    networks: [mdb]
+    logging: *default-logging
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9104/metrics"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 15s
+
+  # Percona's MongoDB exporter takes its password in the URI or in
+  # MONGODB_PASSWORD, never from a file, and either would show in `docker
+  # inspect`. So it is built from its tag into the cli image (design.md D-115),
+  # and the password is read from the secret file as it starts: only the
+  # exporter's own process holds it.
+  mongodb-exporter:
+    profiles: [mongodb-metrics]
+    # Built on up when it is missing, as every service on a dbpantry image is
+    # (check 84): there is no registry to pull dbpantry-cli from.
+    build:
+      context: ./images
+      dockerfile: cli/Dockerfile
+    image: ${MDB_IMAGE_PREFIX:-localhost}/dbpantry-cli:dev
+    restart: unless-stopped
+    <<: *hardening
+    user: "0:0"
+    cap_add: [DAC_READ_SEARCH]
+    entrypoint:
+      - sh
+      - -c
+      - MONGODB_PASSWORD="$$(cat /run/secrets/mongodb_root_password.txt)" exec mongodb_exporter --mongodb.uri=mongodb://mongodb:27017/admin --collect-all --web.listen-address=:9216
+    environment:
+      MONGODB_USER: ${MDB_MONGODB_ROOT_USER:-root}
+    volumes:
+      - ${MDB_HOME:-.}/secrets:/run/secrets:ro
+    networks: [mdb]
+    logging: *default-logging
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:9216/metrics"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 15s
+
+  # Prometheus, opt in (profile monitoring, design.md D-115): scrapes the
+  # exporters of the engines in MDB_PROFILES (config/prometheus/prometheus.yml,
+  # written by scripts/gen-prometheus on every `up`) and evaluates
+  # config/prometheus/rules.yml. Nothing is published: with the ui profile,
+  # Caddy serves it at prometheus.<MDB_UI_DOMAIN>. To use your own Prometheus,
+  # leave this profile off; the exporters are on the network.
+  prometheus:
+    profiles: [monitoring]
+    image: docker.io/prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
+    restart: unless-stopped
+    <<: *hardening
+    # Recreated when its generated config or the rules change (exported by
+    # `up`, scripts/runtime-lib.sh), as for Caddy.
+    labels:
+      dbpantry.config-hash: "${MDB_PROMETHEUS_CONFIG_HASH:-}"
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--storage.tsdb.retention.time=${MDB_PROMETHEUS_RETENTION:-15d}"
+    volumes:
+      - ${MDB_HOME:-.}/config/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./config/prometheus/rules.yml:/etc/prometheus/rules.yml:ro
+      - prometheus_data:/prometheus
+    networks: [mdb]
+    logging: *default-logging
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9090/-/ready"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 20s
 
 networks:
   mdb:
@@ -445,6 +543,8 @@ volumes:
   # (SPEC decision 2).
   pgadmin_data:
     name: ${COMPOSE_PROJECT_NAME:-mdb}_pgadmin_data
+  prometheus_data:
+    name: ${COMPOSE_PROJECT_NAME:-mdb}_prometheus_data
   caddy_data:
     name: ${COMPOSE_PROJECT_NAME:-mdb}_caddy_data
   caddy_config:

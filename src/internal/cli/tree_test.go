@@ -27,6 +27,7 @@ var wantTree = []string{
 	"api token ls",
 	"api token revoke",
 	"backup",
+	"backup key",
 	"backup run",
 	"backup verify",
 	"certs",
@@ -72,6 +73,7 @@ var wantTree = []string{
 	"images build",
 	"images scan",
 	"init",
+	"install",
 	"logs",
 	"manifest",
 	"manifest check-helm",
@@ -93,6 +95,7 @@ var wantTree = []string{
 	"runtime info",
 	"runtime name",
 	"secrets",
+	"secrets pull",
 	"secrets rotate",
 	"self-update",
 	"service",
@@ -103,10 +106,12 @@ var wantTree = []string{
 	"start",
 	"status",
 	"tools",
+	"uninstall",
 	"up",
 	"upgrade",
 	"verify",
 	"version",
+	"watch",
 }
 
 func newRoot() *cobra.Command {
