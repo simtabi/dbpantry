@@ -50,3 +50,31 @@ done
 (( checked >= 1 )) || vfail "found no variable read from the operator's secrets/ to inspect"
 (( leaks == 0 )) || vfail "$leaks operator secret(s) reach a command line, visible in the process list"
 vinfo "no operator secret ($checked inspected) is put on a command line"
+
+# A MySQL-family password as a client argument (-p"$pw") is in the process list
+# of the host, for a `docker exec`, and of the container. certs-renew did this
+# for every renewal, and renewal now runs unattended (design.md D-116), so the
+# scripts that run the clients are scanned too. Each exemption is a measured
+# count, a ceiling that fails if it grows and fails if it is fixed and not
+# lowered, so it cannot quietly cover something new.
+declare -A pw_exempt=(
+    ["scripts/upgrade"]=5                                   # runs once per major upgrade; docs/reference/follow-ups.md
+    ["images/_shared/mysql-family/scripts/50-converge.sh"]=2 # in the engine at start; docs/reference/follow-ups.md
+)
+pw_files=()
+while IFS= read -r -d '' f; do pw_files+=("$f"); done < <(
+    find scripts images/_shared images/mysql images/mariadb -type f \( -name '*.sh' -o ! -name '*.*' \) \
+        ! -path 'scripts/verify/*' -print0)
+(( ${#pw_files[@]} >= 40 )) || vfail "found only ${#pw_files[@]} scripts to scan for -p\"\$password\""
+pw_bad=0
+for f in "${pw_files[@]}"; do
+    hits="$(grep -cE -- '-p"\$\{?[A-Za-z_]+' "$f" || true)"
+    want="${pw_exempt[$f]:-0}"
+    if (( hits != want )); then
+        grep -nE -- '-p"\$\{?[A-Za-z_]+' "$f" | sed "s#^#      $f:#" >&2 || true
+        printf '      %s: %s password argument(s), %s allowed\n' "$f" "$hits" "$want" >&2
+        pw_bad=$(( pw_bad + 1 ))
+    fi
+done
+(( pw_bad == 0 )) || vfail "$pw_bad script(s) put a MySQL-family password on a command line (or an exemption's count is stale)"
+vinfo "${#pw_files[@]} scripts: no MySQL-family password on a command line beyond the ${#pw_exempt[@]} counted exemptions"
