@@ -148,21 +148,76 @@ case "$ENGINE" in
         pw_env="$( [[ "$ENGINE" == mysql ]] && printf 'MYSQL_ROOT_PASSWORD' || printf 'MARIADB_ROOT_PASSWORD' )"
         client="$( [[ "$ENGINE" == mysql ]] && printf 'mysql' || printf 'mariadb' )"
         dumper="$( [[ "$ENGINE" == mysql ]] && printf 'mysqldump' || printf 'mariadb-dump' )"
-        root_pw="$(cat "$MDB_HOME/secrets/${ENGINE}_root_password.txt")"
+        [[ -r "$MDB_HOME/secrets/${ENGINE}_root_password.txt" ]] \
+            || die "no secrets/${ENGINE}_root_password.txt in $MDB_HOME"
+        # The server reads its root password from the mounted file (the official
+        # images' *_FILE form, which ours honour, check 17), and the client
+        # takes it from MYSQL_PWD, read inside the container from the mounted
+        # secrets/: as -e and -p arguments it sat on the `docker run` and
+        # `docker exec` command lines, in the host's process list (design.md
+        # D-123, check 87). my [-i] CONTAINER CLIENT ARGS...
+        # shellcheck disable=SC2016  # expanded by the container's sh
+        my() {
+            local in=()
+            [[ "$1" == -i ]] && { in=(-i); shift; }
+            local c="$1"; shift
+            mdb_ctr exec ${in[@]+"${in[@]}"} "$c" sh -c \
+                'MYSQL_PWD="$(cat "/run/secrets/$1")" ; export MYSQL_PWD; shift; exec "$@"' \
+                sh "${ENGINE}_root_password.txt" "$@"
+        }
 
-        mdb_ctr run -d --name "$old_c" -e "$pw_env=$root_pw" \
-            -v "$vol_from:/var/lib/mysql" "$PREFIX/dbpantry-$ENGINE:$FROM" >/dev/null \
+        mdb_ctr run -d --name "$old_c" -e "${pw_env}_FILE=/run/secrets/${ENGINE}_root_password.txt" \
+            -v "$MDB_HOME/secrets:/run/secrets:ro" -v "$vol_from:/var/lib/mysql" "$PREFIX/dbpantry-$ENGINE:$FROM" >/dev/null \
             || die "could not start $ENGINE $FROM"
+        # Over TCP: the image's init-time server listens on the socket only,
+        # and a socket ping that lands on it races the restart (D-123).
         for _ in $(seq 1 180); do
-            mdb_ctr exec "$old_c" "$client" -uroot -p"$root_pw" -e "SELECT 1" >/dev/null 2>&1 && break
+            my "$old_c" "$client" -uroot -h127.0.0.1 --protocol=tcp -e "SELECT 1" >/dev/null 2>&1 && break
             sleep 1
         done
 
+        # The user databases and the accounts, never the server's own mysql
+        # schema: --all-databases carried it across, and restoring one
+        # version's system tables into the next fails ("Column count of
+        # mysql.proc is wrong", MariaDB 11.8 to 12.3) or corrupts them. No check
+        # had run this path until check 106 (design.md D-123).
+        dbs="$(my "$old_c" "$client" -uroot -N -B -e \
+            "SELECT schema_name FROM information_schema.schemata
+             WHERE schema_name NOT IN ('information_schema','performance_schema','mysql','sys')" 2>/dev/null | tr -d '\r')" \
+            || die "could not list the databases on $ENGINE $FROM"
+        [[ -n "$dbs" ]] || die "$ENGINE $FROM has no databases of its own; nothing to upgrade"
+        read -r -a db_list <<<"$(printf '%s' "$dbs" | tr '\n' ' ')"
+
         dump="$WORK/${ENGINE}${FROM}_all_${stamp}.sql"
-        log "dumping every database, with routines and events"
-        mdb_ctr exec "$old_c" "$dumper" -uroot -p"$root_pw" \
-            --all-databases --single-transaction --routines --triggers --events --quick \
+        log "dumping ${#db_list[@]} database(s), with routines and events"
+        my "$old_c" "$dumper" -uroot --databases "${db_list[@]}" \
+            --single-transaction --routines --triggers --events --quick \
             > "$dump" 2>/dev/null || die "dump failed; nothing has been changed"
+
+        # Accounts other than the server's own (root, healthcheck, the
+        # mysql.* and mariadb.sys system accounts), which the new server
+        # creates for itself; replaying them would reset its healthcheck.
+        accounts="$WORK/${ENGINE}${FROM}_accounts_${stamp}.sql"
+        own='(root|healthcheck|mariadb\.sys|mysql\.[a-z]+)'
+        log "dumping the accounts"
+        if [[ "$ENGINE" == mariadb ]]; then
+            my "$old_c" mariadb-dump -uroot --system=users --insert-ignore 2>/dev/null \
+                | grep -vE "(USER|USER IF NOT EXISTS|TO) .${own}.@" > "$accounts" \
+                || die "could not dump the accounts; nothing has been changed"
+        else
+            # MySQL has no account dump since mysqlpump went in 8.4: each
+            # account's CREATE USER, its hash printed as hex so it survives
+            # the client (print_identified_with_as_hex), then its grants.
+            : > "$accounts"
+            while IFS=$'\t' read -r u h; do
+                [[ "$u" =~ ^[A-Za-z0-9_.-]+$ && "$h" =~ ^[A-Za-z0-9_.%:-]+$ ]] || continue
+                [[ "$u" =~ ^${own}$ ]] && continue
+                my "$old_c" mysql -uroot -N -B -r -e \
+                    "SET SESSION print_identified_with_as_hex = ON; SHOW CREATE USER '$u'@'$h'; SHOW GRANTS FOR '$u'@'$h';" \
+                    2>/dev/null | sed -e 's/^CREATE USER /CREATE USER IF NOT EXISTS /' -e 's/$/;/' >> "$accounts" \
+                    || die "could not dump account $u@$h; nothing has been changed"
+            done < <(my "$old_c" mysql -uroot -N -B -e "SELECT user, host FROM mysql.user" 2>/dev/null | tr -d '\r')
+        fi
         ;;
 esac
 
@@ -207,18 +262,20 @@ case "$ENGINE" in
             "SELECT count(*) FROM pg_database WHERE datallowconn AND NOT datistemplate" | tr -d ' ')"
         ;;
     mysql|mariadb)
-        mdb_ctr run -d --name "$new_c" -e "$pw_env=$root_pw" \
-            -v "$vol_to:/var/lib/mysql" "$PREFIX/dbpantry-$ENGINE:$TO" >/dev/null \
+        mdb_ctr run -d --name "$new_c" -e "${pw_env}_FILE=/run/secrets/${ENGINE}_root_password.txt" \
+            -v "$MDB_HOME/secrets:/run/secrets:ro" -v "$vol_to:/var/lib/mysql" "$PREFIX/dbpantry-$ENGINE:$TO" >/dev/null \
             || die "could not start $ENGINE $TO"
         for _ in $(seq 1 180); do
-            mdb_ctr exec "$new_c" "$client" -uroot -p"$root_pw" -e "SELECT 1" >/dev/null 2>&1 && break
+            my "$new_c" "$client" -uroot -h127.0.0.1 --protocol=tcp -e "SELECT 1" >/dev/null 2>&1 && break
             sleep 1
         done
-        log "restoring"
-        mdb_ctr exec -i "$new_c" "$client" -uroot -p"$root_pw" < "$dump" >/dev/null 2>"$errlog" \
+        log "restoring the databases, then the accounts"
+        my -i "$new_c" "$client" -uroot < "$dump" >/dev/null 2>"$errlog" \
+            || restore_failed
+        my -i "$new_c" "$client" -uroot < "$accounts" >/dev/null 2>>"$errlog" \
             || restore_failed
 
-        count="$(mdb_ctr exec "$new_c" "$client" -uroot -p"$root_pw" -N -B -e \
+        count="$(my "$new_c" "$client" -uroot -N -B -e \
             "SELECT count(*) FROM information_schema.schemata
              WHERE schema_name NOT IN ('information_schema','performance_schema','mysql','sys')" \
              2>/dev/null | tr -d ' \r')"

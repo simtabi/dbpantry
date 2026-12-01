@@ -413,6 +413,21 @@ waiving them.
   maintained menu. Each still runs through `MDB_<ENGINE>_BASE_IMAGE`, unsupported.
 
 ### Fixed
+- **`verify-backups` reported a failed restore as an empty database** (D-123). The restore's exit status and errors
+  were discarded, so a truncated or corrupt dump read as "the source database was empty; nothing proven". It is now a
+  failed restore, with the restore's own error.
+- **Restoring the `postgres` database always failed** (D-123). The recreate step dropped `postgres` while connected to
+  it, so `make restore DB=postgres` stopped with "could not recreate postgres", and `verify-backups` hid it. It now
+  works from `template1`.
+- **`make upgrade` could not upgrade MySQL or MariaDB** (D-123). It dumped `--all-databases`, the server's own
+  `mysql` schema included, and restoring that into the next version failed (`Column count of mysql.proc is
+  wrong`). It now moves the user databases and the accounts separately. MariaDB's path is proven by check 106;
+  MySQL's has not been run yet.
+- **`verify-backups` could restore into a server that was about to restart** (D-123): the throwaway container's
+  init-time server answered first. It now waits for the final server, which caused check 93's flake.
+- **`make upgrade` put the MySQL and MariaDB root password on command lines** (D-123), in `docker run -e` and every
+  client's `-p`, so it showed in the host's process list during an upgrade. The containers now read it from the
+  mounted `secrets/`.
 - **A failed build of a single image was blamed on its Dockerfile stage.** BuildKit names a single image's steps
   by stage (`[builder 2/2]`), so `up` read a failed caddy build as "the builder image failed" and left caddy's
   row "stopped". The step now belongs to the image building when it was named (D-122).

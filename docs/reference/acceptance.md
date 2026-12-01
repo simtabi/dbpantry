@@ -84,6 +84,8 @@ so a green `make verify` is the criteria being met rather than a proxy for it.
 | The chart runs Adminer, phpMyAdmin and pgAdmin for the ui profile, on the Compose pins, as ClusterIP Services covered by the NetworkPolicy, with pgAdmin in server mode | `101-kubernetes-uis` |
 | With the backup profile the chart schedules a restore check per engine (throwaway server as a native sidecar, claim read-only, no password in the manifest), and `backup verify` on Kubernetes runs them and fails when one fails | `102-kubernetes-verify-backups` |
 | The restore check's command, run as its pod runs it, restores a real pg dump and proves its rows, and fails a dump that lost them | `103-verify-backups-local-server` |
+| `verify-backups` reports a restore that failed (a truncated dump) as a failed restore with its error, never as an empty database | `105-verify-backups-restore-errors` |
+| `make upgrade` moves MariaDB 11.8 data to 12.3 with the root password read inside the containers, and leaves the 11.8 volume intact | `106-upgrade-mysql-family` |
 | The `dbpantry` manifest says exactly what `engine-lib.sh` loads, key by key for every engine, agrees on implemented, buildable and pooler, generates the same CI matrix as `scripts/ci-matrix`, and shares check 31's eight-paradigm vocabulary | `62-manifest-matches-engine-lib` |
 | No engine list is written out in the files phase 1 derives from the descriptors (helm-values, the Kubernetes backend, ci-matrix, profiles, gen-compose, the workflows), and no Go source names an engine; each exemption names its reason and must still match | `63-no-engine-literals` |
 | `dbpantry fixture up` boots healthy engines on tmpfs and `fixture down` leaves no volume, in a scratch checkout | `64-fixture-leaves-no-volume` |

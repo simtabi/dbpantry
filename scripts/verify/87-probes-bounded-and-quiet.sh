@@ -34,14 +34,18 @@ vinfo "all $n psql conninfo strings carry a connect_timeout"
 
 # A variable filled from the operator's secrets/ must not reach a command line.
 # shellcheck disable=SC2016  # a literal $( and $MDB_ROOT in the pattern
-secret_read='([a-z_]+)="\$\(tr -d .\\n. < "\$MDB_ROOT/secrets/'
+# Read either way the scripts read one: tr -d '\n' < … or cat …, from the
+# checkout (MDB_ROOT) or the instance home (MDB_HOME). scripts/upgrade's
+# `root_pw="$(cat "$MDB_HOME/secrets/…")"` went unseen until 2026-12-01.
+secret_read='([a-z_]+)="\$\((tr -d .\\n. <|cat) "\$(MDB_ROOT|MDB_HOME)/secrets/'
 leaks=0 checked=0
 for f in "${files[@]}"; do
     [[ "$f" == scripts/verify/87-* ]] && continue
     while IFS= read -r var; do
         [[ -n "$var" ]] || continue
         checked=$(( checked + 1 ))
-        if grep -nE -- "-e [A-Z_]+=\"?\\\$\\{?${var}\\b" "$f" >&2; then
+        # -e NAME=$var, and -e "$name_var=$var" where the name is a variable too.
+        if grep -nE -- "-e \"?\\\$?[A-Za-z_]+=\"?\\\$\\{?${var}\\b" "$f" >&2; then
             printf '      %s: %s, read from secrets/, is passed on a command line\n' "$f" "$var" >&2
             leaks=$(( leaks + 1 ))
         fi
@@ -58,7 +62,6 @@ vinfo "no operator secret ($checked inspected) is put on a command line"
 # count, a ceiling that fails if it grows and fails if it is fixed and not
 # lowered, so it cannot quietly cover something new.
 declare -A pw_exempt=(
-    ["scripts/upgrade"]=5                                   # runs once per major upgrade; docs/reference/follow-ups.md
     ["images/_shared/mysql-family/scripts/50-converge.sh"]=2 # in the engine at start; docs/reference/follow-ups.md
 )
 pw_files=()
@@ -77,4 +80,19 @@ for f in "${pw_files[@]}"; do
     fi
 done
 (( pw_bad == 0 )) || vfail "$pw_bad script(s) put a MySQL-family password on a command line (or an exemption's count is stale)"
+
+# The same scripts must not hand a secret to a container as `-e NAME=$secret`
+# either: that is the `docker run` command line. scripts/upgrade started its
+# throwaway MySQL-family servers with -e "$pw_env=$root_pw" (found 2026-12-01).
+env_bad=0
+for f in "${pw_files[@]}"; do
+    while IFS= read -r var; do
+        [[ -n "$var" ]] || continue
+        if grep -nE -- "-e \"?\\\$?[A-Za-z_]+=\"?\\\$\\{?${var}\\b" "$f" | sed "s#^#      $f:#" >&2; then
+            printf '      %s: %s, read from secrets/, is passed to a container on its command line\n' "$f" "$var" >&2
+            env_bad=$(( env_bad + 1 ))
+        fi
+    done < <(grep -oE "$secret_read" "$f" | sed -E 's/=.*//')
+done
+(( env_bad == 0 )) || vfail "$env_bad secret(s) passed to a container with -e, visible in the process list"
 vinfo "${#pw_files[@]} scripts: no MySQL-family password on a command line beyond the ${#pw_exempt[@]} counted exemptions"

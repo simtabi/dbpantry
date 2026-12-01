@@ -61,10 +61,14 @@ hook_dump_globals() {
     fi
 }
 
+# From template1: psql -U postgres connects to the database named postgres, and
+# PostgreSQL refuses to drop the database a session is in, so recreating
+# "postgres" (which backup-all dumps) always failed. verify-backups hid it with
+# `|| true` until it reported failed restores (design.md D-123, check 22).
 hook_recreate_database() {
     local db="$1"
-    engine_exec "$MDB_ENGINE_NAME" psql -U postgres -q -c "DROP DATABASE IF EXISTS \"$db\";" >/dev/null
-    engine_exec "$MDB_ENGINE_NAME" psql -U postgres -q -c "CREATE DATABASE \"$db\";" >/dev/null
+    engine_exec "$MDB_ENGINE_NAME" psql -U postgres -d template1 -q -c "DROP DATABASE IF EXISTS \"$db\";" >/dev/null
+    engine_exec "$MDB_ENGINE_NAME" psql -U postgres -d template1 -q -c "CREATE DATABASE \"$db\";" >/dev/null
 }
 
 # --no-owner keeps the restore working when roles differ between source and
