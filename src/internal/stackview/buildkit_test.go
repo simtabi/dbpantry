@@ -111,3 +111,32 @@ func TestProgressRedrawnInPlaceKeepsItsLastState(t *testing.T) {
 		t.Errorf("a counter redrawn with \\r keeps its last state: %q", got)
 	}
 }
+
+// `make up` on 2026-12-01, building only caddy: BuildKit names a single
+// image's steps by Dockerfile stage ("[builder 2/2]"), not by target, and the
+// failure read "the builder image failed", with caddy's row left "stopped".
+func TestSingleImageBuildIsNamedByItsImageNotItsStage(t *testing.T) {
+	v := New()
+	for _, l := range []string{
+		`{"id":"Image localhost/dbpantry-caddy:dev","status":"Working","text":"Building"}`,
+		`{"vertexes":[{"digest":"sha256:f","name":"[builder 1/2] FROM docker.io/library/caddy:2.11.4-builder","started":"2026-12-01T17:00:00Z","completed":"2026-12-01T17:00:01Z"}]}`,
+		`{"vertexes":[{"digest":"sha256:g","name":"[builder 2/2] RUN xcaddy build --with github.com/mholt/caddy-l4@v0.1.2","started":"2026-12-01T17:00:01Z"}]}`,
+		`{"vertexes":[{"digest":"sha256:g","name":"[builder 2/2] RUN xcaddy build --with github.com/mholt/caddy-l4@v0.1.2","started":"2026-12-01T17:00:01Z","completed":"2026-12-01T17:00:54Z","error":"process \"/bin/sh -c xcaddy build\" did not complete successfully: exit code: 1"}]}`,
+	} {
+		v.Feed(l)
+	}
+	f := v.BuildFailure()
+	if f == nil || f.Target != "caddy" {
+		t.Fatalf("the failure names the image, caddy: %+v", f)
+	}
+	if !strings.HasPrefix(f.Step, "builder 2/2 RUN xcaddy") {
+		t.Errorf("the step keeps its stage name: %q", f.Step)
+	}
+	if !strings.HasPrefix(f.Headline(), "the caddy image failed to build at builder 2/2") {
+		t.Errorf("headline: %q", f.Headline())
+	}
+	img := v.Nodes()[0].Children[0]
+	if img.State != ui.Failed || !strings.Contains(img.Detail, "failed at builder 2/2") {
+		t.Errorf("caddy's row is failed, not stopped: %+v", img)
+	}
+}
