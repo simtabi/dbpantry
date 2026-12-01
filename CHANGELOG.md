@@ -34,6 +34,11 @@ waiving them.
   at once.
 
 ### Added
+- **Passwords from 1Password, Vault or SOPS** (D-118): `secrets.refs` in the home names an `op://`, `vault://` or
+  `sops://` reference per file in `secrets/`. `init` and `up` fetch missing files from it, `secrets pull` reports a
+  store value that differs from the file without replacing it, and `secrets rotate` applies a new store value to the
+  engine first and the file second. No value is passed on a command line, and nothing is written to a store
+  ([secret stores](docs/guides/secret-stores.md)).
 - **`dbpantry install` starts the stack at boot** (D-117): systemd units (system, or `--user`) or launchd
   agents that run `up` at boot, `watch` every 15 minutes and `backup verify` daily at 04:30, naming the
   binary, home and kit by absolute path and holding no secret. `dbpantry uninstall` removes them and
