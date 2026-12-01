@@ -71,10 +71,15 @@ grep -B2 -A2 'key: pgadmin_password.txt' "$tmp/on.yaml" | grep -q 'mode: 0444\|m
 grep -q 'allowPrivilegeEscalation: false' "$tmp/on.yaml" || vfail "the UIs lost the hardening"
 vinfo "pgAdmin uses its own login, with the password file from the Secret"
 
-# 6. With the network policy on, only pods in the namespace reach the UIs
-# (kubectl port-forward does not pass through it).
-awk '/^kind: NetworkPolicy$/{p=1} p&&/app.kubernetes.io\/component: ui/{print "ok"; exit} /^---/{p=0}' "$tmp/on.yaml" | grep -q ok \
-    || vfail "no NetworkPolicy covers the UIs"
+# 6. The chart's NetworkPolicy, which admits only pods in the namespace,
+# selects every pod carrying the release's labels; the UI pods carry them, so
+# it covers them with no policy of their own (kubectl port-forward does not
+# pass through it).
+grep -q '^kind: NetworkPolicy$' "$tmp/on.yaml" || vfail "no NetworkPolicy rendered"
+for ui in adminer phpmyadmin pgadmin; do
+    awk -v n="  name: r-$ui" '/^kind: Deployment$/{d=1} d&&$0==n{f=1} f&&/^  template:/{t=1} t&&/app.kubernetes.io\/instance: r$/{print "ok"; exit} /^---/{d=0;f=0;t=0}' \
+        "$tmp/on.yaml" | grep -q ok || vfail "the $ui pods lack the release labels the NetworkPolicy selects"
+done
 helm lint "$chart" --set engines.pg.enabled=true --set engines.mysql.enabled=true --set ui.enabled=true >"$tmp/lint" 2>&1 \
     || vfail "helm lint failed with the UIs on: $(tail -5 "$tmp/lint")"
-vinfo "a NetworkPolicy covers the UIs; the chart lints"
+vinfo "the NetworkPolicy covers the UI pods; the chart lints"
