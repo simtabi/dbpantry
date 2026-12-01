@@ -168,6 +168,13 @@ if command -v hook_list_extensions >/dev/null 2>&1 \
     fi
 fi
 
+# The server's version, the database's encoding and each extension's version,
+# when the family can say (hook_describe_database, design.md D-122).
+DESCRIBE=""
+if command -v hook_describe_database >/dev/null 2>&1; then
+    DESCRIBE="$(hook_describe_database "$DB" 2>/dev/null || true)"
+fi
+
 # -----------------------------------------------------------------------------
 # The paste-ready block (SPEC section 14)
 # -----------------------------------------------------------------------------
@@ -246,15 +253,35 @@ if [[ "$FORMAT" == json ]]; then
         for e in ${ACTIVE_EXTENSIONS//,/ }; do active+="${sep}$(json_str "$e")"; sep=","; done
         active="[${active}]"
     fi
+    described="{" sep=""
+    while IFS='=' read -r key value; do
+        [[ -n "$key" ]] || continue
+        described+="${sep}$(json_str "$key"):$(json_str "$value")"; sep=","
+    done <<< "$DESCRIBE"
+    described+="}"
     pooler="null"
     [[ -n "$POOLER_HOST" ]] && pooler="{\"host\":$(json_str "$POOLER_HOST"),\"port\":$(json_str "$POOLER_PORT")}"
-    printf '{"engine":%s,"title":%s,"database":%s,"owner":%s,"readonly":%s,"extensions":[%s],"extensions_active":%s,"secrets":[{"role":%s,"file":%s,"action":%s},{"role":%s,"file":%s,"action":%s}],"tls_always":%s,"pooler":%s,"network":%s,"block":%s}\n' \
+    printf '{"engine":%s,"title":%s,"database":%s,"owner":%s,"readonly":%s,"extensions":[%s],"extensions_active":%s,"secrets":[{"role":%s,"file":%s,"action":%s},{"role":%s,"file":%s,"action":%s}],"tls_always":%s,"pooler":%s,"network":%s,"described":%s,"block":%s}\n' \
         "$(json_str "$ENGINE")" "$(json_str "${MDB_ENGINE_TITLE:-$ENGINE}")" "$(json_str "$DB")" \
         "$(json_str "$USER_NAME")" "$(json_str "${USER_NAME}_readonly")" "$exts" "$active" \
         "$(json_str "$USER_NAME")" "$(json_str "${SECRET_FILE#"$MDB_HOME"/}")" "$(json_str "${SECRET_ACTIONS[0]:-}")" \
         "$(json_str "${USER_NAME}_readonly")" "$(json_str "${RO_SECRET_FILE#"$MDB_HOME"/}")" "$(json_str "${SECRET_ACTIONS[1]:-}")" \
-        "$(engine_tls_always && echo true || echo false)" "$pooler" "$(json_str "$NETWORK")" "$(json_str "$block")"
+        "$(engine_tls_always && echo true || echo false)" "$pooler" "$(json_str "$NETWORK")" "$described" "$(json_str "$block")"
     exit 0
+fi
+
+# The password stays off the screen unless asked for (design.md D-122):
+# DBPANTRY_SECRETS=plain (or `dbpantry project new --show-secrets`) prints it;
+# otherwise the block names its file and how to print it.
+shown="$block"
+if [[ "$(printf '%s' "${DBPANTRY_SECRETS:-file}" | tr '[:upper:]' '[:lower:]')" != plain ]]; then
+    hint="# The password is in ${SECRET_FILE#"$MDB_HOME"/} and is not shown (DBPANTRY_SECRETS=plain shows it). To print it:
+#   cat $(printf '%q' "$SECRET_FILE")
+DB_PASSWORD="
+    shown=""
+    while IFS= read -r line; do
+        if [[ "$line" == DB_PASSWORD=* ]]; then shown+="$hint"$'\n'; else shown+="$line"$'\n'; fi
+    done <<< "$block"
 fi
 
 cat <<BLOCK
@@ -262,7 +289,7 @@ cat <<BLOCK
 ────────────────────────────────────────────────────────────────────────
 Paste into your .env:
 
-${block}
+${shown}
 Your app container must join the toolkit network:
 
   networks:

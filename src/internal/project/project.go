@@ -27,6 +27,10 @@ type Provisioned struct {
 	TLSAlways        bool     `json:"tls_always"`
 	Pooler           *Pooler  `json:"pooler"`
 	Network          string   `json:"network"`
+	// Described is what the engine says about the database, when its family
+	// can (hook_describe_database): "version", "encoding" and "ext.<name>"
+	// for each extension's version. Nil when it cannot.
+	Described map[string]string `json:"described"`
 	// Block is the paste-ready .env block, password included.
 	Block string `json:"block"`
 }

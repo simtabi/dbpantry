@@ -43,6 +43,9 @@ type app struct {
 	dryRun  bool
 	noInput bool
 	noColor bool
+	// revealSecrets prints passwords where a screen would name their file
+	// (project new --show-secrets).
+	revealSecrets bool
 	// emoji draws step and section icons on a terminal (pretty.go).
 	emoji bool
 	// plain prints the scripts' own output on a terminal too (pretty.go).

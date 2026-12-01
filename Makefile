@@ -285,8 +285,8 @@ shell: $(DBPANTRY) ## Open the cli image (tools with no server required)
 	@$(DBPANTRY) tools --image $(MDB_IMAGE_PREFIX)/dbpantry-cli:dev
 
 .PHONY: new-project
-new-project: $(DBPANTRY) ## Provision DB + roles + extensions, print the Laravel .env block (FIXTURE=1: in the fixture)
-	@$(DBPANTRY) project new --name "$(NAME)" --engine "$(or $(ENGINE),pg)" $(if $(FIXTURE),--fixture,)
+new-project: $(DBPANTRY) ## Provision DB + roles + extensions, print the Laravel .env block (FIXTURE=1: in the fixture; SHOW_SECRETS=1: show the password)
+	@$(DBPANTRY) project new --name "$(NAME)" --engine "$(or $(ENGINE),pg)" $(if $(FIXTURE),--fixture,) $(if $(SHOW_SECRETS),--show-secrets,)
 
 # -----------------------------------------------------------------------------
 # Backup and restore

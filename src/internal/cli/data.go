@@ -31,6 +31,7 @@ restarted so the new user can log in through it (N8); --no-pooler-sync skips tha
 	newCmd.Flags().StringVar(&name, "name", "", "the project (database) name")
 	newCmd.Flags().StringVar(&eng, "engine", "", "the engine (default: the script's, PostgreSQL)")
 	newCmd.Flags().BoolVar(&noSync, "no-pooler-sync", false, "do not restart a mirroring pooler afterwards")
+	newCmd.Flags().BoolVar(&a.revealSecrets, "show-secrets", false, "print the password in the .env block (also DBPANTRY_SECRETS=plain); by default the block names its file")
 	newCmd.Flags().BoolVar(&fx, "fixture", false, "provision in the fixture (`fixture up`), with password files under secrets/fixture/; give each test run its own --name for an isolated database")
 	cmd.AddCommand(newCmd, a.projectLsCmd(), a.projectRotateCmd(), a.projectDropCmd())
 	return cmd
@@ -61,6 +62,10 @@ func (a *app) newProject(c *cobra.Command, name, eng string, noSync, fixture boo
 		if env, _, err = fixtureEnv(m, s); err != nil {
 			return err
 		}
+	}
+	if a.revealSecrets {
+		// The script's own text block shows the password too (--plain).
+		env = append(env, "DBPANTRY_SECRETS=plain")
 	}
 	if a.formatted() {
 		if _, err := a.projectFormatted(c, argv, env); err != nil {

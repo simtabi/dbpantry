@@ -35,6 +35,17 @@ hook_ping() {
     _mysql_run -N -B -e "SELECT 1" >/dev/null 2>&1
 }
 
+# What a database is, for the project screen (design.md D-122): its server's
+# version and its default character set, as "key=value" lines. The name was
+# checked by project_check_name before it reaches this query.
+hook_describe_database() {
+    _mysql_run -N -B -e \
+        "SELECT CONCAT('version=', VERSION())
+         UNION ALL SELECT CONCAT('encoding=', default_character_set_name)
+         FROM information_schema.schemata WHERE schema_name = '$1'" \
+        2>/dev/null | tr -d '\r' | grep -v '^$'
+}
+
 hook_list_databases() {
     _mysql_run -N -B -e \
         "SELECT schema_name FROM information_schema.schemata

@@ -170,6 +170,17 @@ hook_list_extensions() {
         sh "$sql" "$@" | tr -d '\r'
 }
 
+# What a database is, for the project screen (design.md D-122): one
+# "key=value" line each for the server's version, the database's encoding and
+# every extension's version ("ext.vector=0.8.1"). Optional: a family without
+# it shows none of them.
+hook_describe_database() {
+    local sql="SELECT 'version=' || split_part(current_setting('server_version'), ' ', 1)
+        UNION ALL SELECT 'encoding=' || pg_encoding_to_char(encoding) FROM pg_database WHERE datname = current_database()
+        UNION ALL SELECT 'ext.' || extname || '=' || extversion FROM pg_extension WHERE extname <> 'plpgsql'"
+    engine_exec "$MDB_ENGINE_NAME" psql -U postgres -d "$1" -tAc "$sql" | tr -d '\r' | grep -v '^$'
+}
+
 # Drop a project: its database, after ending the sessions on it, then both
 # roles. Every step tolerates a part that is already gone, so a half-dropped
 # project can be dropped again.
