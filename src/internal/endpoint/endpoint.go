@@ -10,6 +10,8 @@ package endpoint
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -91,8 +93,12 @@ type Options struct {
 	// Profiles overrides the profile selection (a comma list, as PROFILES=).
 	Profiles string
 	// Project, when set, adds the app and read-only principals that
-	// `make new-project NAME=<project>` creates.
+	// `make new-project NAME=<project>` creates, and the creator role when
+	// `--creator` made one (its password file exists under Home).
 	Project string
+	// Home is the instance home whose secrets/ holds the password files; the
+	// creator principal is reported only when its file is there (D-124).
+	Home string
 	// FixtureBase, when above zero, describes the fixture instead of the
 	// stack: engines published at FixtureBase + offset (the ports
 	// fixture.Env sets, whatever the env file pins), only in direct mode
@@ -182,6 +188,9 @@ func Resolve(m engine.Manifest, s *config.Settings, o Options) (Document, error)
 		}
 		if o.Project != "" {
 			ep.Principals = append(ep.Principals, e.ProjectPrincipalsIn(o.Project, secretsDir)...)
+			if c := e.CreatorPrincipalIn(o.Project, secretsDir); o.Home != "" && exists(hostPath(o.Home, c.PasswordFile)) {
+				ep.Principals = append(ep.Principals, c)
+			}
 		}
 		doc.Endpoints = append(doc.Endpoints, ep)
 	}
@@ -233,6 +242,17 @@ func hostPort(s *config.Settings, key string, def int) (int, error) {
 		return 0, fmt.Errorf("%s=%q is not a port number", key, v)
 	}
 	return n, nil
+}
+
+// hostPath is where a password file the containers read under SecretsDir
+// lives on the host: the same path under home/secrets.
+func hostPath(home, containerPath string) string {
+	return filepath.Join(home, "secrets", strings.TrimPrefix(containerPath, engine.SecretsDir+"/"))
+}
+
+func exists(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.Mode().IsRegular() && info.Size() > 0
 }
 
 func contains(list []string, s string) bool {

@@ -89,8 +89,9 @@ compress_ext() { printf ''; }
 # The stack's projects keep them in secrets/. Both are under the instance home
 # (design.md D-84).
 #
-# project_secret_files NAME sets USER_NAME, SECRET_FILE and RO_SECRET_FILE for
-# NAME on the loaded ENGINE.
+# project_secret_files NAME sets USER_NAME, SECRET_FILE, RO_SECRET_FILE and
+# CREATOR_SECRET_FILE (the opt-in creator role, design.md D-124) for NAME on the
+# loaded ENGINE.
 # shellcheck disable=SC2034 # set for the caller
 project_secret_files() {
     local dir="$MDB_HOME/secrets"
@@ -98,6 +99,7 @@ project_secret_files() {
     USER_NAME="${1}_user"
     SECRET_FILE="${dir}/${ENGINE}_${USER_NAME}_password.txt"
     RO_SECRET_FILE="${dir}/${ENGINE}_${USER_NAME}_readonly_password.txt"
+    CREATOR_SECRET_FILE="${dir}/${ENGINE}_${USER_NAME}_creator_password.txt"
 }
 
 # project_rel PATH prints PATH relative to the instance home, as secrets/<file>,

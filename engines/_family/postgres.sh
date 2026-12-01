@@ -167,6 +167,30 @@ ALTER DEFAULT PRIVILEGES FOR ROLE ${user} IN SCHEMA public
 SQL
 }
 
+# The project's creator role, <user>_creator (design.md D-124): it logs in,
+# creates databases and roles, and is never a superuser -- the restricted admin
+# a managed PostgreSQL service hands its customer. Only `new-project --creator`
+# (or an existing password file) asks for it, so a project gets no such login by
+# default. PostgreSQL 17 and 18 keep CREATEROLE to the roles it creates itself
+# (the 16+ rules): it cannot create a superuser, replication or BYPASSRLS role,
+# nor grant itself a role it did not create. Idempotent, like the owner.
+hook_provision_creator() {
+    local db="$1" user="$2" pw="$3"
+    local role="${user}_creator" esc_pw="${pw//\'/\'\'}"
+    local attrs="LOGIN CREATEDB CREATEROLE NOSUPERUSER NOREPLICATION NOBYPASSRLS"
+
+    engine_exec "$MDB_ENGINE_NAME" psql -U postgres -q -v ON_ERROR_STOP=1 <<SQL || return 1
+DO \$mdb\$ BEGIN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${role}') THEN
+        ALTER ROLE ${role} WITH ${attrs} PASSWORD '${esc_pw}';
+    ELSE
+        CREATE ROLE ${role} WITH ${attrs} PASSWORD '${esc_pw}';
+    END IF;
+END \$mdb\$;
+GRANT CONNECT, TEMPORARY ON DATABASE ${db} TO ${role};
+SQL
+}
+
 # The extensions each database has, one "db<TAB>ext,ext" line per database, in
 # one exec rather than one per database. plpgsql is in every database and is
 # left out.
@@ -190,18 +214,24 @@ hook_describe_database() {
     engine_exec "$MDB_ENGINE_NAME" psql -U postgres -d "$1" -tAc "$sql" | tr -d '\r' | grep -v '^$'
 }
 
-# Drop a project: its database, after ending the sessions on it, then both
+# Drop a project: its database, after ending the sessions on it, then its
 # roles. Every step tolerates a part that is already gone, so a half-dropped
 # project can be dropped again.
+#
+# The creator role (D-124) may still own databases it created; DROP OWNED does
+# not remove a database, and DROP ROLE refuses a role that owns one, so what it
+# owns is handed to postgres first and kept. Roles it created outlive it:
+# dropping it revokes its ADMIN OPTION on them, nothing more.
 hook_drop_project() {
     local db="$1" user="$2" role
     engine_exec "$MDB_ENGINE_NAME" psql -U postgres -q -v ON_ERROR_STOP=1 \
         -c "SET client_min_messages = warning" \
         -c "DROP DATABASE IF EXISTS ${db} WITH (FORCE);" || return 1
-    for role in "${user}_readonly" "${user}"; do
+    for role in "${user}_creator" "${user}_readonly" "${user}"; do
         engine_exec "$MDB_ENGINE_NAME" psql -U postgres -q -v ON_ERROR_STOP=1 <<SQL || return 1
 DO \$mdb\$ BEGIN
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${role}') THEN
+        EXECUTE 'REASSIGN OWNED BY ${role} TO postgres';
         EXECUTE 'DROP OWNED BY ${role}';
         EXECUTE 'DROP ROLE ${role}';
     END IF;

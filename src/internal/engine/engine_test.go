@@ -359,6 +359,7 @@ func TestProjectPrincipalsMatchNewProject(t *testing.T) {
 		`dir="$MDB_HOME/secrets/fixture"`,
 		`SECRET_FILE="${dir}/${ENGINE}_${USER_NAME}_password.txt"`,
 		`RO_SECRET_FILE="${dir}/${ENGINE}_${USER_NAME}_readonly_password.txt"`,
+		`CREATOR_SECRET_FILE="${dir}/${ENGINE}_${USER_NAME}_creator_password.txt"`,
 	} {
 		if !strings.Contains(libScript, line) {
 			t.Fatalf("scripts/project-lib.sh no longer says %s; update ProjectPrincipals to match", line)
@@ -368,8 +369,20 @@ func TestProjectPrincipalsMatchNewProject(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(b), `"$(json_str "${SECRET_FILE#"$MDB_HOME"/}")"`) {
-		t.Fatal(`scripts/new-project no longer reports SECRET_FILE relative to MDB_HOME; update ProjectPrincipals to match`)
+	for _, line := range []string{
+		// Every secret, the owner's first, is reported relative to MDB_HOME.
+		`"$(json_str "${2#"$MDB_HOME"/}")"`,
+		`secret_json "$USER_NAME" "$SECRET_FILE"`,
+	} {
+		if !strings.Contains(string(b), line) {
+			t.Fatalf(`scripts/new-project no longer says %s (the owner's password file, relative to MDB_HOME); update ProjectPrincipals to match`, line)
+		}
+	}
+	if c := (Engine{Name: "pg"}).CreatorPrincipalIn("settings", SecretsDir); c != (Principal{Role: "creator", User: "settings_user_creator", PasswordFile: SecretsDir + "/pg_settings_user_creator_password.txt"}) {
+		t.Errorf("creator principal = %+v, not as scripts/new-project names it", c)
+	}
+	if !strings.Contains(string(b), `"${USER_NAME}_creator"`) {
+		t.Fatal(`scripts/new-project no longer names the creator role ${USER_NAME}_creator; update CreatorPrincipalIn to match`)
 	}
 	ps := Engine{Name: "pg"}.ProjectPrincipals("settings")
 	want := []Principal{

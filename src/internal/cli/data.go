@@ -15,7 +15,7 @@ func (a *app) projectCmd() *cobra.Command {
 		Short: "Provision, list and drop application databases",
 	}
 	var name, eng string
-	var noSync, fx bool
+	var noSync, fx, creator bool
 	newCmd := &cobra.Command{
 		Use:   "new",
 		Short: "Provision a database, its roles and extensions, and print the Laravel .env block",
@@ -25,13 +25,14 @@ pooler mirrors credentials at start (ProxySQL) and is running, it is then
 restarted so the new user can log in through it (N8); --no-pooler-sync skips that.`,
 		Args: cobra.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) error {
-			return a.newProject(c, name, eng, noSync, fx)
+			return a.newProject(c, name, eng, noSync, fx, creator)
 		},
 	}
 	newCmd.Flags().StringVar(&name, "name", "", "the project (database) name")
 	newCmd.Flags().StringVar(&eng, "engine", "", "the engine (default: the script's, PostgreSQL)")
 	newCmd.Flags().BoolVar(&noSync, "no-pooler-sync", false, "do not restart a mirroring pooler afterwards")
 	newCmd.Flags().BoolVar(&a.revealSecrets, "show-secrets", false, "print the password in the .env block (also DBPANTRY_SECRETS=plain); by default the block names its file")
+	newCmd.Flags().BoolVar(&creator, "creator", false, "also provision <name>_user_creator, a PostgreSQL role with LOGIN CREATEDB CREATEROLE that is not a superuser (design.md D-124)")
 	newCmd.Flags().BoolVar(&fx, "fixture", false, "provision in the fixture (`fixture up`), with password files under secrets/fixture/; give each test run its own --name for an isolated database")
 	cmd.AddCommand(newCmd, a.projectLsCmd(), a.projectRotateCmd(), a.projectDropCmd())
 	return cmd
@@ -44,10 +45,13 @@ restarted so the new user can log in through it (N8); --no-pooler-sync skips tha
 // password files go under secrets/fixture/) and skips the pooler sync,
 // which acts on the stack's compose project; a test suite connects to the
 // engine directly. `start` runs it too.
-func (a *app) newProject(c *cobra.Command, name, eng string, noSync, fixture bool) error {
+func (a *app) newProject(c *cobra.Command, name, eng string, noSync, fixture, creator bool) error {
 	argv := []string{"scripts/new-project", "--name", name}
 	if eng != "" {
 		argv = append(argv, "--engine", eng)
+	}
+	if creator {
+		argv = append(argv, "--creator")
 	}
 	var env []string
 	if fixture {

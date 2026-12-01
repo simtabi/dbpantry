@@ -14,11 +14,14 @@ import (
 
 // Provisioned is one project on one engine.
 type Provisioned struct {
-	Engine     string   `json:"engine"`
-	Title      string   `json:"title"`
-	Database   string   `json:"database"`
-	Owner      string   `json:"owner"`
-	Readonly   string   `json:"readonly"`
+	Engine   string `json:"engine"`
+	Title    string `json:"title"`
+	Database string `json:"database"`
+	Owner    string `json:"owner"`
+	Readonly string `json:"readonly"`
+	// Creator is the opt-in creator role (new-project --creator, design.md
+	// D-124), empty when the project has none.
+	Creator    string   `json:"creator"`
 	Extensions []string `json:"extensions"`
 	// ExtensionsActive are the extensions the database has, which are not
 	// always those requested; nil when the engine's family cannot say.

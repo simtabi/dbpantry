@@ -149,6 +149,7 @@ do_drop() {
         printf 'About to drop project "%s" on %s:\n' "$NAME" "$ENGINE"
         printf '  the database %s and everything in it\n' "$NAME"
         printf '  the roles %s and %s_readonly\n' "$USER_NAME" "$USER_NAME"
+        [[ -s "$CREATOR_SECRET_FILE" ]] && printf '  the creator role %s_creator (databases it owns pass to postgres)\n' "$USER_NAME"
         printf '  their password files and client certificate\n'
         printf 'Backups of the database are kept.\n\n'
         printf 'Type the project name to continue: '
@@ -162,6 +163,10 @@ do_drop() {
 
     rm -f "$SECRET_FILE" "$RO_SECRET_FILE"
     log "removed $(project_rel "$SECRET_FILE") and $(project_rel "$RO_SECRET_FILE")"
+    if [[ -e "$CREATOR_SECRET_FILE" ]]; then
+        rm -f "$CREATOR_SECRET_FILE"
+        log "removed $(project_rel "$CREATOR_SECRET_FILE")"
+    fi
     if [[ -d "$MDB_HOME/certs/clients/$USER_NAME" ]]; then
         rm -rf "$MDB_HOME/certs/clients/$USER_NAME"
         log "removed the client certificate certs/clients/$USER_NAME"

@@ -145,6 +145,66 @@ func TestProjectPrincipals(t *testing.T) {
 	}
 }
 
+// The creator role (design.md D-124) is opt-in, so it is reported only when
+// new-project --creator wrote its password file under the home's secrets/ (or
+// secrets/fixture/ for the fixture), and on no engine whose file is absent.
+func TestCreatorPrincipalOnlyWhenProvisioned(t *testing.T) {
+	home := t.TempDir()
+	creator := func(d Document, eng string) *engine.Principal {
+		for _, p := range find(t, d, eng).Principals {
+			if p.Role == "creator" {
+				return &p
+			}
+		}
+		return nil
+	}
+
+	d, err := Resolve(manifest(t), settings(t, ""), Options{Project: "shop", Home: home})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := creator(d, "pg"); c != nil {
+		t.Fatalf("a creator was reported with no password file: %+v", c)
+	}
+
+	write := func(rel string) {
+		t.Helper()
+		path := filepath.Join(home, "secrets", rel)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("x\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("pg_shop_user_creator_password.txt")
+	if d, err = Resolve(manifest(t), settings(t, ""), Options{Project: "shop", Home: home}); err != nil {
+		t.Fatal(err)
+	}
+	want := engine.Principal{Role: "creator", User: "shop_user_creator", PasswordFile: "/run/secrets/pg_shop_user_creator_password.txt"} // #nosec G101 -- a file path, not a credential
+	if c := creator(d, "pg"); c == nil || *c != want {
+		t.Fatalf("pg creator = %+v, want %+v", c, want)
+	}
+	if c := creator(d, "mysql"); c != nil {
+		t.Fatalf("mysql has no creator file but reported %+v", c)
+	}
+
+	// The fixture reads secrets/fixture/ only: the stack's file does not count.
+	if d, err = Resolve(manifest(t), settings(t, "MDB_PUBLISH=direct\n"), Options{Project: "shop", Home: home, FixtureBase: 55000}); err != nil {
+		t.Fatal(err)
+	}
+	if c := creator(d, "pg"); c != nil {
+		t.Fatalf("the fixture reported the stack's creator: %+v", c)
+	}
+	write("fixture/pg_shop_user_creator_password.txt")
+	if d, err = Resolve(manifest(t), settings(t, "MDB_PUBLISH=direct\n"), Options{Project: "shop", Home: home, FixtureBase: 55000}); err != nil {
+		t.Fatal(err)
+	}
+	if c := creator(d, "pg"); c == nil || c.PasswordFile != "/run/secrets/fixture/pg_shop_user_creator_password.txt" {
+		t.Fatalf("fixture creator = %+v", c)
+	}
+}
+
 // --fixture reports the fixture's ports (base + offset, whatever the env file
 // pins for the stack) and its projects' password files under secrets/fixture.
 func TestFixtureEndpoints(t *testing.T) {
