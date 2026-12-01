@@ -145,9 +145,21 @@ for engine in $(engine_list); do
     compress_ext() { case "${f%.age}" in *.zst) printf '.zst' ;; *) printf '' ;; esac; }
     engine_load_hooks || { log "$engine: no hooks"; failed=$(( failed + 1 )); continue; }
 
+    # Ready means the final server. The official images first run a temporary
+    # server for their init scripts, on the socket only, then restart: a ping
+    # that lands on the temporary one let the restore start just before the
+    # restart, and it failed on the vanished socket. `|| true` hid that, and it
+    # read as an empty database (check 93's flake of 2026-12-01). Only the final
+    # server listens on TCP, so a throwaway container is ready when its port
+    # takes a connection from inside it as well (design.md D-123). In the pod
+    # (MDB_VERIFY_SERVER=local) the clients already connect over TCP.
+    final_server() {
+        (( LOCAL )) && return 0
+        mdb_ctr exec "$c" bash -c "exec 3<>/dev/tcp/127.0.0.1/${MDB_ENGINE_PORT}" >/dev/null 2>&1
+    }
     ready=0
     for _ in $(seq 1 120); do
-        if hook_ping; then ready=1; break; fi
+        if hook_ping && final_server; then ready=1; break; fi
         sleep 1
     done
     (( ready )) || { log "$engine: FAILED, throwaway container never became ready"
@@ -170,8 +182,24 @@ for engine in $(engine_list); do
         fi
     fi
 
-    hook_recreate_database "$db" >/dev/null 2>&1 || true
-    mdb_dump_stream "$ENV_FILE" "$f" 2>/dev/null | hook_restore_database "$db" >/dev/null 2>&1 || true
+    # A restore that fails is a failed verification, said with its own error.
+    # Both used to end in `|| true` with stderr discarded, so a dump that could
+    # not be restored (truncated, corrupt, refused) read as "the source
+    # database was empty; nothing proven" (design.md D-123, check 105). The
+    # pipeline runs under pipefail, so a failed decompression counts too.
+    restore_err="$(mktemp)"
+    rrc=0
+    { hook_recreate_database "$db" \
+        && mdb_dump_stream "$ENV_FILE" "$f" | hook_restore_database "$db"; } >/dev/null 2>"$restore_err" || rrc=$?
+    if (( rrc )); then
+        log "$engine: FAILED, restore failed (exit $rrc) from $(basename "$f"):"
+        grep -v 'Using a password on the command line' "$restore_err" | tail -n 8 | sed 's/^/    /' || true
+        rm -f "$restore_err"
+        failed=$(( failed + 1 ))
+        (( LOCAL )) || mdb_ctr rm -f -v "$c" >/dev/null 2>&1 || true
+        continue
+    fi
+    rm -f "$restore_err"
 
     rows="$(hook_row_count "$db" 2>/dev/null || echo 0)"
     objects="$(hook_object_count "$db" 2>/dev/null || echo 0)"

@@ -8,7 +8,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 need_runtime
 
 # docs/roadmap.md, "Report a failed restore in verify-backups" (design.md
-# D-122). The restore's exit status and errors were discarded (`|| true`), so a
+# D-123). The restore's exit status and errors were discarded (`|| true`), so a
 # dump that could not be restored was read as "the source database was empty;
 # nothing proven": one line among others, saying nothing about why. Check 93
 # met it once on 2026-12-01. Here a real dump is truncated, as an interrupted
