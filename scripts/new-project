@@ -259,14 +259,16 @@ if [[ "$FORMAT" == json ]]; then
         described+="${sep}$(json_str "$key"):$(json_str "$value")"; sep=","
     done <<< "$DESCRIBE"
     described+="}"
+    scheme=""
+    command -v hook_url_scheme >/dev/null 2>&1 && scheme="$(hook_url_scheme)"
     pooler="null"
     [[ -n "$POOLER_HOST" ]] && pooler="{\"host\":$(json_str "$POOLER_HOST"),\"port\":$(json_str "$POOLER_PORT")}"
-    printf '{"engine":%s,"title":%s,"database":%s,"owner":%s,"readonly":%s,"extensions":[%s],"extensions_active":%s,"secrets":[{"role":%s,"file":%s,"action":%s},{"role":%s,"file":%s,"action":%s}],"tls_always":%s,"pooler":%s,"network":%s,"described":%s,"block":%s}\n' \
+    printf '{"engine":%s,"title":%s,"database":%s,"owner":%s,"readonly":%s,"extensions":[%s],"extensions_active":%s,"secrets":[{"role":%s,"file":%s,"action":%s},{"role":%s,"file":%s,"action":%s}],"tls_always":%s,"pooler":%s,"network":%s,"described":%s,"url_scheme":%s,"block":%s}\n' \
         "$(json_str "$ENGINE")" "$(json_str "${MDB_ENGINE_TITLE:-$ENGINE}")" "$(json_str "$DB")" \
         "$(json_str "$USER_NAME")" "$(json_str "${USER_NAME}_readonly")" "$exts" "$active" \
         "$(json_str "$USER_NAME")" "$(json_str "${SECRET_FILE#"$MDB_HOME"/}")" "$(json_str "${SECRET_ACTIONS[0]:-}")" \
         "$(json_str "${USER_NAME}_readonly")" "$(json_str "${RO_SECRET_FILE#"$MDB_HOME"/}")" "$(json_str "${SECRET_ACTIONS[1]:-}")" \
-        "$(engine_tls_always && echo true || echo false)" "$pooler" "$(json_str "$NETWORK")" "$described" "$(json_str "$block")"
+        "$(engine_tls_always && echo true || echo false)" "$pooler" "$(json_str "$NETWORK")" "$described" "$(json_str "$scheme")" "$(json_str "$block")"
     exit 0
 fi
 

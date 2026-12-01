@@ -22,6 +22,11 @@ fi
 # Readiness. Deliberately NOT hook_list_databases: that answers "are there
 # user databases", and a healthy fresh server has none, so using it as a
 # readiness probe waits forever on a container that is already up.
+# The scheme of a connection URL for this family, for the project screen's
+# "Connect" line (design.md D-122). Optional: a family without one shows the
+# address alone.
+hook_url_scheme() { printf '%s\n' postgresql; }
+
 hook_ping() {
     engine_exec "$MDB_ENGINE_NAME" pg_isready -U postgres >/dev/null 2>&1
 }

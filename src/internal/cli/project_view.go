@@ -76,7 +76,7 @@ func (a *app) projectFormatted(c *cobra.Command, argv, stepEnv []string) (*proje
 	st := a.style()
 	w := a.width()
 	grid := min(w, 100)
-	addr, family := a.projectAddress(root, env, p.Engine)
+	addr := a.projectAddress(root, env, p.Engine)
 	lines := st.GridTree([]string{"NAME", "DETAIL", "FILE", "STATUS"}, projectSections(p, warnings, addr), grid)
 	if len(lines) > 0 {
 		// The footer's rules and verdict end where the grid's status column does.
@@ -85,7 +85,7 @@ func (a *app) projectFormatted(c *cobra.Command, argv, stepEnv []string) (*proje
 	_, _ = fmt.Fprintln(a.stdout)
 	a.printLines(lines)
 	_, _ = fmt.Fprintln(a.stdout)
-	a.printLines(projectFooter(st, p, connectURL(p, family, addr), warnings, grid))
+	a.printLines(projectFooter(st, p, connectURL(p, addr), warnings, grid))
 	_, _ = fmt.Fprintln(a.stdout)
 
 	// The block is printed flush left, so it pastes into an .env unchanged.
@@ -206,43 +206,38 @@ func projectFooter(st ui.Style, p project.Provisioned, url string, warnings []st
 }
 
 // connectURL is the owner's connection string from this machine, with no
-// password, for a family with a URL scheme; else the address alone.
-func connectURL(p project.Provisioned, family, addr string) string {
+// password, when the engine's family has a URL scheme; else the address.
+func connectURL(p project.Provisioned, addr string) string {
 	if addr == "" {
 		return ""
 	}
-	scheme := map[string]string{"postgres": "postgresql", "mysql": "mysql", "mongodb": "mongodb"}[family]
-	if scheme == "" {
+	if p.URLScheme == "" {
 		return addr
 	}
-	return fmt.Sprintf("%s://%s@%s/%s", scheme, sanitize(p.Owner), addr, sanitize(p.Database))
+	return fmt.Sprintf("%s://%s@%s/%s", sanitize(p.URLScheme), sanitize(p.Owner), addr, sanitize(p.Database))
 }
 
-// projectAddress is where the engine is published on this machine and its
-// family, or "" when nothing is published.
-func (a *app) projectAddress(root string, env []string, engine string) (addr, family string) {
+// projectAddress is where the engine is published on this machine, or ""
+// when nothing is published.
+func (a *app) projectAddress(root string, env []string, engine string) string {
 	m, _, err := a.manifest()
 	if err != nil {
-		return "", ""
+		return ""
 	}
 	s, err := a.settings(root)
 	if err != nil {
-		return "", ""
+		return ""
 	}
 	doc, err := endpoint.Resolve(m, s, endpoint.Options{Profiles: envValue(env, "COMPOSE_PROFILES")})
 	if err != nil {
-		return "", ""
+		return ""
 	}
 	for _, e := range doc.Endpoints {
-		if e.Engine != engine {
-			continue
+		if pub := e.Direct.Published; e.Engine == engine && pub != nil {
+			return fmt.Sprintf("%s:%d", pub.Address, pub.Port)
 		}
-		if pub := e.Direct.Published; pub != nil {
-			addr = fmt.Sprintf("%s:%d", pub.Address, pub.Port)
-		}
-		return addr, e.Family
 	}
-	return "", ""
+	return ""
 }
 
 // showSecrets is --show-secrets, or DBPANTRY_SECRETS=plain: print the

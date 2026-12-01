@@ -31,6 +31,9 @@ type Provisioned struct {
 	// can (hook_describe_database): "version", "encoding" and "ext.<name>"
 	// for each extension's version. Nil when it cannot.
 	Described map[string]string `json:"described"`
+	// URLScheme is the family's connection URL scheme (hook_url_scheme):
+	// the URL's first part, before "://". Empty when the family has none.
+	URLScheme string `json:"url_scheme"`
 	// Block is the paste-ready .env block, password included.
 	Block string `json:"block"`
 }

@@ -20,7 +20,7 @@ func provisioned(password string) project.Provisioned {
 			{Role: "myapp_user", File: "secrets/pg_myapp_user_password.txt", Action: "generated"},
 			{Role: "myapp_user_readonly", File: "secrets/pg_myapp_user_readonly_password.txt", Action: "generated"},
 		},
-		TLSAlways: true, Network: "mdb_net",
+		TLSAlways: true, Network: "mdb_net", URLScheme: "postgresql",
 		Described: map[string]string{"version": "17.12", "encoding": "UTF8", "ext.vector": "0.8.6", "ext.pg_stat_statements": "1.11"},
 		Block:     "DB_CONNECTION=pgsql\nDB_HOST=pg\nDB_DATABASE=myapp\nDB_USERNAME=myapp_user\nDB_PASSWORD=" + password + "\n",
 	}
@@ -44,7 +44,7 @@ func TestProjectScreenIsOneGrid(t *testing.T) {
 	if strings.Contains(grid, "Credentials") {
 		t.Errorf("each user is listed once, under Roles:\n%s", grid)
 	}
-	foot := strings.Join(projectFooter(ui.Style{}, p, connectURL(p, "postgres", "127.0.0.1:54000"), nil, 100), "\n")
+	foot := strings.Join(projectFooter(ui.Style{}, p, connectURL(p, "127.0.0.1:54000"), nil, 100), "\n")
 	for _, want := range []string{"Connect   postgresql://myapp_user@127.0.0.1:54000/myapp", "Secrets   2 files in secrets/", "1 database · 2 roles · 2 extensions", "ready"} {
 		if !strings.Contains(foot, want) {
 			t.Errorf("footer lacks %q:\n%s", want, foot)

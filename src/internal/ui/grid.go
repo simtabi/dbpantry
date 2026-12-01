@@ -31,10 +31,12 @@ func (s Style) GridTree(headers []string, secs []GridSection, width int) []strin
 	if width <= 0 {
 		width = 100
 	}
-	middle := 0
+	// The middle columns' headers: everything between NAME and STATUS.
+	var mids []string
 	if len(headers) > 2 {
-		middle = len(headers) - 2
+		mids = headers[1 : len(headers)-1]
 	}
+	middle := len(mids)
 
 	// The name column: the trunk and branch (6 cells), the mark and a space
 	// (2), the name. A section's title starts 3 cells in.
@@ -47,8 +49,8 @@ func (s Style) GridTree(headers []string, secs []GridSection, width int) []strin
 		}
 	}
 	colW := make([]int, middle)
-	for i := 0; i < middle; i++ {
-		colW[i] = Width(headers[i+1])
+	for i, h := range mids {
+		colW[i] = Width(h)
 	}
 	statusW := 0
 	if len(headers) > 1 {
@@ -79,7 +81,7 @@ func (s Style) GridTree(headers []string, secs []GridSection, width int) []strin
 				widest = i
 			}
 		}
-		colW[widest] = max(Width(headers[widest+1]), colW[widest]-over)
+		colW[widest] = max(Width(mids[widest]), colW[widest]-over)
 		natural -= over
 	}
 	width = min(width, natural)
@@ -109,8 +111,8 @@ func (s Style) GridTree(headers []string, secs []GridSection, width int) []strin
 	var out []string
 	if len(headers) > 0 {
 		head := make([]string, middle)
-		for i := 0; i < middle; i++ {
-			head[i] = s.Dim(headers[i+1])
+		for i, h := range mids {
+			head[i] = s.Dim(h)
 		}
 		status := ""
 		if len(headers) > 1 {
