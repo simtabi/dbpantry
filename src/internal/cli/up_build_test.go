@@ -39,7 +39,7 @@ func TestBuildFailurePrintsTheStepNotTheStream(t *testing.T) {
 	lines := append(bf.Lines(), withoutErrorObjects(view.Log())...)
 	_ = sc.failWith("the image build", bf.Headline(), strings.Join(lines, "\n"), exitStatus(1))
 	out := buf.String()
-	if !strings.Contains(out, "✖ the pg image failed to build at gotools 7/7 RUN build-go-tool postgres_exporter (exit code: 1)") {
+	if !strings.Contains(out, "✗ the pg image failed to build at gotools 7/7 RUN build-go-tool postgres_exporter (exit code: 1)") {
 		t.Errorf("the headline names the image and the step:\n%s", out)
 	}
 	if !strings.Contains(out, "i/o timeout") || !strings.Contains(out, "run the same command again") {

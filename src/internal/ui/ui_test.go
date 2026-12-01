@@ -84,9 +84,9 @@ func TestTreeDrawsBranchesStatesAndTimes(t *testing.T) {
 	c.Started = now.Add(-5 * time.Second)
 	got := strings.Join((Style{}).Tree([]*Node{root}, 0, 0, now), "\n")
 	want := strings.Join([]string{
-		"✔ Start the stack  2.0s",
-		"├─ ✔ Images",
-		"   └─ ✔ localhost/dbpantry-pg:17  Built",
+		"✓ Start the stack  2.0s",
+		"├─ ✓ Images",
+		"   └─ ✓ localhost/dbpantry-pg:17  Built",
 		"└─ ⠋ Containers  5.0s",
 	}, "\n")
 	if got != want {
@@ -122,7 +122,7 @@ func TestAbandonRunningStopsSpinnersUnderAFailedStep(t *testing.T) {
 	if strings.ContainsAny(got, "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏") || strings.Contains(got, "…") {
 		t.Fatalf("failed tree must not keep spinners:\n%s", got)
 	}
-	if !strings.Contains(got, "– mdb-mysql-1  not started") || !strings.Contains(got, "✖ mdb-pg-1") {
+	if !strings.Contains(got, "– mdb-mysql-1  not started") || !strings.Contains(got, "✗ mdb-pg-1") {
 		t.Fatalf("abandoned leaves are not failures; the failed one is:\n%s", got)
 	}
 }

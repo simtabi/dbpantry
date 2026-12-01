@@ -43,6 +43,8 @@ type app struct {
 	dryRun  bool
 	noInput bool
 	noColor bool
+	// emoji draws step and section icons on a terminal (pretty.go).
+	emoji bool
 	// plain prints the scripts' own output on a terminal too (pretty.go).
 	plain bool
 	// pretty draws the formatted output off a terminal too (less -R, a test).
@@ -101,6 +103,7 @@ replaces them one bounded context at a time (refactor plan, phase 2).`,
 	pf.BoolVar(&a.dryRun, "dry-run", false, "print the scripts a command would run, and run nothing")
 	pf.BoolVar(&a.noInput, "no-input", false, "never prompt: a command that needs a typed confirmation without --confirm exits 7")
 	pf.BoolVar(&a.noColor, "no-color", false, "no colour in output (also NO_COLOR)")
+	pf.BoolVar(&a.emoji, "emoji", false, "draw icons before steps and sections on a terminal (also DBPANTRY_EMOJI=1; DBPANTRY_NO_EMOJI forces them off)")
 	pf.BoolVar(&a.plain, "plain", false, "print the scripts' own output, without the step tree, progress bars and tables drawn on a terminal")
 	pf.BoolVar(&a.pretty, "pretty", false, "draw the step tree, progress bars and tables even when output is not a terminal (e.g. into less -R)")
 	root.MarkFlagsMutuallyExclusive("plain", "pretty")

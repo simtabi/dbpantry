@@ -105,11 +105,11 @@ func (s Style) Icon(st State, frame int) string {
 	case Running:
 		return s.Cyan(spinner[frame%len(spinner)])
 	case Done:
-		return s.Green("✔")
+		return s.Green("✓")
 	case Warning:
 		return s.Yellow("⚠")
 	case Failed:
-		return s.Red("✖")
+		return s.Red("✗")
 	case Skipped:
 		return s.Dim("–")
 	default:

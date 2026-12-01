@@ -55,14 +55,28 @@ func (a *app) style() ui.Style {
 // screenStyle is style() plus what only a terminal gets: step icons, one
 // right-aligned duration column, and finished steps folded to their summary
 // (folding applies off a terminal too, so the final tree in a log is short).
-// DBPANTRY_NO_EMOJI turns the icons off.
+// Icons are off unless --emoji or DBPANTRY_EMOJI asks for them: the status
+// marks carry the state on their own (design.md D-122). DBPANTRY_NO_EMOJI
+// still turns them off whatever else says.
 func (a *app) screenStyle() ui.Style {
 	st := a.style()
 	tty := a.isTTY() && a.env("TERM") != "dumb"
-	st.Emoji = tty && a.env("DBPANTRY_NO_EMOJI") == ""
+	st.Emoji = tty && a.emojiOn() && a.env("DBPANTRY_NO_EMOJI") == ""
 	st.AlignTimes = tty
 	st.FoldDone = true
 	return st
+}
+
+// emojiOn is --emoji or DBPANTRY_EMOJI set to a true value (1, true, yes, on).
+func (a *app) emojiOn() bool {
+	if a.emoji {
+		return true
+	}
+	switch strings.ToLower(strings.TrimSpace(a.env("DBPANTRY_EMOJI"))) {
+	case "1", "true", "yes", "on":
+		return true
+	}
+	return false
 }
 
 // width is the terminal's width, or 100 when it cannot be read.
@@ -233,7 +247,7 @@ func (s *screen) summary(frame int, now time.Time) string {
 func (s *screen) start() {
 	// Off a terminal the title appears only in Stop's final tree. Live
 	// streams the running summary, nested tree lines, and (via run) each
-	// finished step so the job drawer can flip spinners to ✔ without waiting
+	// finished step so the job drawer can flip spinners to ✓ without waiting
 	// for Stop — the drawer coalesces by step label, so the final tree does
 	// not double the rows.
 	s.live.Start()
@@ -348,7 +362,7 @@ func (s *screen) run(ctx context.Context, root string, env []string, node *ui.No
 	}
 	s.mu.Unlock()
 	// Off a terminal, print the finished step so the drawer flips the
-	// spinner to ✔/✖ immediately. Stop still prints the full tree once; the
+	// spinner to ✓/✗ immediately. Stop still prints the full tree once; the
 	// drawer coalesces by label. Nested under-the-hood rows stream from Live.
 	if !s.live.Terminal() {
 		icon := s.st.Icon(ui.Done, 0)
@@ -405,7 +419,7 @@ func (s *screen) failWith(what, headline, output string, err error) error {
 	_, _ = fmt.Fprintln(out)
 	if !slices.ContainsFunc(lines, func(l string) bool { return strings.TrimSpace(l) == f.Headline }) {
 		// A read-out message leads; a plain last line is not printed twice.
-		_, _ = fmt.Fprintln(out, st.Bold(st.Red("✖ "+f.Headline)))
+		_, _ = fmt.Fprintln(out, st.Bold(st.Red("✗ "+f.Headline)))
 	}
 	if len(lines) > 0 {
 		title := what + " said"

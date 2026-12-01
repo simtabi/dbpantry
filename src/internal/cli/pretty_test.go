@@ -85,7 +85,7 @@ func TestScreenDrawIsFlushLeft(t *testing.T) {
 
 // Off a terminal (--pretty for dashboard jobs) the title appears only in
 // Stop's final tree. Finished steps may also print mid-flight (drawer flips
-// spinners to ✔); the drawer coalesces by label so that is not a duplicate row.
+// spinners to ✓); the drawer coalesces by label so that is not a duplicate row.
 func TestScreenOffTTYPrintsTitleOnce(t *testing.T) {
 	var buf bytes.Buffer
 	a := &app{stdout: &buf, environ: func() []string { return nil }, pretty: true, noColor: true}
@@ -166,7 +166,7 @@ func TestScreenEventsEndWithTheFailure(t *testing.T) {
 	if kids[0].State != "failed" || kids[1].State != "skipped" || kids[1].Detail != "not started" {
 		t.Errorf("honest container states: %+v", kids)
 	}
-	if !strings.Contains(out, "✖ container mdb-mysql-1 is unhealthy") || !strings.Contains(out, "exit 1") || !strings.Contains(out, "dbpantry logs mysql") {
+	if !strings.Contains(out, "✗ container mdb-mysql-1 is unhealthy") || !strings.Contains(out, "exit 1") || !strings.Contains(out, "dbpantry logs mysql") {
 		t.Errorf("the tail leads with the cause and points at the log:\n%s", out)
 	}
 }
@@ -336,5 +336,34 @@ func TestUpSummaryCountsInTheRightNumber(t *testing.T) {
 	}
 	if got := upSummary(groups); got != "1 network · 2 containers" {
 		t.Errorf("upSummary = %q", got)
+	}
+}
+
+// Icons are off unless asked for (design.md D-122): the marks carry the
+// state, and --emoji or DBPANTRY_EMOJI brings the icons back.
+func TestEmojiIsOffUnlessAskedFor(t *testing.T) {
+	for _, c := range []struct {
+		flag bool
+		env  map[string]string
+		want bool
+	}{
+		{false, nil, false},
+		{true, nil, true},
+		{false, map[string]string{"DBPANTRY_EMOJI": "1"}, true},
+		{false, map[string]string{"DBPANTRY_EMOJI": "on"}, true},
+		{false, map[string]string{"DBPANTRY_EMOJI": "0"}, false},
+		{false, map[string]string{"DBPANTRY_EMOJI": "no"}, false},
+	} {
+		env := c.env
+		a := &app{emoji: c.flag, environ: func() []string {
+			var out []string
+			for k, v := range env {
+				out = append(out, k+"="+v)
+			}
+			return out
+		}}
+		if got := a.emojiOn(); got != c.want {
+			t.Errorf("--emoji=%v %v: emojiOn %v, want %v", c.flag, c.env, got, c.want)
+		}
 	}
 }

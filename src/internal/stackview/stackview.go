@@ -247,7 +247,7 @@ func (v *View) node(r *resource, kids []*resource) *ui.Node {
 
 func detail(r *resource) string {
 	d := r.text
-	// A ✔ already means success — repeating Compose's "Healthy"/"Built"/…
+	// A ✓ already means success — repeating Compose's "Healthy"/"Built"/…
 	// on every leaf is noise (design.md D-105 follow-up).
 	if r.state == ui.Done && successText(d) {
 		d = ""
