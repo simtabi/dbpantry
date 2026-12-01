@@ -52,6 +52,15 @@ GOLANGCI_LINT_VERSION ?= v2.15.0
 # org's build layout, one folder per OS and nothing else in build/).
 HOST_OS := $(shell uname -s | tr '[:upper:]' '[:lower:]' | sed -e 's/^darwin$$/macos/' -e 's/^mingw.*\|^msys.*\|^cygwin.*/windows/')
 DBPANTRY := build/$(HOST_OS)/dbpantry
+
+# VERBOSE=1 prints every line the scripts print (image builds, scans,
+# backups), not the quiet step tree (design.md D-122). EMOJI=1 draws icons.
+ifneq ($(strip $(VERBOSE)),)
+export DBPANTRY_VERBOSE := 1
+endif
+ifneq ($(strip $(EMOJI)),)
+export DBPANTRY_EMOJI := 1
+endif
 GO_VERSION_STAMP := $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 GO_COMMIT_STAMP := $(shell git rev-parse --short HEAD 2>/dev/null || echo none)
 
@@ -285,8 +294,8 @@ shell: $(DBPANTRY) ## Open the cli image (tools with no server required)
 	@$(DBPANTRY) tools --image $(MDB_IMAGE_PREFIX)/dbpantry-cli:dev
 
 .PHONY: new-project
-new-project: $(DBPANTRY) ## Provision DB + roles + extensions, print the Laravel .env block (FIXTURE=1: in the fixture)
-	@$(DBPANTRY) project new --name "$(NAME)" --engine "$(or $(ENGINE),pg)" $(if $(FIXTURE),--fixture,)
+new-project: $(DBPANTRY) ## Provision DB + roles + extensions, print the Laravel .env block (FIXTURE=1: in the fixture; SHOW_SECRETS=1: show the password)
+	@$(DBPANTRY) project new --name "$(NAME)" --engine "$(or $(ENGINE),pg)" $(if $(FIXTURE),--fixture,) $(if $(SHOW_SECRETS),--show-secrets,)
 
 # -----------------------------------------------------------------------------
 # Backup and restore

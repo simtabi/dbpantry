@@ -210,10 +210,11 @@ func fit(line string, width int) string {
 }
 
 // Rule is a horizontal rule, with a title when one is given:
-// "── Paste into your .env ─────".
+// "── Paste into your .env ─────". It is as wide as the tree's time column
+// (100), so a screen's edges line up (design.md D-122).
 func (s Style) Rule(title string, width int) string {
-	if width <= 0 || width > 80 {
-		width = 80
+	if width <= 0 || width > 100 {
+		width = 100
 	}
 	if title == "" {
 		return s.Dim(strings.Repeat("─", width))

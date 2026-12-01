@@ -147,8 +147,8 @@ func TestStreamStableBucketsElapsedEveryThreeSeconds(t *testing.T) {
 	if streamStable("… Start the stack  50%") == streamStable("… Start the stack  51%") {
 		t.Fatal("percentage changes must always stream")
 	}
-	if treeStreamKey("├─ ✔ mdblive-pg-1  1.0s") != "tree:mdblive-pg-1" {
-		t.Fatalf("treeStreamKey = %q", treeStreamKey("├─ ✔ mdblive-pg-1  1.0s"))
+	if treeStreamKey("├─ ✓ mdblive-pg-1  1.0s") != "tree:mdblive-pg-1" {
+		t.Fatalf("treeStreamKey = %q", treeStreamKey("├─ ✓ mdblive-pg-1  1.0s"))
 	}
 }
 

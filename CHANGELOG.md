@@ -237,6 +237,18 @@ waiving them.
   exist and is not a known generated file.
 
 ### Changed
+- **`project new` is one grid tree.** Every section shares one grid (`NAME · DETAIL · FILE · STATUS`) with the
+  status right-aligned. Each role is one row with its password file, and there is a Database row with its owner,
+  encoding and address. The extensions show their versions, and the footer gives the connection string, the
+  secrets' location and a closing count. The engine's version comes from the server (D-122).
+- **The `.env` block no longer prints the password.** It names the password's file and the command that prints
+  it; `--show-secrets`, `DBPANTRY_SECRETS=plain` or `make new-project SHOW_SECRETS=1` prints the value (D-122).
+- **Long output is behind `--verbose`.** `images build` shows one row per image with a bar over its build
+  steps, not BuildKit's log. Scans, backups, the restore check, certificates, `secrets pull`, `restart` and
+  `service` show one line per step, and everything when a step fails. `--verbose`, `DBPANTRY_VERBOSE=1` or
+  `make … VERBOSE=1` prints it all (D-122).
+- **Icons are off by default** and the state marks are `✓` and `✗`; `--emoji`, `DBPANTRY_EMOJI=1` or
+  `make … EMOJI=1` draws the icons (D-122).
 - **`MDB_BACKUP_ENCRYPT=true` is no longer a no-op.** It was reserved and only warned; it now encrypts, and
   `check-env` refuses it without a valid public key. An `.env.prod` from an older `init --prod` that has it set
   gets a key pair on its next `up` (keep `keys/backup.age-identity` off the machine).
@@ -401,6 +413,9 @@ waiving them.
   maintained menu. Each still runs through `MDB_<ENGINE>_BASE_IMAGE`, unsupported.
 
 ### Fixed
+- **A failed build of a single image was blamed on its Dockerfile stage.** BuildKit names a single image's steps
+  by stage (`[builder 2/2]`), so `up` read a failed caddy build as "the builder image failed" and left caddy's
+  row "stopped". The step now belongs to the image building when it was named (D-122).
 - **A failed image build buried its cause under BuildKit's raw progress.** When Compose built through Bake,
   `up` printed BuildKit's whole progress stream as JSON, base64-encoded logs included, and headed it with
   `Dockerfile:140`. `up` now reads that stream: each building image shows a bar over its own build steps,

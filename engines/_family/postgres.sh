@@ -22,6 +22,11 @@ fi
 # Readiness. Deliberately NOT hook_list_databases: that answers "are there
 # user databases", and a healthy fresh server has none, so using it as a
 # readiness probe waits forever on a container that is already up.
+# The scheme of a connection URL for this family, for the project screen's
+# "Connect" line (design.md D-122). Optional: a family without one shows the
+# address alone.
+hook_url_scheme() { printf '%s\n' postgresql; }
+
 hook_ping() {
     engine_exec "$MDB_ENGINE_NAME" pg_isready -U postgres >/dev/null 2>&1
 }
@@ -168,6 +173,17 @@ hook_list_extensions() {
     engine_exec "$MDB_ENGINE_NAME" sh -c \
         'q="$1"; shift; for d; do printf "%s\t%s\n" "$d" "$(psql -U postgres -d "$d" -tAc "$q")"; done' \
         sh "$sql" "$@" | tr -d '\r'
+}
+
+# What a database is, for the project screen (design.md D-122): one
+# "key=value" line each for the server's version, the database's encoding and
+# every extension's version ("ext.vector=0.8.1"). Optional: a family without
+# it shows none of them.
+hook_describe_database() {
+    local sql="SELECT 'version=' || split_part(current_setting('server_version'), ' ', 1)
+        UNION ALL SELECT 'encoding=' || pg_encoding_to_char(encoding) FROM pg_database WHERE datname = current_database()
+        UNION ALL SELECT 'ext.' || extname || '=' || extversion FROM pg_extension WHERE extname <> 'plpgsql'"
+    engine_exec "$MDB_ENGINE_NAME" psql -U postgres -d "$1" -tAc "$sql" | tr -d '\r' | grep -v '^$'
 }
 
 # Drop a project: its database, after ending the sessions on it, then both

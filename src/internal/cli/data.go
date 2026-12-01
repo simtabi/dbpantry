@@ -31,6 +31,7 @@ restarted so the new user can log in through it (N8); --no-pooler-sync skips tha
 	newCmd.Flags().StringVar(&name, "name", "", "the project (database) name")
 	newCmd.Flags().StringVar(&eng, "engine", "", "the engine (default: the script's, PostgreSQL)")
 	newCmd.Flags().BoolVar(&noSync, "no-pooler-sync", false, "do not restart a mirroring pooler afterwards")
+	newCmd.Flags().BoolVar(&a.revealSecrets, "show-secrets", false, "print the password in the .env block (also DBPANTRY_SECRETS=plain); by default the block names its file")
 	newCmd.Flags().BoolVar(&fx, "fixture", false, "provision in the fixture (`fixture up`), with password files under secrets/fixture/; give each test run its own --name for an isolated database")
 	cmd.AddCommand(newCmd, a.projectLsCmd(), a.projectRotateCmd(), a.projectDropCmd())
 	return cmd
@@ -62,6 +63,10 @@ func (a *app) newProject(c *cobra.Command, name, eng string, noSync, fixture boo
 			return err
 		}
 	}
+	if a.revealSecrets {
+		// The script's own text block shows the password too (--plain).
+		env = append(env, "DBPANTRY_SECRETS=plain")
+	}
 	if a.formatted() {
 		if _, err := a.projectFormatted(c, argv, env); err != nil {
 			return err
@@ -88,10 +93,10 @@ func (a *app) backupCmd() *cobra.Command {
 		Args:  cobra.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) error {
 			if all {
-				return a.runSteps(c, script("scripts/backup", "--all"))
+				return a.runQuiet(c, "backup", quietStep{"Back up every engine", script("scripts/backup", "--all")})
 			}
 			argv := append([]string{"scripts/backup"}, strArg(c, "engine", eng)...)
-			return a.runSteps(c, script(append(argv, strArg(c, "db", db)...)...))
+			return a.runQuiet(c, "backup", quietStep{"Back up", script(append(argv, strArg(c, "db", db)...)...)})
 		},
 	}
 	run.Flags().StringVar(&eng, "engine", "", "the engine to dump")
@@ -112,7 +117,9 @@ needs it to restore. It never replaces an existing private key.`,
 		Use:   "verify",
 		Short: "Restore the latest set into throwaway containers and assert row counts",
 		Args:  cobra.NoArgs,
-		RunE:  func(c *cobra.Command, _ []string) error { return a.runSteps(c, script("scripts/verify-backups")) },
+		RunE: func(c *cobra.Command, _ []string) error {
+			return a.runQuiet(c, "backup verify", quietStep{"Restore the latest backups and count their rows", script("scripts/verify-backups")})
+		},
 	}
 	cmd.AddCommand(run, key, verify)
 	return cmd

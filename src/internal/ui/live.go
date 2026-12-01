@@ -156,7 +156,7 @@ func treeStreamKey(line string) string {
 	}
 	plain = strings.TrimLeft(plain, " \t└├│─")
 	plain = streamSpinner.ReplaceAllString(plain, "")
-	for _, icon := range []string{"✔ ", "✖ ", "⚠ ", "○ ", "… ", "▸ ", "– "} {
+	for _, icon := range []string{"✓ ", "✗ ", "⚠ ", "○ ", "… ", "▸ ", "– "} {
 		plain = strings.TrimPrefix(plain, icon)
 	}
 	plain = strings.TrimSpace(plain)

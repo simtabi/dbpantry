@@ -25,6 +25,11 @@ _mongosh() {
     engine_exec "$MDB_ENGINE_NAME" mongosh "$(_mongo_uri)" --quiet "$@"
 }
 
+# The scheme of a connection URL for this family, for the project screen's
+# "Connect" line (design.md D-122). Optional: a family without one shows the
+# address alone.
+hook_url_scheme() { printf '%s\n' mongodb; }
+
 hook_ping() {
     _mongosh --eval 'db.adminCommand({ping:1}).ok' 2>/dev/null | grep -q 1
 }
