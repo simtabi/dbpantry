@@ -275,16 +275,33 @@ receives every alert too. An unreachable receiver never fails a backup.
 | `service.down`, `service.unhealthy` | `dbpantry watch` | an engine in the active profiles is not running, or is unhealthy |
 
 `dbpantry watch` (`make watch`) checks once and exits 1 when it raised anything.
-Schedule it, and the restore check, on the host:
+`dbpantry install` schedules it, and the restore check, on the host (see
+[Start at boot](#start-at-boot)).
+
+## Start at boot
 
 ```bash
-crontab -e
+dbpantry install --print   # show the units; change nothing
+dbpantry install
 ```
 
-```text
-*/15 * * * * cd /srv/dbpantry && build/linux/dbpantry watch --plain >/dev/null 2>&1
-30 4 * * *   cd /srv/dbpantry && build/linux/dbpantry backup verify --plain >/dev/null 2>&1
-```
+`install` starts the stack at boot and stops it at shutdown, runs `dbpantry watch`
+every 15 minutes and `dbpantry backup verify` daily at 04:30, all for this home
+(design.md D-117):
+
+| System | What it writes |
+|---|---|
+| Linux | systemd units `dbpantry-<project>.service`, `-watch.timer`, `-verify-backups.timer` and their services in `/etc/systemd/system` (through sudo, running as you) |
+| Linux, `--user` | the same units in `~/.config/systemd/user`, no sudo; run `loginctl enable-linger $USER` so they keep running after you log out |
+| macOS | launchd agents `com.simtabi.dbpantry.<project>.{up,watch,verify-backups}` in `~/Library/LaunchAgents` |
+
+`<project>` is `COMPOSE_PROJECT_NAME`, so two homes on one host install side by
+side. The units name the binary, the home and the kit by absolute path and hold no
+secret; run `install` again after moving the binary. `dbpantry uninstall`
+removes exactly these units and leaves the stack running. Elsewhere, `install
+--print` shows the units to write by hand. The firewall is left alone: by default
+nothing is published beyond loopback, and Docker bypasses host firewalls such as
+ufw for published ports.
 
 ## Monitoring
 

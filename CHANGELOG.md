@@ -34,6 +34,10 @@ waiving them.
   at once.
 
 ### Added
+- **`dbpantry install` starts the stack at boot** (D-117): systemd units (system, or `--user`) or launchd
+  agents that run `up` at boot, `watch` every 15 minutes and `backup verify` daily at 04:30, naming the
+  binary, home and kit by absolute path and holding no secret. `dbpantry uninstall` removes them and
+  leaves the stack running; `install --print` shows them and changes nothing.
 - **Certificates renew themselves** (D-116): `dbpantry up` and `dbpantry watch` re-issue a server, pooler or role
   certificate within `MDB_CERT_RENEW_DAYS` (30) of expiry, from the same CA with a live reload, and raise
   `cert.renew_failed` if that fails. `MDB_CERT_AUTO_RENEW=false` leaves it to you.

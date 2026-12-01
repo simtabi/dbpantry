@@ -110,6 +110,8 @@ These follow the table dbpantry shares with mesobia (refactor plan §7). Codes 2
 | `backup run (--engine E [--db D] \| --all)` | `scripts/backup` | `backup`, `backup-all` |
 | `backup key` | `scripts/backup-key` | `backup-key` |
 | `watch` | `scripts/watch` (exit 1 when it raised an alert) | `watch` |
+| `install [--user] [--print]` | `scripts/install-host --bin <this binary>`: boot and schedule units (systemd or launchd) | `install`, `install-print` |
+| `uninstall [--user]` | `scripts/install-host --uninstall`; the stack keeps running | `uninstall` |
 | `backup verify` | `scripts/verify-backups` | `verify-backups` |
 | `restore --engine --db --file [--confirm DB]` | `scripts/restore` | `restore` |
 | `pitr info\|backup\|restore` | `scripts/pitr` | `pitr-info`, `pitr-backup`, `pitr-restore` |
