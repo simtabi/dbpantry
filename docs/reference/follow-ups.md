@@ -1,6 +1,6 @@
 # Open follow-ups
 
-What has not been verified yet, what is left for later, and how to close each item. Updated 2026-11-25.
+What has not been verified yet, what is left for later, and how to close each item. Updated 2026-11-25. Planned work is on the [roadmap](../roadmap.md).
 
 ## Not verified yet
 
