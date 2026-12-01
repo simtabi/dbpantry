@@ -14,8 +14,6 @@ These change what is baked into the engine images, or prove the images themselve
 
 | Item | Why | Done when |
 |---|---|---|
-| No MySQL-family password on a command line in the engines' `50-converge.sh` | It passes the root password twice at every engine start (`images/_shared/mysql-family/scripts/50-converge.sh`) | Rebuilt MySQL and MariaDB images read it into `MYSQL_PWD`, check 87's last exemption is gone, and checks 16, 17 and 87 pass on the new images |
-| Run the MySQL upgrade path | `make upgrade` now moves MySQL's accounts with `SHOW CREATE USER` and `SHOW GRANTS` (D-123). MariaDB's path is proven by check 106, but MySQL's has never run, because the MySQL images could not be built | A check like 106 for MySQL 8.4 to 9.7 passes: rows and an application account arrive, and the old volume is untouched |
 | A full verification of `main` | The last local run could not rebuild images, so only the checks whose images already existed ran (85 of 104 passed; the failures were missing images and failed pulls) | `make build`, the Trivy scans and the full `make verify` pass on `main`, and the result is recorded as a `manual-ci` status, or as CI once GitHub Actions runs again |
 
 ## Needs a Kubernetes cluster

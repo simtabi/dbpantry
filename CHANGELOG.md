@@ -419,6 +419,10 @@ waiving them.
   maintained menu. Each still runs through `MDB_<ENGINE>_BASE_IMAGE`, unsupported.
 
 ### Fixed
+- **MySQL and MariaDB put the root password on a command line at every start** (D-125). The engines' convergence step
+  ran the client with `-p<password>`; it now passes it in `MYSQL_PWD`. No dbpantry script passes a MySQL-family
+  password as an argument any more.
+- **`make upgrade` for MySQL is now proven** (D-125): MySQL 8.4 to 9.7 moves data and accounts, by check 108.
 - **`verify-backups` reported a failed restore as an empty database** (D-123). The restore's exit status and errors
   were discarded, so a truncated or corrupt dump read as "the source database was empty; nothing proven". It is now a
   failed restore, with the restore's own error.

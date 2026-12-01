@@ -803,6 +803,13 @@ References: https://github.com/percona/mongodb_exporter (README and REFERENCE.md
 - **`endpoints --project` reports it as role `creator` only when its password file exists** under the instance home, never on the engine's say-so (`Options.Home`), so a project without one is not described as having one. laranail/package-tools' `laranail-test-db` (0.1.17) asks for it with `principal: creator` and refuses a dbpantry that does not report it.
 - Relied on: PostgreSQL 17 [CREATE ROLE](https://www.postgresql.org/docs/17/sql-createrole.html), [role attributes](https://www.postgresql.org/docs/17/role-attributes.html), [DROP ROLE](https://www.postgresql.org/docs/17/sql-droprole.html), [role membership](https://www.postgresql.org/docs/17/role-membership.html), [GRANT](https://www.postgresql.org/docs/17/sql-grant.html), [`createrole_self_grant`](https://www.postgresql.org/docs/17/runtime-config-client.html).
 
+
+**D-125: no MySQL-family password on any command line, and MySQL's upgrade path proven.** The two roadmap items that needed image builds (owner, 2026-12-01: "fix these and finalize"), done once the network held.
+
+- **The engines' `50-converge.sh` passes the root password in `MYSQL_PWD`.** It ran the client with `-p"$root_pw"` twice at every MySQL and MariaDB start, so the password was in the container's process list and, through the engine's process tree, the host's. `MYSQL_PWD` puts it in the client's environment instead, readable only by that process and root. Check 87 had counted the two as its last exemption; with this it has none, and any `-p"$password"` in the scanned scripts fails it.
+- **`make upgrade`'s MySQL branch has now run.** Its accounts are moved with `SHOW CREATE USER` (hashes printed as hex) and `SHOW GRANTS` (D-123), a path no check had exercised because the MySQL images could not be built. Check 108 runs MySQL 8.4 to 9.7 in a scratch stack: 250 rows and an application account, with its password and grant, arrive on 9.7, the new server's own accounts still work, and the 8.4 volume is untouched. It is check 106 for MySQL, derived from it.
+- The MySQL and MariaDB images were rebuilt with the new script, and checks 16, 17, 33 and 35 (boot, official-image compatibility, and the poolers that log in with the account `50-converge.sh` creates) pass on them.
+
 ## 8. arm64 deliverability
 
 **Nothing in the spec is undeliverable on arm64.** The named unknown anticipated gaps that do not exist:
