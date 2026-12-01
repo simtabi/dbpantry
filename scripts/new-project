@@ -13,7 +13,13 @@
 # engine-specific now lives in the family hooks, so a new engine gets
 # new-project by existing rather than by someone remembering to add a case.
 #
-# Usage: scripts/new-project --name myapp [--engine pg|mysql|mariadb|mongodb|cassandra|ferretdb] [--format text|json] [--show|--rotate]
+# Usage: scripts/new-project --name myapp [--engine pg|mysql|mariadb|mongodb|cassandra|ferretdb] [--format text|json] [--creator] [--show|--rotate]
+#
+# --creator also provisions <name>_user_creator, a role that logs in, creates
+# databases and roles, and is not a superuser (design.md D-124): the restricted
+# admin a test suite or a migration tool may need. PostgreSQL only. Once its
+# password file exists, every later run (--show, --rotate, a re-run) includes
+# it without the flag.
 #
 # --format json prints one JSON object on stdout instead of the text block, and
 # sends every log line (the hooks' too) to stderr. `dbpantry project new` reads
@@ -46,6 +52,7 @@ get() { mdb_env_get "$1" "$ENV_FILE"; }
 FORMAT=text
 SHOW=0
 ROTATE=0
+CREATOR=0
 log() { if [[ "$FORMAT" == json ]]; then printf '[new-project] %s\n' "$*" >&2; else printf '[new-project] %s\n' "$*"; fi; }
 die() { printf '[new-project] ERROR: %s\n' "$*" >&2; exit 1; }
 
@@ -58,6 +65,7 @@ while (( $# )); do
         --format) FORMAT="${2:-}"; shift 2 ;;
         --show)   SHOW=1; shift ;;
         --rotate) ROTATE=1; shift ;;
+        --creator) CREATOR=1; shift ;;
         *) die "unknown argument: $1" ;;
     esac
 done
@@ -70,6 +78,18 @@ project_require_hook hook_provision_project
 
 DB="$NAME"
 project_secret_files "$NAME"
+
+# The creator role (D-124): asked for with --creator, or already provisioned.
+HAS_CREATOR_HOOK=0
+command -v hook_provision_creator >/dev/null 2>&1 && HAS_CREATOR_HOOK=1
+if (( CREATOR )) && (( ! HAS_CREATOR_HOOK )); then
+    die "--creator: the ${MDB_ENGINE_FAMILY} family has no creator role (PostgreSQL only)"
+fi
+(( CREATOR && SHOW )) && die "--show provisions nothing, so it cannot add the creator role; drop --creator"
+WANT_CREATOR=0
+if (( HAS_CREATOR_HOOK )) && { (( CREATOR )) || [[ -s "$CREATOR_SECRET_FILE" ]]; }; then
+    WANT_CREATOR=1
+fi
 
 # -----------------------------------------------------------------------------
 # Passwords
@@ -98,10 +118,12 @@ gen_password() {
 # --rotate, until provisioning has set them.
 PW_FILE="$SECRET_FILE"
 RO_PW_FILE="$RO_SECRET_FILE"
+CR_PW_FILE="$CREATOR_SECRET_FILE"
 missing="no project '$NAME' on $ENGINE (no $(project_rel "$SECRET_FILE")); provision it with dbpantry project new --name $NAME --engine $ENGINE"
 if (( SHOW )); then
     [[ -s "$SECRET_FILE" ]] || die "$missing"
     SECRET_ACTIONS=("existing" "$([[ -s "$RO_SECRET_FILE" ]] && echo existing || echo missing)")
+    (( WANT_CREATOR )) && SECRET_ACTIONS+=("existing")
 elif (( ROTATE )); then
     [[ -s "$SECRET_FILE" ]] || die "$missing"
     if [[ "${CONFIRM:-}" != "yes" ]]; then
@@ -113,16 +135,24 @@ elif (( ROTATE )); then
     fi
     PW_FILE="$SECRET_FILE.new"
     RO_PW_FILE="$RO_SECRET_FILE.new"
-    trap 'rm -f "$PW_FILE" "$RO_PW_FILE"' EXIT
+    CR_PW_FILE="$CREATOR_SECRET_FILE.new"
+    trap 'rm -f "$PW_FILE" "$RO_PW_FILE" "$CR_PW_FILE"' EXIT
     write_password "$PW_FILE"
     write_password "$RO_PW_FILE"
     SECRET_ACTIONS=("rotated" "rotated")
+    if (( WANT_CREATOR )); then
+        write_password "$CR_PW_FILE"
+        SECRET_ACTIONS+=("rotated")
+    fi
 else
     gen_password "$SECRET_FILE"
     gen_password "$RO_SECRET_FILE"
+    (( WANT_CREATOR )) && gen_password "$CREATOR_SECRET_FILE"
 fi
 PASSWORD="$(cat "$PW_FILE")"
 RO_PASSWORD="$(cat "$RO_PW_FILE" 2>/dev/null || true)"
+CREATOR_PASSWORD=""
+(( WANT_CREATOR )) && CREATOR_PASSWORD="$(cat "$CR_PW_FILE")"
 
 # -----------------------------------------------------------------------------
 # Provision
@@ -131,23 +161,36 @@ upper="$(printf '%s' "$ENGINE" | tr '[:lower:]-' '[:upper:]_')"
 EXTENSIONS="$(get "MDB_${upper}_INIT_EXTENSIONS")"
 
 # In JSON mode stdout carries only the object, so the hook's notices go to stderr.
+# The creator role is provisioned after the database it is granted CONNECT on.
+provision() {
+    hook_provision_project "$DB" "$USER_NAME" "$PASSWORD" "$EXTENSIONS" "$RO_PASSWORD" || return 1
+    if (( WANT_CREATOR )); then
+        hook_provision_creator "$DB" "$USER_NAME" "$CREATOR_PASSWORD" || return 1
+    fi
+}
 if (( SHOW )); then
     :
 elif [[ "$FORMAT" == json ]]; then
-    hook_provision_project "$DB" "$USER_NAME" "$PASSWORD" "$EXTENSIONS" "$RO_PASSWORD" >&2
+    provision >&2
 else
-    hook_provision_project "$DB" "$USER_NAME" "$PASSWORD" "$EXTENSIONS" "$RO_PASSWORD"
+    provision
 fi \
     || die "provisioning failed on $ENGINE; is it running? (make up PROFILES=$ENGINE)"
 
 if (( ROTATE )); then
     mv -f "$PW_FILE" "$SECRET_FILE"
     mv -f "$RO_PW_FILE" "$RO_SECRET_FILE"
-    log "rotated the passwords of '$USER_NAME' and '${USER_NAME}_readonly'; give your applications the new ones"
+    if (( WANT_CREATOR )); then
+        mv -f "$CR_PW_FILE" "$CREATOR_SECRET_FILE"
+        log "rotated the passwords of '$USER_NAME', '${USER_NAME}_readonly' and '${USER_NAME}_creator'; give your applications the new ones"
+    else
+        log "rotated the passwords of '$USER_NAME' and '${USER_NAME}_readonly'; give your applications the new ones"
+    fi
 fi
 
 if (( ! SHOW )); then
     log "provisioned '$DB' on $ENGINE, owned by '$USER_NAME'"
+    (( WANT_CREATOR )) && log "creator role '${USER_NAME}_creator': LOGIN CREATEDB CREATEROLE, not a superuser"
     [[ -n "$EXTENSIONS" ]] && log "extensions requested: $EXTENSIONS"
 fi
 
@@ -263,11 +306,17 @@ if [[ "$FORMAT" == json ]]; then
     command -v hook_url_scheme >/dev/null 2>&1 && scheme="$(hook_url_scheme)"
     pooler="null"
     [[ -n "$POOLER_HOST" ]] && pooler="{\"host\":$(json_str "$POOLER_HOST"),\"port\":$(json_str "$POOLER_PORT")}"
-    printf '{"engine":%s,"title":%s,"database":%s,"owner":%s,"readonly":%s,"extensions":[%s],"extensions_active":%s,"secrets":[{"role":%s,"file":%s,"action":%s},{"role":%s,"file":%s,"action":%s}],"tls_always":%s,"pooler":%s,"network":%s,"described":%s,"url_scheme":%s,"block":%s}\n' \
+    secret_json() { printf '{"role":%s,"file":%s,"action":%s}' "$(json_str "$1")" "$(json_str "${2#"$MDB_HOME"/}")" "$(json_str "$3")"; }
+    secrets="$(secret_json "$USER_NAME" "$SECRET_FILE" "${SECRET_ACTIONS[0]:-}"),$(secret_json "${USER_NAME}_readonly" "$RO_SECRET_FILE" "${SECRET_ACTIONS[1]:-}")"
+    creator="null"
+    if (( WANT_CREATOR )); then
+        secrets+=",$(secret_json "${USER_NAME}_creator" "$CREATOR_SECRET_FILE" "${SECRET_ACTIONS[2]:-}")"
+        creator="$(json_str "${USER_NAME}_creator")"
+    fi
+    printf '{"engine":%s,"title":%s,"database":%s,"owner":%s,"readonly":%s,"creator":%s,"extensions":[%s],"extensions_active":%s,"secrets":[%s],"tls_always":%s,"pooler":%s,"network":%s,"described":%s,"url_scheme":%s,"block":%s}\n' \
         "$(json_str "$ENGINE")" "$(json_str "${MDB_ENGINE_TITLE:-$ENGINE}")" "$(json_str "$DB")" \
-        "$(json_str "$USER_NAME")" "$(json_str "${USER_NAME}_readonly")" "$exts" "$active" \
-        "$(json_str "$USER_NAME")" "$(json_str "${SECRET_FILE#"$MDB_HOME"/}")" "$(json_str "${SECRET_ACTIONS[0]:-}")" \
-        "$(json_str "${USER_NAME}_readonly")" "$(json_str "${RO_SECRET_FILE#"$MDB_HOME"/}")" "$(json_str "${SECRET_ACTIONS[1]:-}")" \
+        "$(json_str "$USER_NAME")" "$(json_str "${USER_NAME}_readonly")" "$creator" "$exts" "$active" \
+        "$secrets" \
         "$(engine_tls_always && echo true || echo false)" "$pooler" "$(json_str "$NETWORK")" "$described" "$(json_str "$scheme")" "$(json_str "$block")"
     exit 0
 fi
@@ -302,5 +351,9 @@ Your app container must join the toolkit network:
 Passwords also live in:
   ${SECRET_FILE#"$MDB_HOME"/}
   ${RO_SECRET_FILE#"$MDB_HOME"/}   (read-only role '${USER_NAME}_readonly')
-────────────────────────────────────────────────────────────────────────
 BLOCK
+if (( WANT_CREATOR )); then
+    printf '  %s   (creator role %s: LOGIN CREATEDB CREATEROLE, not a superuser)\n' \
+        "${CREATOR_SECRET_FILE#"$MDB_HOME"/}" "'${USER_NAME}_creator'"
+fi
+printf '%s\n' '────────────────────────────────────────────────────────────────────────'

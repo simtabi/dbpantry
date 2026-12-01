@@ -34,6 +34,12 @@ waiving them.
   at once.
 
 ### Added
+- **A PostgreSQL project can have a creator role** (design.md D-124): `make new-project … CREATOR=1`
+  (`dbpantry project new --creator`) adds `<name>_user_creator`, which logs in and creates databases
+  and roles and is not a superuser, with its own password file. `endpoints --project` reports it as
+  role `creator` once it exists, `project drop` removes it (databases it made are kept, owned by
+  postgres), and re-runs, `--show` and `--rotate` include it. Other engines refuse `--creator`.
+  laranail/db-console-webui's live tests run as it through `laranail-test-db`. Check 107.
 - **The Kubernetes chart runs the UIs and checks its backups** (D-120): the `ui` profile deploys Adminer, phpMyAdmin
   and pgAdmin (server mode, its own login) as ClusterIP Services, and the `backup` profile adds a daily restore check per
   engine that restores the newest dump into a throwaway server in its own pod. `dbpantry backup verify` runs those checks

@@ -326,6 +326,16 @@ func (e Engine) ProjectPrincipalsIn(project, dir string) []Principal {
 	}
 }
 
+// CreatorPrincipalIn is the opt-in creator role `new-project --creator`
+// creates for a project (design.md D-124): <name>_user_creator, with its
+// password file under dir. Only PostgreSQL provisions one, and only when asked,
+// so a caller reports it when its password file exists, never on the engine's
+// say-so. TestProjectPrincipalsMatchNewProject pins the name to the script.
+func (e Engine) CreatorPrincipalIn(project, dir string) Principal {
+	user := project + "_user_creator"
+	return Principal{Role: "creator", User: user, PasswordFile: dir + "/" + e.Name + "_" + user + "_password.txt"}
+}
+
 // readBases parses images/bases.tsv: engine, version, image, whitespace
 // separated, # comments, the way engine_pinned_base's awk reads it.
 func readBases(path string) (map[string]map[string]string, error) {

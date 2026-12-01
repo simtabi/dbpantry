@@ -73,6 +73,12 @@ The owner role and the read-only role get **different** passwords, both written
 to `secrets/`. They are separate principals, and sharing one credential would
 mean a leak of the read-only role is a leak of the writable one.
 
+On PostgreSQL, `CREATOR=1` (`dbpantry project new --creator`) adds a third
+role, `<name>_user_creator`: it logs in and can create databases and roles, and
+is not a superuser, like the admin a managed PostgreSQL service hands you. Use
+it for a tool or test suite that manages databases and accounts. It gets its
+own password file, and `project drop` removes it.
+
 ## 3. Connect
 
 The dashboard shows all of this in one place: `make dashboard`, then open

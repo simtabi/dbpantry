@@ -109,7 +109,7 @@ These follow the table dbpantry shares with mesobia (refactor plan §7). Codes 2
 | `env remove NAME [--purge]` | unregister (optionally delete the home) | none |
 | `shell SERVICE -- COMMAND…` | `scripts/runtime exec` | `psql`, `mysql`, `mariadb`, `mongo`, `cassandra` |
 | `tools [--image IMAGE]` | the cli image on the stack's network | `shell` |
-| `project new --name N [--engine E] [--no-pooler-sync]` | `scripts/new-project`, then `pooler sync` | `new-project` |
+| `project new --name N [--engine E] [--creator] [--no-pooler-sync]` | `scripts/new-project`, then `pooler sync` | `new-project` |
 | `project ls [-o table\|json]` | `scripts/project ls`, joined with the password files: each project active, orphaned (the engine has no such database) or unknown (the engine is not answering), with the extensions it has; databases no password file names are listed as unmanaged | none |
 | `project rotate --name N [--engine E] [--confirm N] [--no-pooler-sync]` | `scripts/new-project --rotate`: new passwords for both roles, set on the engine before the password files are replaced; then `pooler sync` | none |
 | `project drop --name N [--engine E] [--confirm N] [--no-pooler-sync]` | `scripts/project drop`: the database, both roles, their password files and client certificate; backups are kept. Only a project with a password file, never a reserved name, never while the engine is not answering; then `pooler sync` | none |

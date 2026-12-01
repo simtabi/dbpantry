@@ -83,6 +83,7 @@ so a green `make verify` is the criteria being met rather than a proxy for it.
 | The harness finds checks numbered 100 and up, runs them in numeric order, and selects one by number | `100-three-digit-checks` |
 | The chart runs Adminer, phpMyAdmin and pgAdmin for the ui profile, on the Compose pins, as ClusterIP Services covered by the NetworkPolicy, with pgAdmin in server mode | `101-kubernetes-uis` |
 | With the backup profile the chart schedules a restore check per engine (throwaway server as a native sidecar, claim read-only, no password in the manifest), and `backup verify` on Kubernetes runs them and fails when one fails | `102-kubernetes-verify-backups` |
+| `new-project --creator` gives a PostgreSQL project `<name>_user_creator` (LOGIN CREATEDB CREATEROLE, not a superuser) that creates databases and roles and cannot reach superuser; refused off PostgreSQL; reported by `endpoints` only when provisioned; dropped with the project | `107-pg-creator-role` |
 | The restore check's command, run as its pod runs it, restores a real pg dump and proves its rows, and fails a dump that lost them | `103-verify-backups-local-server` |
 | `verify-backups` reports a restore that failed (a truncated dump) as a failed restore with its error, never as an empty database | `105-verify-backups-restore-errors` |
 | `make upgrade` moves MariaDB 11.8 data to 12.3 with the root password read inside the containers, and leaves the 11.8 volume intact | `106-upgrade-mysql-family` |

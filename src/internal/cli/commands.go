@@ -121,7 +121,7 @@ direct endpoint ("superuser": false on every pooled one).`,
 			if err != nil {
 				return err
 			}
-			o := endpoint.Options{Profiles: profiles, Project: project}
+			o := endpoint.Options{Profiles: profiles, Project: project, Home: a.home(root)}
 			if fx {
 				if _, o.FixtureBase, err = fixtureEnv(m, s); err != nil {
 					return err

@@ -136,8 +136,11 @@ func projectSections(p project.Provisioned, warnings []string, addr string) []ui
 	roles := ui.GridSection{Title: "Roles", Status: fmt.Sprint(len(p.Secrets))}
 	for _, s := range p.Secrets {
 		kind := "owner"
-		if s.Role == p.Readonly {
+		switch s.Role {
+		case p.Readonly:
 			kind = "read-only"
+		case p.Creator:
+			kind = "creator"
 		}
 		// The file's name only: the footer says they are all in secrets/.
 		row := ui.GridRow{State: ui.Done, Name: sanitize(s.Role), Cols: []string{kind, filepath.Base(sanitize(s.File))}, Status: "password " + sanitize(s.Action)}
