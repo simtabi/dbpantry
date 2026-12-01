@@ -34,6 +34,9 @@ waiving them.
   at once.
 
 ### Added
+- **Certificates renew themselves** (D-116): `dbpantry up` and `dbpantry watch` re-issue a server, pooler or role
+  certificate within `MDB_CERT_RENEW_DAYS` (30) of expiry, from the same CA with a live reload, and raise
+  `cert.renew_failed` if that fails. `MDB_CERT_AUTO_RENEW=false` leaves it to you.
 - **Metrics for every engine, and an optional Prometheus** (D-115): exporters for MariaDB, MongoDB (built into the
   cli image, so its password comes from a file) and Cassandra (the JMX exporter agent) join PostgreSQL's and MySQL's
   under the `metrics` profile. The new `monitoring` profile runs a Prometheus that scrapes the engines in
@@ -384,6 +387,8 @@ waiving them.
   maintained menu. Each still runs through `MDB_<ENGINE>_BASE_IMAGE`, unsupported.
 
 ### Fixed
+- **`certs-renew` put the MySQL and MariaDB root password on a command line** (`docker exec ... -p<password>`),
+  visible in the host's process list on every renewal. It now reads the secret inside the engine (D-116).
 - **The MySQL exporter connected with no password.** It was given `MYSQLD_EXPORTER_PASSWORD_FILE`, which
   `mysqld_exporter` does not read, so it reported `mysql_up 0` from the day it was added. It now reads its secret
   file into `MYSQLD_EXPORTER_PASSWORD` as it starts (D-115).

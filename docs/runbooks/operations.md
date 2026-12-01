@@ -322,6 +322,14 @@ wrong:
 
 ## Rotating secrets and certificates
 
+Engine, pooler and role certificates renew themselves (design.md D-116): within
+`MDB_CERT_RENEW_DAYS` (30) of expiry, `dbpantry up` and `dbpantry watch` re-issue
+them from the same CA and reload each engine with no restart (pgBouncer keeps the
+old pair until it restarts). Schedule `dbpantry watch` (*Alerts*) and nothing
+expires unnoticed; a failed renewal raises `cert.renew_failed`. The CA is never
+replaced automatically, since every client trusts it: `cert.expiring` warns about
+it in time to plan the change. `MDB_CERT_AUTO_RENEW=false` turns renewal off.
+
 ```bash
 make rotate-secrets     # every database password, applied to running engines
 make certs-renew        # server certificates, reloaded without downtime

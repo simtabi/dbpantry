@@ -738,6 +738,13 @@ References: https://github.com/FiloSottile/age (release v1.3.2, its tag resolved
 
 References: https://github.com/percona/mongodb_exporter (README and REFERENCE.md: credentials, `--collect-all`, port 9216); https://prometheus.github.io/jmx_exporter/ (quick start: `-javaagent:jar=PORT:config.yaml`, the `rules: - pattern` config) and its release 1.7.0 asset digest through the GitHub API; release dates for both and for Prometheus v3.16.0 through the GitHub API, 2026-11-30.
 
+**D-116: certificates renew themselves before they expire.** Phase 4 of `.claude/design/dbpantry/prod-ready/` (owner, 2026-11-30: "Start phase 4"). Engine, pooler and role certificates last `MDB_CERT_DAYS` (825) and were renewed only by hand: `certs --heal`, run by `up`, re-issued them for a missing SAN (D-111) but never for expiry, and `dbpantry watch` (D-114) could only warn.
+
+- **`certs --heal` renews by date too:** a server, pooler or role certificate within `MDB_CERT_RENEW_DAYS` (30) of its end is re-issued through `certs-renew`, from the same CA, each engine reloaded live (`pg_reload_conf()`, `ALTER INSTANCE RELOAD TLS`, `FLUSH SSL`). `dbpantry watch` runs it before it looks at certificates, so a scheduled `watch` renews in time and alerts only on what is left: a failed renewal (`cert.renew_failed`) or the CA. `MDB_CERT_AUTO_RENEW=false` turns both off; `watch` then raises `cert.expiring` as before.
+- **The CA is never renewed automatically.** Every client trusts it, so replacing it is a planned change, not a renewal; `cert.expiring` warns in time (`MDB_ALERT_CERT_DAYS`, 21). The web CA's intermediate already renews itself (D-112).
+- **The fix that arms a worse defect lands with its mitigation.** `certs-renew` reloaded MySQL and MariaDB with the root password as a client argument on the `docker exec` command line, readable in the host's process list. As a hand-run command that was rare; renewal now runs unattended on a schedule. It now reads the secret inside the engine into `MYSQL_PWD`. Check 87 scans 85 scripts for the pattern; `scripts/upgrade` (5) and the engines' `50-converge.sh` (2) are counted exemptions recorded in `docs/reference/follow-ups.md`.
+- **Check 96** shortens pg's certificate to 10 days on a scratch stack and asserts: with auto-renewal off, `watch` alerts and changes nothing; by default it renews from the same CA, PostgreSQL serves the new certificate, and the container did not restart; `certs --heal` renews it too. On the committed scripts it failed with `watch` only alerting.
+
 ## 8. arm64 deliverability
 
 **Nothing in the spec is undeliverable on arm64.** The named unknown anticipated gaps that do not exist:
