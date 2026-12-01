@@ -94,8 +94,12 @@ run Linux >/dev/null || vfail "a second install failed"
 run Linux --uninstall >/dev/null || vfail "uninstall failed"
 for u in "${units[@]}"; do [[ ! -e "$unitdir/$u" ]] || vfail "uninstall left $u"; done
 [[ -s "$unitdir/other.service" ]] || vfail "uninstall removed a unit that is not dbpantry's"
-calls | grep -q "systemctl disable --now dbpantry-shop-watch.timer dbpantry-shop-verify-backups.timer dbpantry-shop.service" \
-    || vfail "uninstall did not stop and disable the units: $(calls | tr '\n' ';')"
+calls | grep -qx "sudo systemctl disable --now dbpantry-shop-watch.timer dbpantry-shop-verify-backups.timer" \
+    || vfail "uninstall did not stop and disable the timers: $(calls | tr '\n' ';')"
+# The boot unit is disabled, not stopped: stopping it runs its ExecStop, which
+# would take the stack down. Uninstall leaves the stack as it is.
+calls | grep -qx "sudo systemctl disable dbpantry-shop.service" \
+    || vfail "uninstall did not disable the boot unit (or stopped it): $(calls | tr '\n' ';')"
 vinfo "install is repeatable; uninstall removes exactly its five units"
 
 # 4. Linux --user: the user's systemd, no sudo, no User= line.
