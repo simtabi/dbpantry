@@ -95,6 +95,13 @@ func (a *app) upFormatted(c *cobra.Command) error {
 	_, err = sc.run(ctx, root, env, stack, up, view.Feed)
 	stop()
 	if err != nil {
+		if bf := view.BuildFailure(); bf != nil {
+			// BuildKit's own progress was read into the tree; what is left to
+			// print is the step that failed and its last output, not the
+			// stream (design.md D-121).
+			lines := append(bf.Lines(), withoutErrorObjects(view.Log())...)
+			return sc.failWith("the image build", bf.Headline(), strings.Join(lines, "\n"), err)
+		}
 		return sc.fail("scripts/runtime up", strings.Join(view.Log(), "\n"), err)
 	}
 	sc.update(func() { stack.Detail = upSummary(view.Nodes()) })
@@ -332,4 +339,18 @@ func (a *app) downFormatted(c *cobra.Command) error {
 	})
 	sc.stop()
 	return nil
+}
+
+// withoutErrorObjects drops the {"error":…} objects a build failure ends
+// with: BuildKit's message restates the Dockerfile around the failed step,
+// which the build failure's headline and output already say.
+func withoutErrorObjects(lines []string) []string {
+	var out []string
+	for _, l := range lines {
+		if t := strings.TrimSpace(l); strings.HasPrefix(t, "{") && strings.Contains(t, `"error"`) {
+			continue
+		}
+		out = append(out, l)
+	}
+	return out
 }

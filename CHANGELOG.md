@@ -401,6 +401,15 @@ waiving them.
   maintained menu. Each still runs through `MDB_<ENGINE>_BASE_IMAGE`, unsupported.
 
 ### Fixed
+- **A failed image build buried its cause under BuildKit's raw progress.** When Compose built through Bake,
+  `up` printed BuildKit's whole progress stream as JSON, base64-encoded logs included, and headed it with
+  `Dockerfile:140`. `up` now reads that stream: each building image shows a bar over its own build steps,
+  and a failure names the image and the step, shows the step's last output, says which builds were cancelled
+  with it, and suggests running again when the cause was the network (D-121).
+- **One slow module download failed a whole image build.** `build-go-tool` reached the network once per step,
+  so a single timeout at the Go module proxy failed the pg image on 2026-12-01. The clone and every module
+  fetch now get three tries, and `go mod download` runs before `go build` so the build's own downloads are
+  retried too (D-121). Check 104 holds every network step to the retry.
 - **`certs-renew` put the MySQL and MariaDB root password on a command line** (`docker exec ... -p<password>`),
   visible in the host's process list on every renewal. It now reads the secret inside the engine (D-116).
 - **The MySQL exporter connected with no password.** It was given `MYSQLD_EXPORTER_PASSWORD_FILE`, which

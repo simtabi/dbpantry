@@ -30,8 +30,26 @@ shift 5
 
 : "${TARGETARCH:?TARGETARCH is unset; build with BuildKit}"
 
+# retry: a step that reaches the network gets three tries, five then ten
+# seconds apart. A module proxy that times out once is not a fault in the
+# tool, and without this one slow download failed the whole image (design.md
+# D-121). A step that fails for a real reason fails three times, then here.
+retry() {
+    n=1
+    until "$@"; do
+        if [ "$n" -ge 3 ]; then
+            echo "build-go-tool: $name: failed 3 times: $*" >&2
+            return 1
+        fi
+        echo "build-go-tool: $name: attempt $n failed, retrying in $((n * 5))s: $*" >&2
+        sleep $((n * 5))
+        n=$((n + 1))
+    done
+}
+
 src="/src/$name"
-git clone --quiet --depth 1 --branch "$tag" "$url" "$src"
+clone() { rm -rf "$src" && git clone --quiet --depth 1 --branch "$tag" "$url" "$src"; }
+retry clone
 cd "$src"
 
 # ver_lt A B: true when semantic version A sorts before B. sort -V orders the
@@ -59,7 +77,7 @@ if [ -r "$floors" ]; then
         [ -n "$current" ] || continue
         if ver_lt "$current" "$floor"; then
             echo "build-go-tool: $name: raising $module $current -> $floor" >&2
-            go get "$module@$floor"
+            retry go get "$module@$floor"
             changed=1
         fi
     done < "$floors"
@@ -70,11 +88,15 @@ fi
 
 if [ "$#" -gt 0 ]; then
     for module in "$@"; do
-        go get "$module"
+        retry go get "$module"
     done
     changed=1
 fi
-[ "$changed" -eq 1 ] && go mod tidy
+[ "$changed" -eq 1 ] && retry go mod tidy
+
+# Fetch every module the build needs before building, so a download that
+# times out is retried here rather than failing go build.
+retry go mod download
 
 CGO_ENABLED=0 GOOS="${TARGETOS:-linux}" GOARCH="$TARGETARCH" \
     go build -trimpath -ldflags "-s -w ${LDFLAGS:-}" -o "$out" "$pkg"

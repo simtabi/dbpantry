@@ -371,13 +371,22 @@ func (s *screen) run(ctx context.Context, root string, env []string, node *ui.No
 // script's {"error":true,"message":…} read out), then everything the failed
 // step said, its exit status, and where to look next.
 func (s *screen) fail(what, output string, err error) error {
+	return s.failWith(what, "", output, err)
+}
+
+// failWith is fail with the headline already known, for a step whose output
+// was read rather than printed (a build that failed: design.md D-121).
+func (s *screen) failWith(what, headline, output string, err error) error {
 	var lines []string
 	if out := strings.TrimRight(output, "\n"); out != "" {
 		for _, l := range strings.Split(out, "\n") {
 			lines = append(lines, sanitize(l))
 		}
 	}
-	f := &runFailure{What: what, Headline: errorHeadline(lines, err), Lines: lines, Exit: exitCodeOf(err)}
+	f := &runFailure{What: what, Headline: headline, Lines: lines, Exit: exitCodeOf(err)}
+	if f.Headline == "" {
+		f.Headline = errorHeadline(lines, err)
+	}
 	s.mu.Lock()
 	for i, n := range s.steps {
 		if n.State == ui.Failed {
