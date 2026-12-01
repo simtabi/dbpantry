@@ -19,7 +19,6 @@ What has not been verified yet, what is left for later, and how to close each it
 
 | Item | Why |
 |---|---|
-| Check numbers stop at 99 | `scripts/verify/run.sh` and check 74 find checks by two digits (`[0-9][0-9]-*.sh`), and check 99 is written (D-118). The next check needs three-digit numbers in the runner, the ledger scan and the `CHECKS=` filter, in one change, before it is added |
 | `overrides/<engine>/` stays in the kit | It is tracked, operator-tunable configuration that the generated compose file mounts; it moves to the instance home only with a reason of its own (design.md D-84) |
 | Some commands have no dashboard button | Interactive commands (`shell`, `tools`, `forward`, `env use`), commands about the binary or the repository (`self-update`, `dev`, `init`), host file paths (`data import --from`, `data export --to`), and the destructive Compose-only `pitr restore` and `upgrade` stay on the command line (design.md D-111) |
 | No Git Bash or PowerShell path on Windows | The scripts need a real bash and the Linux filesystem; WSL 2 is the one supported route ([windows](../runbooks/windows.md)) |
