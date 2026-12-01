@@ -95,7 +95,7 @@ grep -q 'scripts/backup' docker-compose.yml \
     || vfail "the backup sidecar does not invoke scripts/backup; flags will drift from the make path"
 vinfo "sidecar and make target share scripts/backup"
 
-scratch_run make verify-backups >/dev/null 2>&1 || vfail "make verify-backups failed"
+out="$(scratch_run make verify-backups 2>&1)" || vfail "make verify-backups failed: $(tail -25 <<<"$out")"
 vinfo "verify-backups restored the latest set and asserted row counts"
 
 # A FAILED dump must leave nothing behind.
