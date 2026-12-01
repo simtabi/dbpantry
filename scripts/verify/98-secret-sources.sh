@@ -93,6 +93,11 @@ before="$(cat "$home"/secrets/* | cksum)"
 out="$(pull)" || vfail "a second pull failed: $out"
 [[ "$(cat "$home"/secrets/* | cksum)" == "$before" ]] || vfail "a second pull changed secrets/"
 
+# 2b. A file init wrote ends in a newline; the store's value does not. That is
+# the same value, not drift.
+printf '%s\n' "$pg_val" > "$home/secrets/pg_superuser_password.txt"
+out="$(pull)" || vfail "a file with a trailing newline was reported as differing from the store: $out"
+
 # 3. A value that changed in the store is never written over the file: the
 # engine still holds the old one, and replacing the file would lock the stack
 # out. The pull says so and how to apply it, and exits 3.
