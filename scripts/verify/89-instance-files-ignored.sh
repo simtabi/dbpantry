@@ -39,3 +39,26 @@ done
 (( n >= 6 )) || vfail "only $n instance files left to inspect"
 (( bad == 0 )) || vfail "$bad of $n instance files could be committed from a checkout used as its home"
 vinfo "all $n instance files the binary writes into the home are gitignored"
+
+# The scripts write instance files too: every path a compose file mounts from
+# ${MDB_HOME:-.} is in the home, rendered or generated there (the Caddyfile,
+# pgAdmin's servers.json, Prometheus's config). config/prometheus/prometheus.yml
+# was written by gen-prometheus from D-115 on and was not ignored, so a verify
+# run left it untracked in the checkout (found 2026-12-01).
+mounted=()
+# shellcheck disable=SC2016  # the literal ${MDB_HOME:-.} of the compose files
+while IFS= read -r p; do mounted+=("$p"); done < <(
+    cat docker-compose.yml compose.*.yml engines/*/compose-*.yml 2>/dev/null \
+    | grep -oE '\$\{MDB_HOME:-\.\}/[A-Za-z0-9_./-]+' | sed 's#^\${MDB_HOME:-\.}/##' | sort -u)
+(( ${#mounted[@]} >= 8 )) || vfail "found only ${#mounted[@]} paths mounted from the home in the compose files"
+mbad=0
+for p in "${mounted[@]}"; do
+    probe="$p"
+    [[ -d "$p" || "$p" != *.* ]] && probe="$p/x"
+    if ! git check-ignore -q "$probe"; then
+        printf '      %s is mounted from the instance home and is not gitignored\n' "$p" >&2
+        mbad=$(( mbad + 1 ))
+    fi
+done
+(( mbad == 0 )) || vfail "$mbad of ${#mounted[@]} paths mounted from the home could be committed from a checkout used as its home"
+vinfo "all ${#mounted[@]} paths the compose files mount from the home are gitignored"
