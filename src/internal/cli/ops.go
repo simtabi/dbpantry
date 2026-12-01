@@ -317,7 +317,7 @@ scheduler can tell. Schedule it with cron, a systemd timer or launchd.`,
 }
 
 // hostInstallArgs builds the scripts/install-host argv for this binary.
-func hostInstallArgs(user, print, uninstall bool) ([]string, error) {
+func hostInstallArgs(user, printOnly, uninstall bool) ([]string, error) {
 	exe, err := os.Executable()
 	if err != nil {
 		return nil, err
@@ -326,7 +326,7 @@ func hostInstallArgs(user, print, uninstall bool) ([]string, error) {
 	if user {
 		args = append(args, "--user")
 	}
-	if print {
+	if printOnly {
 		args = append(args, "--print")
 	}
 	if uninstall {
@@ -336,7 +336,7 @@ func hostInstallArgs(user, print, uninstall bool) ([]string, error) {
 }
 
 func (a *app) installCmd() *cobra.Command {
-	var user, print bool
+	var user, printOnly bool
 	cmd := &cobra.Command{
 		Use:   "install",
 		Short: "Start the stack at boot, run watch every 15 minutes and backup verify daily (systemd or launchd)",
@@ -349,7 +349,7 @@ the home and the kit by absolute path and hold no secret. Run it again after
 moving the binary; --print shows the units and changes nothing.`,
 		Args: cobra.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) error {
-			args, err := hostInstallArgs(user, print, false)
+			args, err := hostInstallArgs(user, printOnly, false)
 			if err != nil {
 				return err
 			}
@@ -357,7 +357,7 @@ moving the binary; --print shows the units and changes nothing.`,
 		},
 	}
 	cmd.Flags().BoolVar(&user, "user", false, "systemd user units, no sudo (Linux)")
-	cmd.Flags().BoolVar(&print, "print", false, "show the units; write and enable nothing")
+	cmd.Flags().BoolVar(&printOnly, "print", false, "show the units; write and enable nothing")
 	return cmd
 }
 
