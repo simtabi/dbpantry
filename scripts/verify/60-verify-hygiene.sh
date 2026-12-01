@@ -26,7 +26,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 cd "$MDB_ROOT/scripts/verify" || vfail "no scripts/verify"
 
-for f in [0-9][0-9]-*.sh; do
+for f in [0-9][0-9]-*.sh [0-9][0-9][0-9]-*.sh; do
+    [[ -e "$f" ]] || continue
     [[ "$f" == "$(basename "${BASH_SOURCE[0]}")" ]] && continue   # its own patterns
     while IFS= read -r v; do
         grep -qF "track_volume \"$v\"" "$f" \
@@ -84,7 +85,8 @@ exempt_lines() {
 }
 
 scanned=0
-for f in [0-9][0-9]-*.sh; do
+for f in [0-9][0-9]-*.sh [0-9][0-9][0-9]-*.sh; do
+    [[ -e "$f" ]] || continue
     [[ "$f" == "$(basename "${BASH_SOURCE[0]}")" ]] && continue   # its own patterns
     scanned=$(( scanned + 1 ))
     found="$(hygiene_scan "$f")"
@@ -195,7 +197,8 @@ down_exempt() {
 
 dscanned=0
 dbad=""
-for f in [0-9][0-9]-*.sh; do
+for f in [0-9][0-9]-*.sh [0-9][0-9][0-9]-*.sh; do
+    [[ -e "$f" ]] || continue
     [[ "$f" == "$(basename "${BASH_SOURCE[0]}")" ]] && continue
     dscanned=$(( dscanned + 1 ))
     found="$(down_scan "$f")"

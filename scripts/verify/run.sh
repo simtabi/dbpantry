@@ -3,7 +3,7 @@
 # The dbpantry acceptance harness runner.
 #
 # Discovers every check in this directory, runs it, and reports. A check is a
-# NN-slug.sh script carrying three metadata headers:
+# NN-slug.sh (or NNN-slug.sh) script carrying three metadata headers:
 #
 #   # verify: one-line description of what this proves
 #   # tags:   space-separated (fast, pg, mysql, mariadb, tls, backup, ha, ...)
@@ -93,10 +93,14 @@ on_backend() {
 
 # bash 3.2 has no mapfile, and macOS ships bash 3.2 (SPEC section 1 makes
 # macOS first-class), so every array is built with a read loop instead.
+#
+# Two or three digits (check 100 came after 99, design.md D-119), in numeric
+# order: a plain sort would run 100 before 11.
 CHECKS=()
 while IFS= read -r c; do
     [ -n "$c" ] && CHECKS+=("$c")
-done < <(find "$HERE" -maxdepth 1 -name '[0-9][0-9]-*.sh' | sort)
+done < <(find "$HERE" -maxdepth 1 \( -name '[0-9][0-9]-*.sh' -o -name '[0-9][0-9][0-9]-*.sh' \) \
+    | awk -F/ '{ n = $NF; sub(/-.*/, "", n); print (n + 0) "\t" $0 }' | sort -n | cut -f2-)
 
 if (( ${#CHECKS[@]} == 0 )); then
     printf '%sNo checks found in %s%s\n' "$RED" "$HERE" "$OFF" >&2

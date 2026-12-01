@@ -48,9 +48,9 @@ ledger_scan() {
             case "$p" in
                 go:*) grep -rqE "^func ${p#go:}\(t \*testing\.T\)" src --include='*_test.go' \
                         || printf '%s: no Go test %s\n' "$target" "${p#go:}" ;;
-                [0-9][0-9]) compgen -G "scripts/verify/${p}-*.sh" >/dev/null \
+                [0-9][0-9]|[0-9][0-9][0-9]) compgen -G "scripts/verify/${p}-*.sh" >/dev/null \
                         || printf '%s: no check %s\n' "$target" "$p" ;;
-                *) printf '%s: proof %s is neither NN nor go:Name\n' "$target" "$p" ;;
+                *) printf '%s: proof %s is neither a check number nor go:Name\n' "$target" "$p" ;;
             esac
         done
         [[ "$target" == - ]] && continue
@@ -91,8 +91,9 @@ t="$(mktemp -d "${TMPDIR:-/tmp}/mdb-ledger.XXXXXX")"; add_cleanup "rm -rf '$t'"
 # shellcheck disable=SC2016  # literal make syntax
 printf 'up:\n\t@$(DBPANTRY) up\nstatus:\n\t@scripts/runtime status\n' > "$t/Makefile"
 # The planted missing check is 00: checks are numbered from 01, so it can
-# never exist. It was 99 until check 99 was written (design.md D-118).
-printf 'up\tup\t15\t4\n-\tbackup bogus\t15\t4\nup\tup\t00,go:TestNoSuchThing\t4\nstatus\tstatus\t52\t4\nnope\tdown\t15\t4\n' > "$t/ledger.tsv"
+# never exist. It was 99 until check 99 was written (design.md D-118). The
+# right row cites check 100, so a three-digit proof must be accepted (D-119).
+printf 'up\tup\t15,100\t4\n-\tbackup bogus\t15\t4\nup\tup\t00,go:TestNoSuchThing\t4\nstatus\tstatus\t52\t4\nnope\tdown\t15\t4\n' > "$t/ledger.tsv"
 planted="$(ledger_scan "$t/ledger.tsv" "$t/Makefile")"
 # shellcheck disable=SC2016  # literal make syntax
 for want in 'no command "dbpantry backup bogus"' 'no check 00' 'no Go test TestNoSuchThing' \
