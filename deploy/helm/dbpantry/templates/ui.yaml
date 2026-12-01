@@ -1,0 +1,186 @@
+{{- /*
+The database UIs (design.md D-120), the Kubernetes side of the ui profile.
+ClusterIP only: reach one with kubectl port-forward. Each pod carries the
+release's labels, so the chart's NetworkPolicy covers it.
+*/}}
+{{- $root := . }}
+{{- if .Values.ui.enabled }}
+{{- $u := .Values.ui }}
+{{- $pg := .Values.engines.pg }}
+{{- $mysqlHosts := list }}
+{{- $mysqlPorts := list }}
+{{- range $name := list "mysql" "mariadb" }}
+{{- $e := index $root.Values.engines $name }}
+{{- if $e.enabled }}
+{{- $mysqlHosts = append $mysqlHosts (include "dbpantry.svcname" (dict "root" $root "name" $name)) }}
+{{- $mysqlPorts = append $mysqlPorts (toString $e.port) }}
+{{- end }}
+{{- end }}
+{{- $adminerServer := "" }}
+{{- if $pg.enabled }}
+{{- $adminerServer = include "dbpantry.svcname" (dict "root" $root "name" "pg") }}
+{{- else if $mysqlHosts }}
+{{- $adminerServer = first $mysqlHosts }}
+{{- end }}
+{{- $uis := list (dict "name" "adminer" "port" 8080) }}
+{{- if $mysqlHosts }}
+{{- $uis = append $uis (dict "name" "phpmyadmin" "port" 80) }}
+{{- end }}
+{{- if $pg.enabled }}
+{{- $uis = append $uis (dict "name" "pgadmin" "port" 5050) }}
+{{- $pghost := include "dbpantry.svcname" (dict "root" $root "name" "pg") }}
+---
+# The server pgAdmin lists on first start, as config/caddy/servers.json does
+# under Compose. No password: pgAdmin asks for it.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $root.Release.Name }}-pgadmin-servers
+  labels:
+    {{- include "dbpantry.labels" (dict "root" $root "name" "pgadmin") | nindent 4 }}
+data:
+  servers.json: |
+    {
+      "Servers": {
+        "1": {
+          "Name": "dbpantry PostgreSQL {{ $pg.tag }}",
+          "Group": "dbpantry",
+          "Host": "{{ $pghost }}",
+          "Port": {{ $pg.port }},
+          "MaintenanceDB": "postgres",
+          "Username": "postgres",
+          "SSLMode": "prefer"
+        }
+      }
+    }
+{{- end }}
+{{- range $ui := $uis }}
+{{- $name := $ui.name }}
+{{- $v := index $u $name }}
+{{- $ctx := dict "root" $root "name" $name }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $root.Release.Name }}-{{ $name }}
+  labels:
+    {{- include "dbpantry.labels" $ctx | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "dbpantry.selector" $ctx | nindent 4 }}
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $root.Release.Name }}-{{ $name }}
+  labels:
+    {{- include "dbpantry.labels" $ctx | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "dbpantry.selector" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "dbpantry.labels" $ctx | nindent 8 }}
+    spec:
+      serviceAccountName: {{ include "dbpantry.serviceAccountName" $root }}
+      automountServiceAccountToken: false
+      {{- with $root.Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $root.Values.global.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $root.Values.global.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: {{ $name }}
+          image: {{ $v.image | quote }}
+          imagePullPolicy: {{ $root.Values.global.imagePullPolicy }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+              {{- if eq $name "phpmyadmin" }}
+              # As under Compose (docker-compose.yml): the entrypoint writes and
+              # chgrps its config, and Apache binds :80 and drops to www-data.
+              add: [CHOWN, DAC_OVERRIDE, SETUID, SETGID, NET_BIND_SERVICE]
+              {{- end }}
+          ports:
+            - name: http
+              containerPort: {{ $ui.port }}
+          env:
+            {{- if eq $name "adminer" }}
+            - name: ADMINER_DEFAULT_SERVER
+              value: {{ $adminerServer | quote }}
+            {{- else if eq $name "phpmyadmin" }}
+            - name: PMA_HOSTS
+              value: {{ join "," $mysqlHosts | quote }}
+            - name: PMA_PORTS
+              value: {{ join "," $mysqlPorts | quote }}
+            - name: UPLOAD_LIMIT
+              value: {{ $v.uploadLimit | quote }}
+            {{- else }}
+            - name: PGADMIN_DEFAULT_EMAIL
+              value: {{ $v.email | quote }}
+            - name: PGADMIN_DEFAULT_PASSWORD_FILE
+              value: /run/secrets/pgadmin_password.txt
+            - name: PGADMIN_LISTEN_PORT
+              value: "5050"
+            # Server mode: pgAdmin's own login. Under Compose it runs as a
+            # desktop app behind the host's loopback; in a cluster any pod in
+            # the namespace can reach it.
+            - name: PGADMIN_CONFIG_SERVER_MODE
+              value: "True"
+            - name: PGADMIN_CONFIG_ALLOW_SPECIAL_EMAIL_DOMAINS
+              value: {{ printf "['%s','localhost']" (regexReplaceAll "^[^@]*@" $v.email "") | quote }}
+            {{- end }}
+          {{- with $v.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- if eq $name "pgadmin" }}
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/pgadmin
+            - name: servers
+              mountPath: /pgadmin4/servers.json
+              subPath: servers.json
+              readOnly: true
+            - name: password
+              mountPath: /run/secrets
+              readOnly: true
+          {{- end }}
+      {{- if eq $name "pgadmin" }}
+      volumes:
+        - name: data
+          emptyDir: {}
+        - name: servers
+          configMap:
+            name: {{ $root.Release.Name }}-pgadmin-servers
+        # Only pgAdmin's own file, readable by its uid 5050 (it has no root
+        # phase to read a 0400 file, as the engines do).
+        - name: password
+          secret:
+            secretName: {{ $root.Values.global.secretName }}
+            items:
+              - key: pgadmin_password.txt
+                path: pgadmin_password.txt
+                mode: 0444
+      {{- end }}
+{{- end }}
+{{- end }}

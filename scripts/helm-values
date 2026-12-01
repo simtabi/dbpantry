@@ -159,6 +159,21 @@ render_backup() {
     printf '  storage: %s\n' "$(q "$v")"
     # The backend creates the claims: see backup.createClaims in values.yaml.
     printf '  createClaims: false\n'
+    # The scheduled restore check, with the backups (design.md D-120).
+    printf '  verify:\n'
+    if has_profile backup; then printf '    enabled: true\n'; else printf '    enabled: false\n'; fi
+    v="$(setting MDB_K8S_VERIFY_SCHEDULE)"; v="${v:-30 5 * * *}"
+    printf '    schedule: %s\n' "$(q "$v")"
+}
+
+# The UIs, with the ui profile (design.md D-120); their images are the chart's
+# defaults, which check 101 holds to docker-compose.yml's pins.
+render_ui() {
+    local v
+    printf 'ui:\n'
+    if has_profile ui; then printf '  enabled: true\n'; else printf '  enabled: false\n'; fi
+    v="$(setting MDB_PGADMIN_EMAIL)"
+    [[ -z "$v" ]] || printf '  pgadmin:\n    email: %s\n' "$(q "$v")"
 }
 
 render() {
@@ -208,6 +223,7 @@ render() {
         done < <(service_env "$eng")
     done
     render_backup
+    render_ui
 }
 
 # Profiles that have no Kubernetes workload yet.
@@ -215,7 +231,7 @@ skipped=""
 IFS=, read -r -a plist <<<"${profiles//,,/,}"
 for p in ${plist[@]+"${plist[@]}"}; do
     [[ -n "$p" ]] || continue
-    case " $ENGINES ha backup " in *" $p "*) ;; *) skipped="${skipped:+$skipped, }$p" ;; esac
+    case " $ENGINES ha backup ui " in *" $p "*) ;; *) skipped="${skipped:+$skipped, }$p" ;; esac
 done
 if has_profile ha && ! has_profile pg; then
     printf 'helm-values: the ha profile needs pg too (MDB_PROFILES="pg,ha")\n' >&2

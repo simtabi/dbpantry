@@ -128,6 +128,14 @@ mdb_be_image_load()   { _mdb_be_call image_load "$@"; }
 mdb_be_secrets_sync() { _mdb_be_call secrets_sync "$@"; }
 mdb_be_info()         { _mdb_be_call info "$@"; }
 mdb_be_forward()      { _mdb_be_call forward "$@"; }
+mdb_be_verify_backups() { _mdb_be_call verify_backups "$@"; }
+# Where restore checks run: "backend" when the backend runs its own
+# (Kubernetes, whose dumps are in its claims), else "host" (verify-backups
+# starts a throwaway container here). Design.md D-120.
+mdb_be_verify_where() {
+    mdb_backend_init || return
+    if declare -F "_mdb_be_${MDB_BACKEND}_verify_backups" >/dev/null 2>&1; then printf backend; else printf host; fi
+}
 
 # Split "[-u USER] SVC CMD..." for backends: sets _MDB_SVC_USER and _MDB_SVC,
 # and leaves the command in "$@" of the caller via _MDB_SVC_SHIFT.

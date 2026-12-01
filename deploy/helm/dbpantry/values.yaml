@@ -218,6 +218,23 @@ engines:
 # MDB_S3_BUCKET for the off-site push.
 backup:
   enabled: false
+  # Scheduled restore checks (design.md D-120): one CronJob per engine above
+  # that restores its newest dump into a throwaway server in the job's own pod
+  # and checks that rows came back, as `make verify-backups` does under
+  # Compose. `dbpantry backup verify` runs them once. The backup claims are
+  # ReadWriteOnce, so the default runs after the backup's deadline (03:00 plus
+  # activeDeadlineSeconds); keep the two from overlapping if you move either.
+  verify:
+    enabled: true
+    schedule: "30 5 * * *"
+    # Encrypted dumps (MDB_BACKUP_ENCRYPT) open only with the age identity, kept
+    # off the server by default (D-113). To check them here, put it in a Secret
+    # with the key "identity" and name it:
+    #   kubectl create secret generic <release>-backup-identity \
+    #     --from-file=identity=keys/backup.age-identity
+    # Without it an encrypted dump fails its check, and says why.
+    identitySecret: ""
+    activeDeadlineSeconds: 3600
   # Cron, in the cluster's time zone unless timeZone is set.
   schedule: "0 3 * * *"
   timeZone: ""
@@ -236,6 +253,27 @@ backup:
   successfulJobsHistoryLimit: 3
   failedJobsHistoryLimit: 3
   activeDeadlineSeconds: 7200
+
+# The database UIs (design.md D-120), for the ui profile: Adminer, phpMyAdmin
+# for the MySQL-family engines that are enabled, and pgAdmin when pg is. Each is
+# a ClusterIP Service, reached with `kubectl port-forward svc/<release>-<ui>`
+# (or `dbpantry forward`); there is no Ingress (D-64), and the chart's
+# NetworkPolicy admits only pods in the namespace. pgAdmin runs in server mode,
+# with its own login: the email below and secrets/pgadmin_password.txt.
+# The images are the ones docker-compose.yml pins (check 101 compares them).
+ui:
+  enabled: false
+  adminer:
+    image: docker.io/library/adminer:5.4.1@sha256:a3167350c4eb9ae4473b8ea0f49c8e5ae74c87b240ee2f6086521dba2a6bf243
+    resources: {}
+  phpmyadmin:
+    image: docker.io/library/phpmyadmin:5.2.3@sha256:5e2289bcd500868ed4ac9261ddd7cbcc6e20036f83031ade72667b15dca31c60
+    uploadLimit: 256M
+    resources: {}
+  pgadmin:
+    image: docker.io/dpage/pgadmin4:9.9@sha256:5d9624a93634d1c5e595619cc57b1d330758120d1baf445fa97300c0c1fc3c0a
+    email: admin@db.localhost
+    resources: {}
 
 # Operators for the other engines (design.md D-67, docs/guides/operators.md).
 # NOT IMPLEMENTED: this block is a stub that records the intended shape. No
