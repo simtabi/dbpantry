@@ -62,7 +62,6 @@ vinfo "no operator secret ($checked inspected) is put on a command line"
 # count, a ceiling that fails if it grows and fails if it is fixed and not
 # lowered, so it cannot quietly cover something new.
 declare -A pw_exempt=(
-    ["images/_shared/mysql-family/scripts/50-converge.sh"]=2 # in the engine at start; docs/reference/follow-ups.md
 )
 pw_files=()
 while IFS= read -r -d '' f; do pw_files+=("$f"); done < <(
