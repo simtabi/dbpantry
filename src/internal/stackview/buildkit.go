@@ -40,21 +40,25 @@ type bkStatus struct {
 	Warnings []json.RawMessage `json:"warnings"`
 }
 
-// bkStep is one build step: a vertex BuildKit named "[target stage] command".
+// bkStep is one build step: a vertex BuildKit named "[head rest] command".
+// With several images building at once (Bake), head is the build target
+// ("db"); with one image built on its own, BuildKit leaves the target out and
+// head is the Dockerfile stage ("builder"). Which it is depends on the images
+// in the run, so the step keeps both parts and owner decides.
 type bkStep struct {
-	target, label string
-	hidden        bool
-	state         ui.State
-	err           string
-	log           []string
-	order         int
+	head, rest string
+	hidden     bool
+	state      ui.State
+	err        string
+	log        []string
+	order      int
 }
 
 // stepLog is how many of a step's last output lines are kept.
 const stepLog = 15
 
-// stepName reads "[db stage-2  6/14] RUN set -eux; ..." as target "db" and
-// the label "stage-2 6/14 RUN set -eux; ...".
+// stepName reads "[db stage-2  6/14] RUN set -eux; ..." as head "db" and
+// the rest "stage-2 6/14 RUN set -eux; ...".
 var stepName = regexp.MustCompile(`^\[(\S+)(?:\s+([^\]]*))?\]\s*(.*)$`)
 
 // buildkit takes one line if it is BuildKit's progress, reporting whether
@@ -77,7 +81,7 @@ func (v *View) buildkit(line string) bool {
 	for _, x := range s.Vertexes {
 		st := v.step(x.Digest)
 		if x.Name != "" {
-			st.target, st.label, st.hidden = parseStep(x.Name)
+			st.head, st.rest, st.hidden = parseStep(x.Name)
 		}
 		switch {
 		case x.Error != "":
@@ -121,16 +125,16 @@ func (v *View) step(digest string) *bkStep {
 // parseStep splits a vertex name. Steps without a target in brackets, and
 // BuildKit's own bookkeeping ("internal", "auth"), are hidden: they are not
 // the Dockerfile's steps, and counting them would make every bar jump.
-func parseStep(name string) (target, label string, hidden bool) {
+func parseStep(name string) (head, rest string, hidden bool) {
 	m := stepName.FindStringSubmatch(strings.TrimSpace(name))
 	if m == nil {
 		return "", short(name), true
 	}
-	target, stage, cmd := m[1], strings.Join(strings.Fields(m[2]), " "), m[3]
-	if target == "internal" || target == "auth" || stage == "internal" {
-		return target, short(name), true
+	head, stage, cmd := m[1], strings.Join(strings.Fields(m[2]), " "), m[3]
+	if head == "internal" || head == "auth" || stage == "internal" {
+		return head, short(name), true
 	}
-	return target, short(strings.TrimSpace(stage + " " + cmd)), false
+	return head, short(strings.TrimSpace(stage + " " + cmd)), false
 }
 
 // short collapses whitespace and keeps a step's label to one line.
@@ -142,21 +146,9 @@ func short(s string) string {
 	return s
 }
 
-// targetSteps are the visible steps of one build target, in order.
-func (v *View) targetSteps(target string) []*bkStep {
-	var out []*bkStep
-	for _, st := range v.steps {
-		if !st.hidden && st.target == target {
-			out = append(out, st)
-		}
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].order < out[j].order })
-	return out
-}
-
-// imageTarget is the build target whose steps belong to an image:
-// "localhost/dbpantry-db:1" is built by target "db".
-func (v *View) imageTarget(image string) string {
+// imageBase is an image's name without registry, tag or digest:
+// "localhost/dbpantry-db:1" is "dbpantry-db".
+func imageBase(image string) string {
 	base := image
 	if i := strings.LastIndex(base, "/"); i >= 0 {
 		base = base[i+1:]
@@ -164,17 +156,79 @@ func (v *View) imageTarget(image string) string {
 	if i := strings.IndexAny(base, ":@"); i >= 0 {
 		base = base[:i]
 	}
-	best := ""
-	for _, st := range v.steps {
-		t := st.target
-		if st.hidden || t == "" {
+	return base
+}
+
+// imageShort is what a person calls the image: "dbpantry-db" is "db".
+func imageShort(image string) string {
+	return strings.TrimPrefix(imageBase(image), "dbpantry-")
+}
+
+// matches reports whether a step's head names this image's build target.
+func matches(image, head string) bool {
+	base := imageBase(image)
+	return head != "" && (base == head || strings.HasSuffix(base, "-"+head))
+}
+
+// owner is the image a step builds: the one its head names as a target,
+// else, when the run builds a single image, that image (its steps then name
+// the Dockerfile's stages, not a target). Call with v.mu held.
+func (v *View) owner(st *bkStep) *resource {
+	var only *resource
+	n := 0
+	for _, r := range v.res {
+		if r.kind != "Image" {
 			continue
 		}
-		if (base == t || strings.HasSuffix(base, "-"+t)) && len(t) > len(best) {
-			best = t
+		if matches(r.name, st.head) {
+			return r
+		}
+		only = r
+		n++
+	}
+	if n == 1 && !v.anyTarget() {
+		return only
+	}
+	return nil
+}
+
+// anyTarget reports whether some step's head is an image's build target,
+// which means the run is a Bake build and heads are targets. Call with v.mu
+// held.
+func (v *View) anyTarget() bool {
+	for _, st := range v.steps {
+		if st.hidden {
+			continue
+		}
+		for _, r := range v.res {
+			if r.kind == "Image" && matches(r.name, st.head) {
+				return true
+			}
 		}
 	}
-	return best
+	return false
+}
+
+// label is how a step reads under its image: the target is the image's own
+// name and is left out; a stage name is kept ("builder 2/2 RUN xcaddy ...").
+func (v *View) label(st *bkStep) string {
+	if r := v.owner(st); r != nil && matches(r.name, st.head) {
+		return st.rest
+	}
+	return short(strings.TrimSpace(st.head + " " + st.rest))
+}
+
+// imageSteps are the visible steps that build an image, in order. Call with
+// v.mu held.
+func (v *View) imageSteps(r *resource) []*bkStep {
+	var out []*bkStep
+	for _, st := range v.steps {
+		if !st.hidden && v.owner(st) == r {
+			out = append(out, st)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].order < out[j].order })
+	return out
 }
 
 // buildNode shows an image's build from BuildKit's own steps: a bar over
@@ -185,7 +239,7 @@ func (v *View) buildNode(r *resource, n *ui.Node) {
 	if r.kind != "Image" || r.state != ui.Running || len(v.steps) == 0 {
 		return
 	}
-	steps := v.targetSteps(v.imageTarget(r.name))
+	steps := v.imageSteps(r)
 	if len(steps) == 0 {
 		return
 	}
@@ -197,10 +251,10 @@ func (v *View) buildNode(r *resource, n *ui.Node) {
 		case ui.Done:
 			p.Done++
 		case ui.Running:
-			running = append(running, st.label)
+			running = append(running, v.label(st))
 		case ui.Failed:
 			n.State, n.Progress, n.Log = ui.Failed, nil, nil
-			n.Detail = "failed at " + st.label
+			n.Detail = "failed at " + v.label(st)
 			return
 		case ui.Skipped:
 			cancelled = true
@@ -238,19 +292,20 @@ func (v *View) BuildFailure() *BuildFailure {
 				first = st
 			}
 		case ui.Skipped:
-			if st.target != "" && !st.hidden {
-				cancelled[st.target] = true
+			if !st.hidden {
+				cancelled[v.stepImage(st)] = true
 			}
 		}
 	}
 	if first == nil {
 		return nil
 	}
-	f := &BuildFailure{Target: first.target, Step: first.label, Error: shortError(first.err)}
+	f := &BuildFailure{Target: v.stepImage(first), Step: v.label(first), Error: shortError(first.err)}
 	for _, l := range first.log {
 		f.Log = append(f.Log, shortURLs(l))
 	}
-	delete(cancelled, first.target)
+	delete(cancelled, f.Target)
+	delete(cancelled, "")
 	for t := range cancelled {
 		f.Cancelled = append(f.Cancelled, t)
 	}
@@ -314,3 +369,12 @@ func shortError(e string) string {
 var urlQuery = regexp.MustCompile(`(https?://[^\s"?]+)\?[^\s"]*`)
 
 func shortURLs(l string) string { return urlQuery.ReplaceAllString(l, "$1?…") }
+
+// stepImage names the image a step builds, or its head when no image in the
+// run is known to own it. Call with v.mu held.
+func (v *View) stepImage(st *bkStep) string {
+	if r := v.owner(st); r != nil {
+		return imageShort(r.name)
+	}
+	return st.head
+}
