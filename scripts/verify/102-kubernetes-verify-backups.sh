@@ -27,7 +27,8 @@ v="$(printf '%s\n' "$out" | sed -n '/^  verify:/,/^  [a-z]/p')"
 grep -qx '    enabled: true' <<<"$v" || vfail "the backup profile does not enable backup.verify: [$v]"
 grep -qx '    schedule: "30 5 \* \* \*"' <<<"$v" || vfail "the restore check is not daily at 05:30 by default: [$v]"
 printf 'MDB_PROFILES=pg,backup\nMDB_K8S_VERIFY_SCHEDULE="15 6 * * 1"\n' > "$tmp/env"
-hv | grep -qx '    schedule: "15 6 \* \* 1"' || vfail "MDB_K8S_VERIFY_SCHEDULE is not used"
+out="$(hv)" || vfail "helm-values failed: $(cat "$tmp/err")"
+grep -qx '    schedule: "15 6 \* \* 1"' <<<"$out" || vfail "MDB_K8S_VERIFY_SCHEDULE is not used"
 vinfo "helm-values enables the restore check with the backup profile, on its own schedule"
 
 # 2. The CronJobs: one per backed-up engine, not without backups.
