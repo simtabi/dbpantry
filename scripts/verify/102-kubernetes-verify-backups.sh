@@ -72,7 +72,8 @@ cat > "$stubs/kubectl" <<'STUB'
 printf 'kubectl %s\n' "$*" >> "$STUB_LOG"
 case "$*" in
     *"get cronjob"*) printf 'r-verify-backup-pg\nr-verify-backup-mysql\n' ;;
-    *"wait "*) [[ "$*" != *"${STUB_FAIL_JOB:-none}"* ]] || exit 1 ;;
+    # A Job's outcome, as "succeeded failed".
+    *"get job "*jsonpath*) if [[ "$*" == *"${STUB_FAIL_JOB:-none}"* ]]; then printf ' 1'; else printf '1 '; fi ;;
     *" logs "*) printf '[verify-backups] pg: 12 row(s) restored and readable\n' ;;
 esac
 exit 0
@@ -90,7 +91,9 @@ for e in pg mysql; do
     grep -q "kubectl --context ctx --namespace r create job --from=cronjob/r-verify-backup-$e " "$log" \
         || vfail "the $e restore check was not run: $(tr '\n' ';' < "$log")"
 done
-grep -q 'wait --for=condition=complete' "$log" || vfail "backup verify did not wait for the jobs"
+# Polled for either outcome: kubectl wait --for=condition=complete would sit
+# out its whole timeout on a Job that failed.
+grep -q 'get job r-verify-backup-pg-.* -o jsonpath' "$log" || vfail "backup verify did not read the jobs' outcome"
 [[ "$out" == *"row(s) restored"* ]] || vfail "backup verify does not show the job's result: $out"
 grep -qE 'docker|podman|nerdctl' "$log" && vfail "backup verify used a container runtime on Kubernetes"
 out="$(vb STUB_FAIL_JOB=verify-backup-mysql)" && vfail "a failed restore check reported success: $out"
