@@ -36,6 +36,21 @@ bash "$tmp/scripts/verify/run.sh" --structure-only > "$tmp/out" 2>&1 || vfail "s
 grep -q '3 checks' "$tmp/out" || vfail "structure-only did not count the three planted checks: $(cat "$tmp/out")"
 vinfo "checks 09, 11 and 100 ran in that order; CHECKS=100 and CHECKS=9 each selected one"
 
+# No check reads the runner's stdin. Check 107's stub read the keyboard and
+# hung `make verify CHECKS=107` in a terminal while CI's empty stdin passed;
+# here the runner's stdin has a line, and a planted check that reads must get
+# nothing.
+# shellcheck disable=SC2016  # $ORDER_LOG is expanded by the planted check
+printf '#!/usr/bin/env bash\n# verify: planted reader\n# tags: structure\n# phase: 1\nif IFS= read -r l; then printf "read:%%s\\n" "$l" >> "$ORDER_LOG"; else printf "eof\\n" >> "$ORDER_LOG"; fi\n' \
+    > "$tmp/scripts/verify/12-reader.sh"
+chmod +x "$tmp/scripts/verify/12-reader.sh"
+: > "$order"
+printf 'typed at the keyboard\n' | env -u VERIFY_TAGS VERIFY_CHECKS=12 ORDER_LOG="$order" NO_COLOR=1 \
+    bash "$tmp/scripts/verify/run.sh" >"$tmp/out" 2>&1 || vfail "the planted reader failed: $(tail -5 "$tmp/out")"
+[[ "$(cat "$order")" == eof ]] || vfail "a check read the runner's stdin: $(cat "$order")"
+grep -q '^  planted reader$' "$tmp/out" || vfail "a check's description is not on its own line under its name: $(cat "$tmp/out")"
+vinfo "a check reading stdin gets end of file, not the runner's input; its description sits under its name"
+
 # The real harness counts this check among its own.
 bash scripts/verify/run.sh --structure-only 2>&1 | grep -qE '[0-9]+ checks' || vfail "the harness reports no check count"
 compgen -G "scripts/verify/1[0-9][0-9]-*.sh" >/dev/null || vfail "no three-digit check exists to be found"
