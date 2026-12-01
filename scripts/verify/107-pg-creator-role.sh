@@ -28,7 +28,7 @@ sql="$(
     engine_exec() { cat; }
     # shellcheck source=../../engines/_family/postgres.sh
     . "$MDB_ROOT/engines/_family/postgres.sh"
-    hook_provision_creator shop shop_user "pw'x"
+    hook_provision_creator shop shop_user "pw'x" </dev/null
 )" || vfail "hook_provision_creator failed against a stub engine"
 for want in \
     "CREATE ROLE shop_user_creator WITH LOGIN CREATEDB CREATEROLE NOSUPERUSER NOREPLICATION NOBYPASSRLS PASSWORD 'pw''x'" \
@@ -40,13 +40,16 @@ vinfo "hook_provision_creator: LOGIN CREATEDB CREATEROLE NOSUPERUSER NOREPLICATI
 
 # Dropping a project drops the creator first, after handing what it owns to
 # postgres: DROP ROLE refuses a role that still owns a database.
+# The stub reads stdin for the heredocs; the first call passes its SQL with -c
+# and no heredoc, so stdin must be /dev/null or the stub waits on whatever the
+# harness was started from (a terminal, under `make verify`).
 # shellcheck disable=SC2030,SC2031 # as above
 drop="$(
     MDB_ENGINE_NAME=pg
     engine_exec() { cat 2>/dev/null; printf '%s\n' "$*"; }
     # shellcheck source=../../engines/_family/postgres.sh
     . "$MDB_ROOT/engines/_family/postgres.sh"
-    hook_drop_project shop shop_user
+    hook_drop_project shop shop_user </dev/null
 )" || vfail "hook_drop_project failed against a stub engine"
 grep -qF "REASSIGN OWNED BY shop_user_creator TO postgres" <<<"$drop" \
     || vfail "hook_drop_project does not reassign what the creator owns before dropping it"
