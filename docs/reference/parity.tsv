@@ -27,7 +27,8 @@ install-print	install	97,go:TestCommandsRunTheirScripts	3	the same command with 
 uninstall	uninstall	97,go:TestCommandsRunTheirScripts	3
 certs-trust	certs trust	18,92	3
 certs-untrust	certs untrust	92	3
-rotate-secrets	secrets rotate	57	3	then pooler sync for mirroring poolers (N8)
+rotate-secrets	secrets rotate	57,99	3	then pooler sync for mirroring poolers (N8)
+secrets-pull	secrets pull	98,go:TestCommandsRunTheirScripts	3
 build	images build	07,43,45	4
 scan	images scan	38	4
 up	up	15,52	4

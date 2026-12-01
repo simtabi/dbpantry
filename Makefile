@@ -197,6 +197,10 @@ certs-untrust: $(DBPANTRY) ## Remove the web CA from this machine's trust store
 rotate-secrets: $(DBPANTRY) ## Rotate every database password and secret file, applied live
 	@$(DBPANTRY) secrets rotate $(if $(YES),--yes,)
 
+.PHONY: secrets-pull
+secrets-pull: $(DBPANTRY) ## Fill secrets/ from the 1Password, Vault or SOPS references in secrets.refs
+	@$(DBPANTRY) secrets pull
+
 # -----------------------------------------------------------------------------
 # Lifecycle
 # -----------------------------------------------------------------------------

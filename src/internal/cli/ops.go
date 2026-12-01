@@ -222,7 +222,19 @@ compatibility. Poolers that mirror credentials at start are then restarted
 	rotate.Flags().BoolVar(&yes, "yes", false, "skip the prompt (make rotate-secrets YES=1)")
 	rotate.Flags().StringVar(&confirm, "confirm", "", "the typed confirmation: ROTATE")
 	rotate.Flags().StringVar(&engine, "engine", "", "rotate only this engine's passwords (pg, mysql or mariadb)")
-	cmd.AddCommand(rotate)
+	pull := &cobra.Command{
+		Use:   "pull",
+		Short: "Fill secrets/ from the 1Password, Vault or SOPS references in secrets.refs",
+		Long: `Fetches each secret $MDB_HOME/secrets.refs names (scripts/secrets-pull,
+design.md D-118): op://VAULT/ITEM/FIELD through op read, vault://MOUNT/PATH#FIELD
+through vault kv get, sops://FILE#KEY through sops decrypt. A missing file is
+written; a file whose value differs from the store is left alone, because the
+engines still hold it, and the command exits 3: dbpantry secrets rotate applies
+the store's value to the engine and then to the file. up runs it with --heal.`,
+		Args: cobra.NoArgs,
+		RunE: func(c *cobra.Command, _ []string) error { return a.runSteps(c, script("scripts/secrets-pull")) },
+	}
+	cmd.AddCommand(rotate, pull)
 	return cmd
 }
 

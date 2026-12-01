@@ -29,7 +29,7 @@ printf '%s %s|stdin=%s|profiles=%s|tags=%s|checks=%s\n' "${0#"$STUB_ROOT/"}" "$*
 exit "${STUB_EXIT:-0}"
 `
 	for _, s := range []string{
-		"init", "self-update", "backup-key", "watch", "install-host", "alert", "check-env", "render-config", "gen-compose", "prod-overlay",
+		"init", "self-update", "secrets-pull", "backup-key", "watch", "install-host", "alert", "check-env", "render-config", "gen-compose", "prod-overlay",
 		"runtime", "exposure-notice", "destroy", "new-project", "project", "backup", "verify-backups",
 		"restore", "pitr", "transfer", "upgrade", "ha", "certs", "certs-renew", "rotate-secrets",
 		"build", "scan", "lint.sh", "release-notes", "verify/run.sh",
@@ -120,8 +120,8 @@ func TestCommandsRunTheirScripts(t *testing.T) {
 		{[]string{"config", "validate"}, []string{"scripts/check-env " + p}},
 		{[]string{"config", "render"}, []string{"scripts/render-config " + p, "scripts/gen-compose " + p}},
 		{[]string{"config", "prod-overlay", ".env.prod"}, []string{"scripts/prod-overlay .env.prod" + p}},
-		{[]string{"up"}, []string{"scripts/backup-key --heal" + p, "scripts/check-env --quiet" + p, "scripts/render-config " + p, "scripts/gen-compose " + p, "scripts/certs --heal" + p, "scripts/runtime up" + p, "scripts/exposure-notice " + p}},
-		{[]string{"up", "--profiles", "pg,mysql"}, []string{"scripts/backup-key --heal|stdin=|profiles=pg,mysql|tags=|checks=", "scripts/check-env --quiet|stdin=|profiles=pg,mysql|tags=|checks=", "scripts/render-config |stdin=|profiles=pg,mysql|tags=|checks=", "scripts/gen-compose |stdin=|profiles=pg,mysql|tags=|checks=", "scripts/certs --heal|stdin=|profiles=pg,mysql|tags=|checks=", "scripts/runtime up|stdin=|profiles=pg,mysql|tags=|checks=", "scripts/exposure-notice |stdin=|profiles=pg,mysql|tags=|checks="}},
+		{[]string{"up"}, []string{"scripts/secrets-pull --heal" + p, "scripts/backup-key --heal" + p, "scripts/check-env --quiet" + p, "scripts/render-config " + p, "scripts/gen-compose " + p, "scripts/certs --heal" + p, "scripts/runtime up" + p, "scripts/exposure-notice " + p}},
+		{[]string{"up", "--profiles", "pg,mysql"}, []string{"scripts/secrets-pull --heal|stdin=|profiles=pg,mysql|tags=|checks=", "scripts/backup-key --heal|stdin=|profiles=pg,mysql|tags=|checks=", "scripts/check-env --quiet|stdin=|profiles=pg,mysql|tags=|checks=", "scripts/render-config |stdin=|profiles=pg,mysql|tags=|checks=", "scripts/gen-compose |stdin=|profiles=pg,mysql|tags=|checks=", "scripts/certs --heal|stdin=|profiles=pg,mysql|tags=|checks=", "scripts/runtime up|stdin=|profiles=pg,mysql|tags=|checks=", "scripts/exposure-notice |stdin=|profiles=pg,mysql|tags=|checks="}},
 		{[]string{"up", "--profile", "test"}, []string{"scripts/render-config " + p, "scripts/gen-compose " + p, "scripts/runtime up -f docker-compose.yml -f compose.engines.yml -f compose.test.yml" + p}},
 		{[]string{"down"}, []string{"scripts/runtime down" + p}},
 		{[]string{"status"}, []string{"scripts/runtime status" + p}},
@@ -169,6 +169,7 @@ func TestCommandsRunTheirScripts(t *testing.T) {
 		{[]string{"certs", "renew"}, []string{"scripts/certs-renew " + p}},
 		{[]string{"certs", "trust"}, []string{"scripts/certs --trust" + p}},
 		{[]string{"certs", "untrust"}, []string{"scripts/certs --untrust" + p}},
+		{[]string{"secrets", "pull"}, []string{"scripts/secrets-pull " + p}},
 		{[]string{"secrets", "rotate", "--yes"}, []string{"scripts/rotate-secrets --yes" + p, "scripts/runtime compose restart mysql-pooler" + p}},
 		{[]string{"secrets", "rotate", "--yes", "--engine", "pg"}, []string{"scripts/rotate-secrets --yes --engine pg" + p}},
 		{[]string{"secrets", "rotate", "--yes", "--engine", "mysql"}, []string{"scripts/rotate-secrets --yes --engine mysql" + p, "scripts/runtime compose restart mysql-pooler" + p}},

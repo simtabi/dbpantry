@@ -95,6 +95,7 @@ var wantTree = []string{
 	"runtime info",
 	"runtime name",
 	"secrets",
+	"secrets pull",
 	"secrets rotate",
 	"self-update",
 	"service",

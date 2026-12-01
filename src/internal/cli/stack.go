@@ -59,6 +59,9 @@ func (a *app) up(c *cobra.Command) error {
 		return a.upFormatted(c)
 	}
 	return a.runSteps(c,
+		// Fills a missing secret from the store secrets.refs names; a value
+		// that differs or a store that is down is a warning (design.md D-118).
+		script("scripts/secrets-pull", "--heal"),
 		// MDB_BACKUP_ENCRYPT=true with no public key gets its key pair here,
 		// before check-env would refuse it (design.md D-113); silent otherwise.
 		script("scripts/backup-key", "--heal"),

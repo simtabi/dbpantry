@@ -53,6 +53,11 @@ func (a *app) upFormatted(c *cobra.Command) error {
 	sc.start()
 
 	ctx := c.Context()
+	// Secrets the store secrets.refs names first: check-env and everything
+	// after it read secrets/ (design.md D-118).
+	if out, err := sc.run(ctx, root, env, check, script("scripts/secrets-pull", "--heal"), nil); err != nil {
+		return sc.fail("scripts/secrets-pull --heal", out, err)
+	}
 	// The backup key pair first: check-env refuses MDB_BACKUP_ENCRYPT=true
 	// without its public key (design.md D-113).
 	if out, err := sc.run(ctx, root, env, check, script("scripts/backup-key", "--heal"), nil); err != nil {
