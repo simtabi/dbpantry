@@ -198,12 +198,12 @@ down_scan() {
         }' "$1"
 }
 
-# Exemptions, each a ceiling with a reason (measured 2026-11-15):
-#   27: stops the operator's stack before the HA boot, because that stack holds
-#       the ports HAProxy publishes; from then on it runs in use_test_project.
+# Exemptions, each a ceiling with a reason. None since 2026-12-02: check 27,
+# the one there was (it stopped the operator's stack to free the ports HAProxy
+# publishes), now runs on a scratch stack with ports of its own (design.md
+# D-129). Add a check here with its reason and a measured count.
 down_exempt() {
     case "$1" in
-        27-ha-failover.sh) echo 1 ;;
         *) echo 0 ;;
     esac
 }
