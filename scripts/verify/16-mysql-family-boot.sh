@@ -54,8 +54,11 @@ check_engine() {
         (( ++i <= 60 )) || vfail "$engine's container output has no 'ready for connections' after 60s; its error log is going to a file"
         sleep 1
     done
-    mdb_ctr exec "$name" sh -c 'ls /var/lib/mysql/*.err' >/dev/null 2>&1 \
-        && vfail "$engine wrote an error-log file into its data directory: $(mdb_ctr exec "$name" sh -c 'ls /var/lib/mysql/*.err' 2>/dev/null | tr '\n' ' ')"
+    # Only stderr.err is the defect. The official entrypoint's temporary init
+    # server runs with --daemonize and may write <hostname>.err once, on first
+    # initialisation (seen on Incus); the running server logs to the output.
+    mdb_ctr exec "$name" test -e /var/lib/mysql/stderr.err \
+        && vfail "$engine wrote its error log to /var/lib/mysql/stderr.err: log_error is set again"
 
     # The baked tool suite (SPEC 6.1).
     local tool
