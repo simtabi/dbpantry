@@ -119,10 +119,30 @@ spec:
               # As under Compose (docker-compose.yml): the entrypoint writes and
               # chgrps its config, and Apache binds :80 and drops to www-data.
               add: [CHOWN, DAC_OVERRIDE, SETUID, SETGID, NET_BIND_SERVICE]
+              {{- else if eq $name "pgadmin" }}
+              # pgAdmin's python3 carries the file capability
+              # cap_net_bind_service (it binds :80 as uid 5050). With every
+              # capability dropped the kernel refuses to exec it ("Operation
+              # not permitted"); Docker keeps this one by default.
+              add: [NET_BIND_SERVICE]
               {{- end }}
           ports:
             - name: http
               containerPort: {{ $ui.port }}
+          # Ready once the page answers (any 2xx or 3xx: pgAdmin redirects to
+          # its login), so rollout status and helm --wait mean it is up.
+          # pgAdmin's first start sets up its database and takes a minute.
+          startupProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 10
           env:
             {{- if eq $name "adminer" }}
             - name: ADMINER_DEFAULT_SERVER
