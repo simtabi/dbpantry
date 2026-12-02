@@ -299,6 +299,15 @@ run_engine_backup() {
     engine_load "$engine" || die "unknown engine: $engine"
     engine_load_hooks || die "no hooks for engine family ${MDB_ENGINE_FAMILY:-?}"
 
+    # Ask the engine before listing its databases. The listing exits non-zero
+    # when there are none as well, so it is read with `|| true` below, and an
+    # engine that was down read as "no user databases to dump" with exit 0: no
+    # dump, no backup.failed alert (design.md D-129, check 114).
+    if ! hook_ping; then
+        log "FAILED: $engine is not reachable; nothing was dumped"
+        return 1
+    fi
+
     if [ -n "$db" ]; then
         backup_one_database "$db"
     else
