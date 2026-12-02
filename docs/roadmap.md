@@ -22,14 +22,14 @@ Nothing at the moment. On 2026-12-02, on a kind cluster: checks 61 (CloudNativeP
 
 | Item | Why | Done when |
 |---|---|---|
-| Cassandra's metrics on Kubernetes | Under Compose an agent in the Cassandra image serves them; the chart's engine Service does not expose its port, so `make up` names "metrics for cassandra" as not deployed | The chart exposes the agent's port and Prometheus scrapes it, with a live check like 112 |
+| Cassandra's metrics on a cluster | Since D-131 the chart renders a `cassandra-metrics` Service over Cassandra's JMX agent and Prometheus scrapes it, checked offline by check 111; it has not run on a cluster | Prometheus on a cluster reports `cassandra-metrics:9404` up, with a live check like 112 |
 
 ## Needs other machines
 
 | Item | Why | Done when |
 |---|---|---|
-| Windows | The hand-off from `dbpantry.exe` to the Linux binary inside WSL 2 is covered by unit tests and a cross-build only ([Windows](runbooks/windows.md)). WSL 2 needs nested virtualization, which a Windows VM on an Apple silicon Mac does not get (tried 2026-12-02), so this needs a Windows PC or a VM host that offers it | On Windows 11 with WSL 2: `dbpantry.exe version`, `up` and `dashboard` work, and the dashboard opens in a Windows browser |
-| FreeBSD | The binary builds for amd64 and arm64 and has never been run. The VM tool on hand offers no FreeBSD image, so it needs an install from FreeBSD's own ISO | It runs with bash and Podman on FreeBSD, and `make verify-fast` passes there |
+| Windows | The hand-off from `dbpantry.exe` to the Linux binary inside WSL 2 is covered by unit tests and a cross-build only ([Windows](runbooks/windows.md)). A Windows VM on an Apple silicon Mac gets no nested virtualization, so no WSL 2; with WSL 1 the WSL package's install stalled there (2026-12-02, [follow-ups](reference/follow-ups.md)) | On a Windows PC with WSL 2: `dbpantry.exe version`, `up` and `dashboard` work, and the dashboard opens in a Windows browser |
+| FreeBSD | The binary builds for amd64 and arm64 and has never been run. FreeBSD 15.1 boots to a black screen in a VMPal VM, whose virtio GPU FreeBSD shows no console on (2026-12-02, [follow-ups](reference/follow-ups.md)) | On FreeBSD hardware, or a hypervisor with a serial or VGA console: it runs with bash and Podman, and `make verify-fast` passes there |
 | Incus beyond PostgreSQL and MariaDB | On 2026-12-02, on Ubuntu 26.04 with Incus 7.0.2 and incus-compose 1.4.2, `pg,ui` and `mariadb` passed `up`, `status`, `logs`, `backup` and `down`, after the engine images moved to `USER 0` (D-129). MySQL and MongoDB do not start there yet ([follow-ups](reference/follow-ups.md)) | MySQL, MongoDB, Cassandra, HA and PITR run on Incus with a separate home |
 
 ## Suggesting an item

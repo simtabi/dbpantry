@@ -284,7 +284,7 @@ Compose service's name:
 | Profile | Deploys | Service |
 |---|---|---|
 | `pooler` | pgBouncer for PostgreSQL, ProxySQL for MySQL and MariaDB, for each enabled engine | `pg-pooler:6432`, `mysql-pooler:6033`, `mariadb-pooler:6033` |
-| `metrics` | the Prometheus exporters | `pg-exporter:9187`, `mysqld-exporter:9104`, `mariadb-exporter:9104`, `mongodb-exporter:9216` |
+| `metrics` | the Prometheus exporters; Cassandra serves its own (the JMX agent in its image) | `pg-exporter:9187`, `mysqld-exporter:9104`, `mariadb-exporter:9104`, `mongodb-exporter:9216`, `cassandra-metrics:9404` |
 | `monitoring` | Prometheus, scraping those exporters and evaluating `config/prometheus/rules.yml` | `<release>-prometheus:9090` |
 
 `make up` reads each pooler's image, port, bootstrap and settings from the
@@ -301,8 +301,9 @@ needs nothing.
 
 Prometheus keeps its data in an `emptyDir`; set `MDB_K8S_PROMETHEUS_STORAGE=10Gi`
 for a claim. `MDB_PROMETHEUS_RETENTION` and `MDB_PROMETHEUS_SCRAPE_INTERVAL` work
-as under Compose. Cassandra's metrics come from an agent in its own image and
-are not on Kubernetes yet; `make up` says so.
+as under Compose. Cassandra's metrics come from the agent in its own image, through
+the `cassandra-metrics` Service rather than the engine's own, which a
+LoadBalancer may publish (design.md D-131).
 
 ## An Ingress for the UIs
 
@@ -344,8 +345,8 @@ The Services are `ClusterIP`. Set `service.type: LoadBalancer` in an
 ## Differences from Compose
 
 - **No Caddy.** An optional Ingress fronts the UIs and Prometheus instead
-  ([above](#an-ingress-for-the-uis)). Cassandra's metrics are not deployed.
-  `make up` names any profile it skips. `make pitr` restore and `make upgrade`
+  ([above](#an-ingress-for-the-uis)), so `prod` is not deployed; `make up`
+  names any profile it skips. `make pitr` restore and `make upgrade`
   need the Compose backend and refuse to run here.
 - **No Ingress for the databases.** Their protocols are not HTTP, so an
   Ingress cannot carry them; use a Service of type LoadBalancer, or a TCP route

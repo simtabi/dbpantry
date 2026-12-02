@@ -34,6 +34,8 @@ waiving them.
   at once.
 
 ### Added
+- **Cassandra's metrics on Kubernetes**: a `cassandra-metrics` ClusterIP Service over its JMX agent, scraped by
+  the chart's Prometheus (design.md D-131, check 111).
 - **Poolers, exporters, Prometheus and an optional Ingress on Kubernetes** (design.md D-130). The `pooler`,
   `metrics` and `monitoring` profiles now deploy pgBouncer and ProxySQL (`pg-pooler`, `mysql-pooler`,
   `mariadb-pooler`), the Prometheus exporters and Prometheus, configured from the engine descriptors and on the
@@ -431,6 +433,12 @@ waiving them.
   maintained menu. Each still runs through `MDB_<ENGINE>_BASE_IMAGE`, unsupported.
 
 ### Fixed
+- **MySQL could not start on Incus, and under Docker its entrypoint handed `/dev` to the `mysql` user** (design.md
+  D-131): the slow log pointed at `/dev/stderr`. It is now a file the new `mdb-slowlog` s6 service follows onto
+  the container's output. Rebuild the MySQL and MariaDB images with `make build` (check 115).
+- **MongoDB could not read its password file on Linux hosts** (Incus, and Docker outside Docker Desktop and
+  OrbStack): the upstream image reads it as uid 999. Its root password is now 0644 and mounted on its own as a
+  Compose secret; `make up` heals an existing home (check 116).
 - **Every scheduled backup and restore check on Kubernetes failed at its first line** (design.md D-129): the
   bundle they run from was a hand-written list that lacked `age-lib.sh`, `verify-backups` and `alert`. It is now
   derived from what the scripts source and run (check 110). The restore check then could not unpack it (no
