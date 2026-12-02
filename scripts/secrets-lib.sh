@@ -22,12 +22,21 @@
 # Sourced by scripts/secrets-pull, scripts/init and scripts/rotate-secrets.
 # Needs MDB_HOME.
 
-# The modes init gives the files: pgAdmin reads its own as uid 5050 (init).
+# The modes init gives the files: pgAdmin reads its own as uid 5050 (init),
+# and an engine that runs its upstream image reads its root password as its own
+# user (engine_unprivileged_secrets, design.md D-131).
 mdb_secret_mode() {
     case "$1" in
-        pgadmin_password.txt) printf '0644' ;;
-        *) printf '0600' ;;
+        pgadmin_password.txt) printf '0644'; return ;;
     esac
+    local lib
+    lib="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/engine-lib.sh"
+    # shellcheck source=engine-lib.sh
+    if ( . "$lib" && engine_unprivileged_secrets ) 2>/dev/null | grep -qxF -- "$1"; then
+        printf '0644'
+    else
+        printf '0600'
+    fi
 }
 
 mdb_secret_refs_file() { printf '%s/secrets.refs' "$MDB_HOME"; }
