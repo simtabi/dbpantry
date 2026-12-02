@@ -42,6 +42,9 @@ pw="$(tr -d '\n' < "$secret")"
 root_secret="/run/secrets/${MDB_ENGINE}_root_password.txt"
 [[ -r "$root_secret" ]] || { stage "no root secret at $root_secret; skipping"; exit 0; }
 root_pw="$(tr -d '\n' < "$root_secret")"
+# The client takes the root password from MYSQL_PWD, in its environment: as
+# a -p argument it was on the command line, which the host's process list shows
+# for every engine start (design.md D-125, check 87).
 esc_pw="${pw//\'/\'\'}"
 
 # Bounded wait. An unbounded one turns "the engine failed to start" into a
@@ -55,8 +58,8 @@ esc_pw="${pw//\'/\'\'}"
 # ERROR 1045 Access denied against a healthy-looking engine, with the one line
 # explaining why buried in a log claiming the service started successfully.
 deadline=$(( SECONDS + 300 ))
-until "$MDB_CLIENT" --protocol=socket -uroot \
-        -p"$root_pw" -e "SELECT 1" >/dev/null 2>&1; do
+until MYSQL_PWD="$root_pw" "$MDB_CLIENT" --protocol=socket -uroot \
+        -e "SELECT 1" >/dev/null 2>&1; do
     if (( SECONDS >= deadline )); then
         stage "engine not ready after 300s; convergence FAILED -- the proxysql
        user does not exist and a pooler pointed here cannot authenticate"
@@ -73,8 +76,7 @@ until "$MDB_CLIENT" --protocol=socket -uroot \
     sleep 2
 done
 
-"$MDB_CLIENT" --protocol=socket -uroot \
-    -p"$root_pw" <<SQL
+MYSQL_PWD="$root_pw" "$MDB_CLIENT" --protocol=socket -uroot <<SQL
 CREATE USER IF NOT EXISTS 'proxysql'@'%' IDENTIFIED BY '${esc_pw}';
 ALTER USER 'proxysql'@'%' IDENTIFIED BY '${esc_pw}';
 GRANT USAGE, REPLICATION CLIENT ON *.* TO 'proxysql'@'%';
