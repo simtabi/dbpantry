@@ -232,7 +232,10 @@ for engine in $(engine_list); do
         printf '      - ./overrides/%s:%s:ro\n' "$MDB_ENGINE_NAME" "$MDB_ENGINE_OVERRIDES_DIR"
         if engine_runs_upstream_image; then
             # The target is absolute: incus-compose writes a bare name at /<name>.
-            printf '    secrets:\n      - source: %s_root_password\n        target: /run/mdb-secrets/%s\n' \
+            # Mode 0444: Compose's default for a secret is 0400, which Docker
+            # ignores for a file source but incus-compose applies to a root-owned
+            # copy, so the engine's own user could not read it (check 116).
+            printf '    secrets:\n      - source: %s_root_password\n        target: /run/mdb-secrets/%s\n        mode: 0444\n' \
                 "$MDB_ENGINE_NAME" "$MDB_ENGINE_ROOT_SECRET"
         fi
         # The PITR repository. A named volume, not a bind mount, and separate
