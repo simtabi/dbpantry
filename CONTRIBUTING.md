@@ -72,8 +72,8 @@ mocked. Scripts reach the runtime only through `scripts/runtime-lib.sh`; see
   entry it added to the `design.md` decision log.
 
 - CI runs on `pull_request` (`.github/workflows/ci.yml`). A second workflow,
-  `self-hosted.yml`, runs the same harness on a self-hosted arm64 runner once the
-  owner sets the `CI_RUNNER` variable to `self-hosted`. It never runs a fork's pull
+  `self-hosted.yml`, runs the same harness on a self-hosted arm64 runner (started by
+  simtabi/ci-vm) once the owner sets the `RUNS_ON` variable to its labels. It never runs a fork's pull
   request, so a contribution from a fork is tested on GitHub's runners only
   (design.md D-132).
 
