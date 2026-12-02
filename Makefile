@@ -54,28 +54,19 @@ endif
 ifneq ($(strip $(EMOJI)),)
 export DBPANTRY_EMOJI := 1
 endif
-GO_VERSION_STAMP := $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
-GO_COMMIT_STAMP := $(shell git rev-parse --short HEAD 2>/dev/null || echo none)
 
 # The files the binary embeds (//go:embed: the dashboard's templates and
 # assets) are sources too, or an edited page would ship stale.
 DBPANTRY_SOURCES := $(shell find src -type f \( -name '*.go' -o -name go.mod -o -name go.sum -o -path '*/templates/*' -o -path '*/resources/*' -o -path '*/locales/*' -o -path '*/notices/*' \))
 
-define build_dbpantry
-	@mkdir -p "$(dir $(DBPANTRY))"
-	@CGO_ENABLED=0 $(GO) -C src build -trimpath \
-		-ldflags "-s -w -X github.com/simtabi/dbpantry/src/internal/cli.version=$(GO_VERSION_STAMP) -X github.com/simtabi/dbpantry/src/internal/cli.commit=$(GO_COMMIT_STAMP)" \
-		-o ../$(DBPANTRY) ./cmd/dbpantry
-	@printf 'built %s\n' "$(DBPANTRY)" >&2
-endef
-
 # The kit the binary embeds (design.md D-85): what the scripts need to run with
 # no checkout. Tracked files only, so nothing generated, secret or local (.env,
-# secrets/, the generated compose files) can reach it; the verify harness stays
-# out. `make kit` copies them into src/internal/kit/files with a MANIFEST of
-# modes and checksums, and the binary is rebuilt whenever one of them changes.
+# secrets/, the generated compose files) can reach it; the verify harness and the
+# developer tools (scripts/dev) stay out. `make kit` copies them into
+# src/internal/kit/files with a MANIFEST of modes and checksums, and the binary
+# is rebuilt whenever one of them changes.
 KIT_PATHS := scripts docker-compose.yml compose.*.yml engines images config overrides deploy rls .env.example .trivyignore.yaml LICENSE
-KIT_FILES := $(shell git ls-files -- $(KIT_PATHS) 2>/dev/null | grep -v '^scripts/verify/')
+KIT_FILES := $(shell git ls-files -- $(KIT_PATHS) 2>/dev/null | grep -v -e '^scripts/verify/' -e '^scripts/dev/')
 KIT_MANIFEST := src/internal/kit/files/MANIFEST
 
 $(KIT_MANIFEST): $(KIT_FILES) src/internal/kit/kitgen/main.go src/internal/kit/kit.go
@@ -85,27 +76,11 @@ $(KIT_MANIFEST): $(KIT_FILES) src/internal/kit/kitgen/main.go src/internal/kit/k
 kit: $(KIT_MANIFEST) ## Copy the kit into src/internal/kit/files for the binary to embed
 
 $(DBPANTRY): $(DBPANTRY_SOURCES) $(KIT_MANIFEST)
-	$(build_dbpantry)
-
-# The release targets of src/.goreleaser.yaml, built locally into the org's
-# layout: build/<os>/dbpantry_<os>_<arch>[.exe] (macos, not darwin) and one
-# build/checksums.txt with build/-relative paths, so
-# `cd build && shasum -a 256 -c checksums.txt` verifies as it is.
-CROSS_TARGETS := linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64 freebsd/amd64 freebsd/arm64
+	@GO="$(GO)" scripts/dev/build-dbpantry.sh $(DBPANTRY)
 
 .PHONY: cross
 cross: $(KIT_MANIFEST) ## Build the binary for every release target into build/<os>/, with build/checksums.txt
-	@set -e; for t in $(CROSS_TARGETS); do \
-		goos=$${t%/*}; arch=$${t#*/}; os=$$goos; ext=; \
-		[ "$$goos" = darwin ] && os=macos; [ "$$goos" = windows ] && ext=.exe; \
-		mkdir -p build/$$os; \
-		CGO_ENABLED=0 GOOS=$$goos GOARCH=$$arch $(GO) -C src build -trimpath \
-			-ldflags "-s -w -X github.com/simtabi/dbpantry/src/internal/cli.version=$(GO_VERSION_STAMP) -X github.com/simtabi/dbpantry/src/internal/cli.commit=$(GO_COMMIT_STAMP)" \
-			-o ../build/$$os/dbpantry_$${os}_$$arch$$ext ./cmd/dbpantry; \
-		printf 'built build/%s/dbpantry_%s_%s%s\n' "$$os" "$$os" "$$arch" "$$ext"; \
-	done; \
-	cd build && find . -mindepth 2 -type f -name 'dbpantry_*' | sed 's|^\./||' | sort | xargs shasum -a 256 > checksums.txt; \
-	printf 'wrote build/checksums.txt (%s files)\n' "$$(grep -c . checksums.txt)"
+	@GO="$(GO)" scripts/dev/build-dbpantry.sh --cross
 
 # Profile selection, in precedence order: PROFILES= on the command line for a
 # single run, then MDB_PROFILES in .env permanently, then the documented
@@ -114,13 +89,9 @@ env_profiles := $(call env_get,MDB_PROFILES)
 COMPOSE_PROFILES := $(shell scripts/profiles "$(or $(PROFILES),$(env_profiles),pg,ui)")
 export COMPOSE_PROFILES
 
-
 .PHONY: help
 help: ## Show this help
-	@printf 'dbpantry — make targets\n\n'
-	@grep -hE '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
-		| awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}'
-	@printf '\nProfiles: make up PROFILES=pg,mysql,ui\n'
+	@scripts/dev/make-help.sh $(MAKEFILE_LIST)
 
 # -----------------------------------------------------------------------------
 # Setup
@@ -374,26 +345,26 @@ self-update: $(DBPANTRY) ## Update the toolkit itself, never project data
 
 .PHONY: dbpantry
 dbpantry: $(KIT_MANIFEST) ## Build the dbpantry binary into build/<os>/dbpantry (always; other targets build it when src/ changed)
-	$(build_dbpantry)
+	@GO="$(GO)" scripts/dev/build-dbpantry.sh $(DBPANTRY)
 
 .PHONY: go-ci
 go-ci: go-fmt-check go-vet go-test ## What CI runs for the Go module: format check, vet, tests
 
 .PHONY: go-fmt-check
 go-fmt-check: ## Fail if any Go file is not gofmt-clean
-	@out="$$(gofmt -l src)"; if [[ -n "$$out" ]]; then printf 'not gofmt-clean:\n%s\n' "$$out" >&2; exit 1; fi
+	@scripts/dev/go.sh fmt-check
 
 .PHONY: go-vet
 go-vet: ## go vet the module
-	@$(GO) -C src vet ./...
+	@GO="$(GO)" scripts/dev/go.sh vet
 
 .PHONY: go-test
 go-test: $(KIT_MANIFEST) ## Go tests with the race detector (on the generated kit)
-	@DBPANTRY_KIT_REQUIRED=1 $(GO) -C src test -race -count=1 ./...
+	@GO="$(GO)" scripts/dev/go.sh test
 
 .PHONY: go-lint
 go-lint: ## golangci-lint, built with this Go so it understands the stdlib it reads
-	@cd src && $(GO) run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION) run ./...
+	@GO="$(GO)" GOLANGCI_LINT_VERSION="$(GOLANGCI_LINT_VERSION)" scripts/dev/go.sh lint
 
 .PHONY: manifest
 manifest: $(DBPANTRY) ## Print the engine manifest as JSON (OUTPUT=tsv|helm, MATRIX=versions|engines)
