@@ -244,10 +244,17 @@ func (a *app) fixtureCmd() *cobra.Command {
 			}
 			return nil
 		}
-		for _, st := range plan {
-			a.log.Info("fixture", "run", st.String())
+		// The same quiet screen as up (design.md D-122): one line per step,
+		// and a failed step's own output; not a log line per step carrying
+		// every variable of its environment, and an error repeating them.
+		title, qs := "fixture down", make([]quietStep, len(plan))
+		if up {
+			title = "fixture up"
 		}
-		if err := fixture.Run(c.Context(), fixture.ExecRunner{Stdout: a.stdout, Stderr: a.stderr}, root, plan); err != nil {
+		for i, st := range plan {
+			qs[i] = quietStep{label: fixtureLabel(st, up), step: step{Args: st.Args, Env: st.Env, Quiet: st.Quiet}}
+		}
+		if err := a.runQuiet(c, title, qs...); err != nil {
 			return err
 		}
 		if !up {
@@ -273,4 +280,18 @@ func (a *app) fixtureCmd() *cobra.Command {
 	}
 	cmd.AddCommand(up, down)
 	return cmd
+}
+
+// fixtureLabel names a fixture step on the quiet screen.
+func fixtureLabel(st fixture.Step, up bool) string {
+	switch {
+	case len(st.Args) > 0 && st.Args[0] == "scripts/render-config":
+		return "Render config files"
+	case len(st.Args) > 0 && st.Args[0] == "scripts/gen-compose":
+		return "Generate engine services"
+	case up:
+		return "Start the fixture engines"
+	default:
+		return "Stop the fixture engines"
+	}
 }

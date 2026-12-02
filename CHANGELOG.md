@@ -422,6 +422,9 @@ waiving them.
   maintained menu. Each still runs through `MDB_<ENGINE>_BASE_IMAGE`, unsupported.
 
 ### Fixed
+- **`dbpantry fixture up` printed a log line per step carrying its whole environment**, and failed with a 600-character
+  error repeating it. It now draws the same quiet step screen as `up`: one line per step, and a failed step's own
+  output (D-128).
 - **`make mysql`, `mariadb`, `mongo` and `cassandra` put the root password on the host's command line** (D-128). The
   recipes read it from `secrets/` with `$(cat …)` into the `exec`. Each client now lives in its engine family's
   `hook_client` and reads the password inside its container; `dbpantry shell ENGINE [--user NAME]` opens it, and the

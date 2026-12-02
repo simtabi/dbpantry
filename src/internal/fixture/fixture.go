@@ -46,6 +46,11 @@ type Runner interface {
 }
 
 // ExecRunner runs steps as processes, with the caller's stdout and stderr.
+//
+// Deprecated: since 2026-12-01 `dbpantry fixture` runs its plan through the
+// CLI's quiet step screen (design.md D-128), so nothing in the module uses
+// ExecRunner. It still works; removal waits for the owner's approval
+// (.claude/design/dbpantry/audits/removals.md).
 type ExecRunner struct {
 	Stdout, Stderr io.Writer
 }
@@ -210,6 +215,10 @@ func Cleanup(home string) error {
 }
 
 // Run executes a plan in order, stopping at the first failure.
+//
+// Deprecated: since 2026-12-01 `dbpantry fixture` runs its plan through the
+// CLI's quiet step screen (design.md D-128). Run still works for a caller
+// with its own Runner; removal waits for the owner's approval.
 func Run(ctx context.Context, r Runner, root string, plan []Step) error {
 	for _, s := range plan {
 		if err := r.Run(ctx, root, s); err != nil {
