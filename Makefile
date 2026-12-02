@@ -1,8 +1,5 @@
-# dbpantry — the single entry point for humans and CI.
-#
-# Targets marked "phase N" are scaffolded but not implemented yet. They fail
-# loudly rather than succeeding silently, so `make verify` stays honestly red
-# until the feature behind them exists.
+# dbpantry — the single entry point for humans and CI. Each target runs one
+# dbpantry command or one script; the logic lives there, not here.
 
 SHELL := bash
 .SHELLFLAGS := -euo pipefail -c
@@ -33,10 +30,6 @@ ENV_FILE_PROD ?= .env.prod
 # environment, else the one default in scripts/env-lib.sh (localhost). Set but
 # empty counts as unset, as it does for the scripts.
 MDB_IMAGE_PREFIX := $(or $(MDB_IMAGE_PREFIX),$(shell bash -c '. scripts/env-lib.sh && mdb_image_prefix' 2>/dev/null))
-# Every container call goes through scripts/runtime, which picks Docker, Podman
-# or nerdctl (CONTAINER_RUNTIME=auto|docker|podman|nerdctl; design.md D-60).
-RUNTIME  := scripts/runtime
-COMPOSE  := $(RUNTIME) compose
 
 # `make init-prod ENV_FILE=path` targets a specific file; the verify harness
 # uses it to render into a temporary directory rather than the repository.
@@ -121,17 +114,6 @@ env_profiles := $(call env_get,MDB_PROFILES)
 COMPOSE_PROFILES := $(shell scripts/profiles "$(or $(PROFILES),$(env_profiles),pg,ui)")
 export COMPOSE_PROFILES
 
-# down, status, and logs must see every service regardless of the selected
-# profiles, or a running container from another profile becomes invisible and
-# un-stoppable through the Makefile.
-all_profiles := --profile '*'
-
-# Emit a consistent "not implemented" failure. $(1) is the owning phase.
-define unimplemented
-	@printf '\033[33m✗ %s\033[0m is scaffolded but not implemented yet (phase %s).\n' "$@" "$(1)" >&2; \
-	printf '  See docs/reference/kit.md section 5 for what that phase delivers.\n' >&2; \
-	exit 1
-endef
 
 .PHONY: help
 help: ## Show this help
