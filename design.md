@@ -810,6 +810,14 @@ References: https://github.com/percona/mongodb_exporter (README and REFERENCE.md
 - **`make upgrade`'s MySQL branch has now run.** Its accounts are moved with `SHOW CREATE USER` (hashes printed as hex) and `SHOW GRANTS` (D-123), a path no check had exercised because the MySQL images could not be built. Check 108 runs MySQL 8.4 to 9.7 in a scratch stack: 250 rows and an application account, with its password and grant, arrive on 9.7, the new server's own accounts still work, and the 8.4 volume is untouched. It is check 106 for MySQL, derived from it.
 - The MySQL and MariaDB images were rebuilt with the new script, and checks 16, 17, 33 and 35 (boot, official-image compatibility, and the poolers that log in with the account `50-converge.sh` creates) pass on them.
 
+**D-126: the fixture keeps the subnet it passes, and an existing network keeps its own.** `dbpantry fixture up` failed on 2026-12-01 with "Pool overlaps with other one on this address space" (owner's `laranail-test-db` run). `mdb_network_ensure_subnet` (D-103) read `MDB_NETWORK_SUBNET` from the env file before the environment, so the fixture's 172.29.0.0/16 lost to the stack's 172.16.0.0/16. With `mdb-fixture_net` already on 172.29, that changed the network's configuration, so Compose removed it and failed to recreate it on the stack's pool; a rerun then built the fixture on 172.16, outside its pooler addresses.
+
+- **A subnet given in the environment wins over the file**, as Compose's own variable precedence does.
+- **A network that exists keeps the subnet it was made with**, read from the runtime (`mdb_network_own_subnet`), so a run never changes an existing network's configuration.
+- **A fixture subnet that overlaps a pool is refused, not moved**: its pooler addresses are computed from it before the script runs. The error names `MDB_FIXTURE_NETWORK_SUBNET`.
+- **The stack's free-subnet pick skips the configured fixture subnet**, not only the default 172.29.0.0/16.
+- Check 83 covers all four, red first (`72dbc7d`) with the exact 172.16 the owner's run got.
+
 ## 8. arm64 deliverability
 
 **Nothing in the spec is undeliverable on arm64.** The named unknown anticipated gaps that do not exist:

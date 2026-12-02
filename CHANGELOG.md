@@ -419,6 +419,10 @@ waiving them.
   maintained menu. Each still runs through `MDB_<ENGINE>_BASE_IMAGE`, unsupported.
 
 ### Fixed
+- **`dbpantry fixture up` failed with "Pool overlaps" when its network already existed** (D-126). The stack's subnet
+  from `.env` overrode the fixture's 172.29.0.0/16, so Compose removed the fixture network and could not recreate it;
+  a rerun put the fixture on the stack's subnet. The subnet passed in the environment now wins, an existing network
+  keeps its own subnet, and a fixture subnet that overlaps a pool is refused rather than moved.
 - **`make verify` could hang in a terminal.** A check that read standard input waited on the keyboard for ever
   (check 107's stub did, under `make verify CHECKS=107`), while CI's empty stdin let it pass. The runner now gives
   every check `</dev/null`, and check 100 proves a planted check reading stdin gets end of file.

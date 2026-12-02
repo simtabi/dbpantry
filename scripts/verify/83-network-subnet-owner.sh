@@ -65,7 +65,7 @@ vinfo "the env file's own project still has its move written (D-103)"
 # the stack's subnet, outside its pooler addresses. A subnet given in the
 # environment wins over the file, and a network that exists keeps its own.
 fixture=(COMPOSE_PROJECT_NAME=mdb-fixture MDB_FIXTURE=1 MDB_NETWORK_SUBNET=172.29.0.0/16)
-got="$(EXISTING="mdb-fixture_net=172.29.0.0/16" ensure "${fixture[@]}")" \
+got="$(ensure EXISTING="mdb-fixture_net=172.29.0.0/16" "${fixture[@]}")" \
     || vfail "ensure_subnet failed for the fixture whose network exists"
 [[ "$got" == 172.29.0.0/16 ]] || vfail "the fixture's existing network was given another subnet: [$got], want 172.29.0.0/16"
 got="$(ensure "${fixture[@]}")" || vfail "ensure_subnet failed for a fresh fixture"
@@ -76,13 +76,13 @@ vinfo "the fixture keeps the subnet it passes, whether or not its network exists
 # file now names another (a move written after the network was made), so a
 # run never changes an existing network's configuration.
 printf 'COMPOSE_PROJECT_NAME=mdb\nMDB_NETWORK_SUBNET=172.20.0.0/16\n' > "$tmp/root/.env"
-got="$(EXISTING="mdb_net=172.16.0.0/16" ensure)" || vfail "ensure_subnet failed for a project whose network exists"
+got="$(ensure EXISTING="mdb_net=172.16.0.0/16")" || vfail "ensure_subnet failed for a project whose network exists"
 [[ "$got" == 172.16.0.0/16 ]] || vfail "an existing project network was handed another subnet: [$got], want its own 172.16.0.0/16"
 vinfo "an existing project network keeps its own subnet"
 
 # A fixture subnet that overlaps a pool is refused, not silently moved: its
 # pooler addresses are computed from the subnet before this runs.
-if EXISTING="busy=172.29.0.0/16" ensure "${fixture[@]}" >/dev/null; then
+if ensure EXISTING="busy=172.29.0.0/16" "${fixture[@]}" >/dev/null; then
     vfail "a fixture subnet that overlaps a pool was moved instead of refused"
 fi
-vinfo "an overlapping fixture subnet is refused, naming MDB_FIXTURE_NETWORK_SUBNET"
+vinfo "an overlapping fixture subnet is refused, not moved"
