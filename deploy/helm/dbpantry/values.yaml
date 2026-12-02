@@ -293,8 +293,8 @@ poolers:
 # ...), so a Prometheus scrapes the same targets on both backends. Images and
 # arguments restate docker-compose.yml's (check 111 compares them); each
 # password is read from its file as the container starts, never put in the
-# manifest. Cassandra's metrics come from an agent in its own image and are
-# not deployed here yet.
+# manifest. Cassandra serves its own (the JMX agent in its image, on :9404),
+# so it gets a ClusterIP Service over its pods and no exporter (embedded).
 metrics:
   enabled: false
   resources: {}
@@ -317,6 +317,10 @@ metrics:
       image: dbpantry-cli
       tag: dev
       port: 9216
+    cassandra:
+      name: cassandra-metrics
+      port: 9404
+      embedded: true
 
 # Prometheus (design.md D-130), for the monitoring profile: scrapes the
 # exporters above for the enabled engines and evaluates the dbpantry alert

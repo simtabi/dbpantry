@@ -31,7 +31,7 @@
 #                                _STATE_DIR, _BOOTSTRAP) and its Compose
 #                                service's environment (design.md D-130)
 #   the metrics profile          an exporter per enabled engine (metrics.*);
-#                                Cassandra's is not on Kubernetes yet
+#                                Cassandra serves its own, through a Service
 #   the monitoring profile       Prometheus (monitoring.*): config/prometheus/
 #                                rules.yml, MDB_PROMETHEUS_RETENTION,
 #                                MDB_PROMETHEUS_SCRAPE_INTERVAL,
@@ -361,10 +361,6 @@ for p in ${plist[@]+"${plist[@]}"}; do
     [[ -n "$p" ]] || continue
     case " $ENGINES ha backup ui pooler metrics monitoring " in *" $p "*) ;; *) skipped="${skipped:+$skipped, }$p" ;; esac
 done
-# Cassandra's metrics come from an agent in its own image, not an exporter.
-if has_profile metrics && has_profile cassandra; then
-    skipped="${skipped:+$skipped, }metrics for cassandra"
-fi
 if has_profile ha && ! has_profile pg; then
     printf 'helm-values: the ha profile needs pg too (MDB_PROFILES="pg,ha")\n' >&2
 fi
