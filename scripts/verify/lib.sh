@@ -17,6 +17,14 @@ set -euo pipefail
 MDB_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 export MDB_ROOT
 
+# shellcheck source=harness-lib.sh
+. "$MDB_ROOT/scripts/verify/harness-lib.sh"
+
+# A stack that never turns healthy fails `compose up --wait` after this long
+# instead of holding the run (scripts/runtime-lib.sh mdb_compose_up_wait).
+: "${MDB_WAIT_TIMEOUT:=600}"
+export MDB_WAIT_TIMEOUT
+
 # Engines are declared, not hardcoded (SPEC section 22.1).
 # shellcheck source=../engine-lib.sh
 . "$MDB_ROOT/scripts/engine-lib.sh"
@@ -84,7 +92,8 @@ need_docker() { need_runtime; }
 
 # The dbpantry binary (design.md D-68), built from src/ into a private
 # directory removed at exit, so a check never runs a stale build/<os>/dbpantry.
-# DBPANTRY_BIN names a prebuilt one instead. Go is a prerequisite like the
+# DBPANTRY_BIN names a prebuilt one instead; run.sh builds one per run and
+# sets it, so checks share it rather than each building its own. Go is a prerequisite like the
 # container runtime: without it the check FAILS, it never skips.
 # Not in $(...): the cleanup it registers would be lost with the subshell.
 need_dbpantry() {
@@ -97,13 +106,8 @@ need_dbpantry() {
     local dir
     dir="$(mktemp -d "${TMPDIR:-/tmp}/mdb-verify-bin.XXXXXX")" || vfail "mktemp failed"
     add_cleanup "rm -rf '$dir'"
-    # The kit first (design.md D-85), so the binary embeds the scripts as they
-    # are now, not as the last `make kit` left them. It writes only
-    # src/internal/kit/files, which is gitignored build output.
-    make -s -C "$MDB_ROOT" --no-print-directory kit >&2 \
-        || vfail "could not generate the embedded kit (make kit)"
-    CGO_ENABLED=0 go -C "$MDB_ROOT/src" build -o "$dir/dbpantry" ./cmd/dbpantry >&2 \
-        || vfail "could not build the dbpantry binary (go -C src build ./cmd/dbpantry)"
+    verify_build_dbpantry "$MDB_ROOT" "$dir/dbpantry" \
+        || vfail "could not build the dbpantry binary (make kit; go -C src build ./cmd/dbpantry)"
     DBPANTRY_BIN="$dir/dbpantry"
     export DBPANTRY_BIN
 }
@@ -380,6 +384,10 @@ mdb_cleanup() {
     done
 }
 trap mdb_cleanup EXIT
+# A check stopped by the runner's time limit (TERM) or by Ctrl-C still cleans
+# up: exit through the EXIT trap rather than dying with its stacks running.
+trap 'exit 143' TERM
+trap 'exit 130' INT
 
 # --- what a check may touch --------------------------------------------------
 #
@@ -627,11 +635,24 @@ scratch_stack_cleanup() {
 }
 
 # Wait until a command succeeds, or fail after a budget in seconds.
+# How long one probe of a wait may run: what is left of the deadline, at most
+# MDB_PROBE_TIMEOUT (30s) and at least 5s.
+_probe_limit() {
+    local left=$(( $1 - SECONDS )) cap="${MDB_PROBE_TIMEOUT:-30}"
+    (( left > cap )) && left=$cap
+    (( left < 5 )) && left=5
+    printf '%s\n' "$left"
+}
+
+# wait_for SECS WHAT CMD...: until CMD succeeds once, for SECS seconds of
+# wall-clock time. Each probe is bounded, so a probe that hangs cannot hold
+# the wait past its deadline.
 wait_for() {
     local budget="$1" what="$2"; shift 2
-    local i
-    for (( i = 0; i < budget; i++ )); do
-        if "$@" >/dev/null 2>&1; then return 0; fi
+    local deadline=$(( SECONDS + budget ))
+    while :; do
+        with_timeout "$(_probe_limit "$deadline")" "$@" >/dev/null 2>&1 && return 0
+        (( SECONDS >= deadline )) && break
         sleep 1
     done
     vfail "timed out after ${budget}s waiting for: $what"
@@ -650,14 +671,15 @@ wait_for() {
 # "shutting down" -> "init process complete" -> "ready to accept connections".
 wait_ready() {
     local budget="$1" what="$2"; shift 2
-    local i streak=0 needed=3
-    for (( i = 0; i < budget; i++ )); do
-        if "$@" >/dev/null 2>&1; then
+    local deadline=$(( SECONDS + budget )) streak=0 needed=3
+    while :; do
+        if with_timeout "$(_probe_limit "$deadline")" "$@" >/dev/null 2>&1; then
             streak=$(( streak + 1 ))
             (( streak >= needed )) && return 0
         else
             streak=0
         fi
+        (( SECONDS >= deadline )) && break
         sleep 1
     done
     vfail "timed out after ${budget}s waiting for: $what"
@@ -675,7 +697,7 @@ wait_ready_while() {
     shift
     local start=$SECONDS streak=0 needed=3 elapsed
     while :; do
-        if "$@" >/dev/null 2>&1; then
+        if with_timeout "$(_probe_limit $(( start + ceiling )))" "$@" >/dev/null 2>&1; then
             streak=$(( streak + 1 ))
             (( streak >= needed )) && return 0
         else

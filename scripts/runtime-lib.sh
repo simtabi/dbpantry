@@ -407,7 +407,14 @@ mdb_export_caddy_config_hash() {
 mdb_compose_up_wait() {
     mdb_runtime_init || return 125
     if [[ "$MDB_COMPOSE_FLAVOR" == compose-v2 ]]; then
-        mdb_compose "$@" up -d --wait
+        # Bounded only when asked: `make up` on a slow first boot keeps waiting,
+        # and the verify harness sets MDB_WAIT_TIMEOUT so a stack that never
+        # turns healthy fails instead of hanging the run.
+        if [[ -n "${MDB_WAIT_TIMEOUT:-}" ]]; then
+            mdb_compose "$@" up -d --wait --wait-timeout "$MDB_WAIT_TIMEOUT"
+        else
+            mdb_compose "$@" up -d --wait
+        fi
         return
     fi
     mdb_compose "$@" up -d || return

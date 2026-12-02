@@ -15,7 +15,7 @@ cd "$MDB_ROOT" || exit 1
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/mdb-nnn.XXXXXX")"
 add_cleanup "rm -rf '$tmp'"
 mkdir -p "$tmp/scripts/verify"
-cp scripts/verify/run.sh "$tmp/scripts/verify/run.sh"
+cp scripts/verify/run.sh scripts/verify/harness-lib.sh "$tmp/scripts/verify/"
 for n in 09-nine 11-eleven 100-hundred; do
     # shellcheck disable=SC2016  # $ORDER_LOG is expanded by the planted check
     printf '#!/usr/bin/env bash\n# verify: planted %s\n# tags: structure\n# phase: 1\nprintf "%%s\\n" %s >> "$ORDER_LOG"\n' "$n" "$n" \
@@ -50,6 +50,20 @@ printf 'typed at the keyboard\n' | env -u VERIFY_TAGS VERIFY_CHECKS=12 ORDER_LOG
 [[ "$(cat "$order")" == eof ]] || vfail "a check read the runner's stdin: $(cat "$order")"
 grep -q '^  planted reader$' "$tmp/out" || vfail "a check's description is not on its own line under its name: $(cat "$tmp/out")"
 vinfo "a check reading stdin gets end of file, not the runner's input; its description sits under its name"
+
+# No check runs for ever: past VERIFY_CHECK_TIMEOUT the runner stops it, fails
+# it by name, and goes on to the next.
+printf '#!/usr/bin/env bash\n# verify: planted sleeper\n# tags: structure\n# phase: 1\nsleep 60\n' \
+    > "$tmp/scripts/verify/13-sleeper.sh"
+chmod +x "$tmp/scripts/verify/13-sleeper.sh"
+started=$SECONDS
+if env -u VERIFY_TAGS VERIFY_CHECKS=13 VERIFY_CHECK_TIMEOUT=3 NO_COLOR=1 \
+    bash "$tmp/scripts/verify/run.sh" >"$tmp/out" 2>&1; then
+    vfail "a check that outran VERIFY_CHECK_TIMEOUT passed: $(cat "$tmp/out")"
+fi
+(( SECONDS - started < 30 )) || vfail "the runner waited $(( SECONDS - started ))s for a check limited to 3s"
+grep -q 'stopped after 3s' "$tmp/out" || vfail "the stopped check is not named as stopped: $(cat "$tmp/out")"
+vinfo "a check that outruns VERIFY_CHECK_TIMEOUT is stopped and failed, and the run goes on"
 
 # The real harness counts this check among its own.
 bash scripts/verify/run.sh --structure-only 2>&1 | grep -qE '[0-9]+ checks' || vfail "the harness reports no check count"

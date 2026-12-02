@@ -818,6 +818,15 @@ References: https://github.com/percona/mongodb_exporter (README and REFERENCE.md
 - **The stack's free-subnet pick skips the configured fixture subnet**, not only the default 172.29.0.0/16.
 - Check 83 covers all four, red first (`72dbc7d`) with the exact 172.16 the owner's run got.
 
+**D-127: every wait in the harness is bounded, and a run shows its progress.** The owner's full `make verify` "hangs and takes forever" (2026-12-01): the run sat at check 35 with no output. Nothing was frozen in the code, but nothing bounded it either, and nothing showed it was alive.
+
+- **`run.sh` printed a check's output only when it exited**, so a long check looked stuck. Checks now stream, then print their verdict and time.
+- **No check had a time limit.** `VERIFY_CHECK_TIMEOUT` (1800s) stops one, gives it 120s to clean up (lib.sh now exits through its EXIT trap on TERM and INT), and fails it by name.
+- **`wait_for` and `wait_ready` counted tries, not seconds**, and ran each probe without a limit. "180" became 180 × (1s + probe), and a `compose exec` probe that blocked held the wait for ever. They now keep a deadline in seconds and run each probe under `with_timeout` (`scripts/verify/harness-lib.sh`; macOS ships no timeout(1)), capped at `MDB_PROBE_TIMEOUT` (30s).
+- **`compose up --wait` had no timeout on Compose v2.** `mdb_compose_up_wait` passes `--wait-timeout` when `MDB_WAIT_TIMEOUT` is set; the harness sets 600, and `make up` keeps its unbounded wait.
+- **Thirteen checks each built the dbpantry binary** (`make kit` and `go build`). `run.sh` builds one per run and exports `DBPANTRY_BIN`.
+- Guards: check 60 runs `wait_for` and `wait_ready` against a probe that never returns, and check 100 runs a planted check past `VERIFY_CHECK_TIMEOUT`. Each was proven red with its bound removed.
+
 ## 8. arm64 deliverability
 
 **Nothing in the spec is undeliverable on arm64.** The named unknown anticipated gaps that do not exist:

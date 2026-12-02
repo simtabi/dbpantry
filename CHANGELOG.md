@@ -419,6 +419,10 @@ waiving them.
   maintained menu. Each still runs through `MDB_<ENGINE>_BASE_IMAGE`, unsupported.
 
 ### Fixed
+- **`make verify` could wait for ever, and looked stuck while it worked** (D-127). Each check's lines now appear as
+  it prints them, with its time; a check is stopped after `VERIFY_CHECK_TIMEOUT` (1800s); `wait_for` and `wait_ready`
+  are deadlines in seconds with every probe bounded; `compose up --wait` takes `MDB_WAIT_TIMEOUT` in the harness; and
+  the dbpantry binary is built once per run instead of once per check that needs it.
 - **`dbpantry fixture up` failed with "Pool overlaps" when its network already existed** (D-126). The stack's subnet
   from `.env` overrode the fixture's 172.29.0.0/16, so Compose removed the fixture network and could not recreate it;
   a rerun put the fixture on the stack's subnet. The subnet passed in the environment now wins, an existing network

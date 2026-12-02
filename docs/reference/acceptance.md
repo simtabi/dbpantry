@@ -146,6 +146,16 @@ already succeeded. The summary counts it once.
 If a full run matters to you, free disk space first. CI's runners do not share
 this limit.
 
+### Bounds and progress
+
+No step of a run can wait for ever, and none waits silently (design.md D-127):
+
+- **Each check's lines appear as it prints them**, then its verdict and how long it took (`✓ pass  29s`).
+- **A check is stopped after `VERIFY_CHECK_TIMEOUT` seconds** (1800). It gets 120 seconds to clean up, and is then failed as `stopped after Ns`; the run goes on to the next check.
+- **Waits are deadlines in seconds.** `wait_for 180` and `wait_ready 180` end 180 seconds after they start. Each probe they run is stopped after at most `MDB_PROBE_TIMEOUT` seconds (30), so a probe that hangs cannot hold a wait past its deadline. They used to count tries, so a slow probe stretched "180" to many minutes, and one that never returned waited for ever.
+- **A stack that never turns healthy fails `compose up --wait`** after `MDB_WAIT_TIMEOUT` seconds (600 in the harness). `make up` itself sets no limit unless you set one.
+- **The dbpantry binary is built once per run** and shared, where each check that needed it used to build its own.
+
 ---
 
 [← Docs index](../../README.md#documentation)
