@@ -257,21 +257,53 @@ _mdb_be_kubernetes_secrets_sync() {
 # sources, engines/, and .env, as the Compose sidecars bind-mount them. A tar
 # in a Secret (it carries .env), because a ConfigMap volume cannot hold
 # directories.
-_mdb_k8s_backup_bundle() {
-    local root="$MDB_RT_ROOT" tmp f files=() rc
-    [[ -f "$root/scripts/backup" ]] || return 0
-    for f in scripts/backup scripts/backend-lib.sh scripts/runtime-lib.sh scripts/env-lib.sh \
-             scripts/engine-lib.sh scripts/backends scripts/runtimes engines; do
-        [[ -e "$root/$f" ]] && files+=("$f")
+# _mdb_k8s_bundle_files ROOT -> the kit paths the backup jobs need, one per
+# line: scripts/backup and scripts/verify-backups, every kit script they name
+# as "$ROOT/scripts/NAME" or as a sibling *-lib.sh, followed through what those
+# name in turn, then the directories the libraries load by loop (backends,
+# runtimes, engine descriptors). Derived, not listed: a hand-written list went
+# stale when backup began sourcing age-lib.sh (D-113) and never held
+# verify-backups or alert, so every Job failed at its first line (check 110).
+_mdb_k8s_bundle_files() {
+    local root="$1" f ref name refs
+    # shellcheck disable=SC2016  # a literal $ROOT, matched in the files
+    refs='\$ROOT/scripts/[A-Za-z0-9_.-]+|/[a-z0-9-]+-lib\.sh'
+    local -a queue=(scripts/backup scripts/verify-backups)
+    local -A seen=()
+    while (( ${#queue[@]} )); do
+        f="${queue[0]}"; queue=("${queue[@]:1}")
+        [[ -n "${seen[$f]:-}" || ! -f "$root/$f" ]] && continue
+        seen[$f]=1
+        printf '%s\n' "$f"
+        while IFS= read -r ref; do
+            name="${ref##*/}"
+            [[ -f "$root/scripts/$name" ]] && queue+=("scripts/$name")
+        done < <(grep -vE '^[[:space:]]*#' "$root/$f" | grep -oE "$refs" | sort -u || true)
     done
-    tmp="$(mktemp "${TMPDIR:-/tmp}/dbpantry-bundle.XXXXXX")" || return
-    # The kit's files, then the instance's .env (design.md D-84), both at the
-    # paths the job expects: -C switches directory for what follows it.
+    printf '%s\n' scripts/backends scripts/runtimes engines
+}
+
+# _mdb_k8s_bundle_tar OUT -> the backup bundle as a tar at OUT: the kit files
+# scripts/backup and scripts/verify-backups need, then the instance's .env
+# (design.md D-84), at the paths the jobs expect.
+_mdb_k8s_bundle_tar() {
+    local out="$1" root="$MDB_RT_ROOT" f files=()
+    while IFS= read -r f; do
+        [[ -e "$root/$f" ]] && files+=("$f")
+    done < <(_mdb_k8s_bundle_files "$root")
     local -a home_files=()
     local home
     home="$(mdb_instance_dir)"
     [[ -f "$home/.env" ]] && home_files=(-C "$home" .env)
-    ( cd "$root" && COPYFILE_DISABLE=1 tar -cf "$tmp" --no-xattrs --exclude '*.md' "${files[@]}" ${home_files[@]+"${home_files[@]}"} ) || { rm -f "$tmp"; return 1; }
+    # -C switches directory for what follows it.
+    ( cd "$root" && COPYFILE_DISABLE=1 tar -cf "$out" --no-xattrs --exclude '*.md' "${files[@]}" ${home_files[@]+"${home_files[@]}"} )
+}
+
+_mdb_k8s_backup_bundle() {
+    local tmp rc
+    [[ -f "$MDB_RT_ROOT/scripts/backup" ]] || return 0
+    tmp="$(mktemp "${TMPDIR:-/tmp}/dbpantry-bundle.XXXXXX")" || return
+    _mdb_k8s_bundle_tar "$tmp" || { rm -f "$tmp"; return 1; }
     # Server-side apply: a client-side apply copies the whole object into the
     # last-applied annotation, and the bundle is past that 256 KiB limit.
     _mdb_k8s_kubectl create secret generic dbpantry-backup-bundle --from-file=bundle.tar="$tmp" \

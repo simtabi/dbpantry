@@ -62,6 +62,29 @@ out="$(verify "$work/backups")" || vfail "the restore check failed on a good dum
 [[ "$out" == *"beside this check"* ]] || vfail "the restore check did not use the server beside it: $out"
 vinfo "the pod's command restored the podcheck dump into the throwaway server and counted its rows"
 
+# 1b. A whole backup run: every database (postgres and podcheck) and the
+# globals, as the backup claim holds it. Two defects hid here, both found on
+# the first run on a cluster (check 109, 2026-12-02):
+#   - the check picked one dump per engine by sorting names, so pg_postgres_*
+#     (empty) won over pg_podcheck_* and nothing was proven; it now restores
+#     the latest set, the newest dump of each database (spec section 5);
+#   - the globals restore carries the source's ALTER ROLE postgres ...
+#     PASSWORD, which replaced the throwaway server's own, and the check,
+#     connecting over TCP, was refused at every later step.
+sleep 1
+scratch_run scripts/backup --engine pg >/dev/null 2>&1 || vfail "scripts/backup --engine pg failed"
+rm -f "$work/backups"/*
+for db in podcheck postgres globals; do
+    f="$(find "$dumps" -maxdepth 1 -name "pg_${db}_*" ! -name '*.sha256' | sort | tail -1)"
+    [[ -n "$f" ]] || vfail "the full backup wrote no pg_${db} dump"
+    cp "$f" "$work/backups/"
+done
+start_server
+out="$(verify "$work/backups")" || vfail "the restore check failed on a whole backup run (postgres, podcheck, globals): $out"
+[[ "$out" == *"restored globals"* ]] || vfail "the restore check did not restore the globals: $out"
+[[ "$out" == *"row(s) restored and readable from 'podcheck'"* ]] || vfail "the restore check did not prove podcheck's rows from the whole set: $out"
+vinfo "a whole backup run restores as a set: globals, then each database, with podcheck's rows proven beside an empty postgres"
+
 # 2. A dump of the same table with no rows is a failure, not a pass.
 scratch_exec pg psql -U postgres -d podcheck -q -c "TRUNCATE items;" >/dev/null 2>&1 || vfail "could not empty items"
 rm -f "$work/backups"/*
