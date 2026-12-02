@@ -101,6 +101,7 @@ ENV MDB_ENGINE=mariadb
 RUN set -eux; \
     chmod +x /usr/local/lib/mdb/*.sh; \
     chmod +x /etc/s6-overlay/s6-rc.d/mdb-engine/run; \
+    chmod +x /etc/s6-overlay/s6-rc.d/mdb-slowlog/run; \
     mkdir -p /etc/mysql/conf.d /var/run/mysqld; \
     chown -R mysql:mysql /var/run/mysqld
 

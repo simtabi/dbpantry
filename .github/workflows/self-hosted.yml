@@ -1,0 +1,75 @@
+name: Self-hosted
+
+# The acceptance harness on a self-hosted arm64 runner: a single-use clone of a
+# VMPal VM that `ci-runner` starts per job (design.md D-132). Nothing here runs
+# until the owner sets the repository or org variable CI_RUNNER=self-hosted, and
+# a fork's pull request never reaches the runner: its code would run on the
+# owner's machine. ci.yml stays the hosted gate; this is the same harness on
+# minutes that are not billed.
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GOPRIVATE: github.com/simtabi/*
+  GONOSUMDB: github.com/simtabi/*
+
+concurrency:
+  group: self-hosted-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: verify (self-hosted arm64)
+    # Opt-in, and same-repository pull requests only. Check 117 holds this line.
+    if: vars.CI_RUNNER == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: [self-hosted, linux, arm64]
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: src/go.mod
+          cache-dependency-path: src/go.sum
+
+      # The golden VM provides docker, make, jq and shellcheck
+      # (ci-runner-golden); fail here rather than skip checks without them.
+      - name: Confirm the runner's tools
+        run: |
+          docker info
+          shellcheck --version
+          make --version | head -1
+
+      - name: Lint
+        run: make lint
+
+      - name: Go module
+        run: make go-ci
+
+      - name: Harness structure
+        run: make verify-structure
+
+      - name: Initialise the checkout
+        run: make init
+
+      - name: Build the engine images
+        run: make build
+
+      - name: Full acceptance harness
+        run: make verify
+
+      - name: Container logs on failure
+        if: failure()
+        run: |
+          docker ps -a --format '{{.Names}}\t{{.Status}}'
+          for c in $(docker ps -aq); do
+            echo "=== $(docker inspect -f '{{.Name}}' "$c") ==="
+            docker logs --tail 50 "$c" 2>&1 || true
+          done

@@ -196,7 +196,14 @@ for engine in $(engine_list); do
         # entrypoint's drop to the engine user.
         printf '    cap_add: [CHOWN, SETUID, SETGID, DAC_OVERRIDE, FOWNER]\n'
         printf '    environment:\n'
-        printf '      %s: /run/secrets/%s\n' "$MDB_ENGINE_ROOT_PW_ENV" "$MDB_ENGINE_ROOT_SECRET"
+        # An upstream image reads its password as its own user, which cannot
+        # traverse the 0700 secrets/ bind mount on Linux: it gets the file on
+        # its own, as a Compose secret, as pgAdmin does (design.md D-131).
+        if engine_runs_upstream_image; then
+            printf '      %s: /run/mdb-secrets/%s\n' "$MDB_ENGINE_ROOT_PW_ENV" "$MDB_ENGINE_ROOT_SECRET"
+        else
+            printf '      %s: /run/secrets/%s\n' "$MDB_ENGINE_ROOT_PW_ENV" "$MDB_ENGINE_ROOT_SECRET"
+        fi
         printf '      MDB_TLS_ENFORCE: ${MDB_TLS_ENFORCE:-false}\n'
         printf '      MDB_MEM: ${MDB_MEM:-4}\n'
         printf '      MDB_TZ: ${MDB_TZ:-UTC}\n'
@@ -223,6 +230,14 @@ for engine in $(engine_list); do
         printf '      - ${MDB_HOME:-.}/certs:/certs:ro\n'
         printf '      - ${MDB_HOME:-.}/secrets:/run/secrets:ro\n'
         printf '      - ./overrides/%s:%s:ro\n' "$MDB_ENGINE_NAME" "$MDB_ENGINE_OVERRIDES_DIR"
+        if engine_runs_upstream_image; then
+            # The target is absolute: incus-compose writes a bare name at /<name>.
+            # Mode 0444: Compose's default for a secret is 0400, which Docker
+            # ignores for a file source but incus-compose applies to a root-owned
+            # copy, so the engine's own user could not read it (check 116).
+            printf '    secrets:\n      - source: %s_root_password\n        target: /run/mdb-secrets/%s\n        mode: 0444\n' \
+                "$MDB_ENGINE_NAME" "$MDB_ENGINE_ROOT_SECRET"
+        fi
         # The PITR repository. A named volume, not a bind mount, and separate
         # from the data volume on purpose: a backup living inside the thing it
         # backs up is not a backup, and `make destroy` takes the data with it.
@@ -380,6 +395,20 @@ done
             printf '  %s_pitr:\n' "$MDB_ENGINE_NAME"
             printf '    name: ${COMPOSE_PROJECT_NAME:-mdb}_%s_pitr\n' "$MDB_ENGINE_NAME"
         fi
+    done
+} >> "$tmp"
+
+# The root password of each engine that runs its upstream image, as a Compose
+# secret: a file of its own, 0644 (init, render-config), mounted without the
+# 0700 directory around it (design.md D-131).
+{
+    first=1
+    for engine in $(engine_list); do
+        engine_load "$engine" || continue
+        { engine_implemented && engine_runs_upstream_image; } || continue
+        (( first )) && printf 'secrets:\n'
+        first=0
+        printf '  %s_root_password:\n    file: ${MDB_HOME:-.}/secrets/%s\n' "$MDB_ENGINE_NAME" "$MDB_ENGINE_ROOT_SECRET"
     done
 } >> "$tmp"
 

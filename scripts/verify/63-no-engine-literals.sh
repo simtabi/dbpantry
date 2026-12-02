@@ -28,6 +28,7 @@ scripts/gen-compose
 scripts/engine-lib.sh
 .github/workflows/ci.yml
 .github/workflows/lint.yml
+.github/workflows/self-hosted.yml
 "
 
 # file|fixed text on the line|why it may stay. Each entry must still match a

@@ -48,3 +48,11 @@ MDB_ENV_FILE="$ENV_FILE" "$ROOT/scripts/gen-prometheus"
 if [[ -f "$MDB_HOME/secrets/pgadmin_password.txt" ]]; then
     chmod 0644 "$MDB_HOME/secrets/pgadmin_password.txt"
 fi
+# The same for the root password of an engine that runs its upstream image,
+# which reads it as its own user (MongoDB, design.md D-131): a home made before
+# that change has it 0600, and MongoDB stops with "Permission denied" on Linux.
+# shellcheck source=engine-lib.sh
+while IFS= read -r _secret; do
+    [[ -n "$_secret" && -f "$MDB_HOME/secrets/$_secret" ]] && chmod 0644 "$MDB_HOME/secrets/$_secret"
+done < <(. "$ROOT/scripts/engine-lib.sh" && engine_unprivileged_secrets)
+unset _secret

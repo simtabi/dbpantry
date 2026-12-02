@@ -116,6 +116,23 @@ engine_has_external_pooler() { [ "${MDB_ENGINE_POOLING:-}" = "external" ]; }
 engine_is_heavy()            { [ "${MDB_ENGINE_HEAVY:-false}" = "true" ]; }
 engine_tls_always()          { [ "${MDB_ENGINE_TLS_ALWAYS:-false}" = "true" ]; }
 
+# Does the loaded engine run its upstream image (MDB_ENGINE_PUBLISH=reference)?
+# Our own images read their secrets as root and then drop to the engine's user;
+# an upstream image may drop first (the official mongo entrypoint reads its
+# password file as uid 999), so its root password must be readable by that
+# user: 0644, mounted on its own as a Compose secret (design.md D-131).
+engine_runs_upstream_image() { [ "${MDB_ENGINE_PUBLISH:-derive}" = "reference" ]; }
+
+# The root password files of the implemented engines that run an upstream
+# image, one per line: the files init writes 0644 and render-config heals.
+engine_unprivileged_secrets() {
+    local e
+    for e in $(engine_list); do
+        ( engine_load "$e" >/dev/null 2>&1 && engine_implemented && engine_runs_upstream_image \
+            && printf '%s\n' "$MDB_ENGINE_ROOT_SECRET" ) || true
+    done
+}
+
 # Can the currently loaded engine actually run? A referenced engine runs the
 # upstream image; a derived one needs its Dockerfile under images/. A descriptor
 # can land before its image does, and an engine in that state must be refused

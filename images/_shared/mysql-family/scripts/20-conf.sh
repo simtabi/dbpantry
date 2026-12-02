@@ -49,13 +49,24 @@ conf="$MDB_CONF_DIR/10-mdb-generated.cnf"
     printf 'innodb_buffer_pool_size = %sM\n' "$buffer_pool"
     printf 'open_files_limit = %s\n' "$nofile"
 
-    # Log to stdout so the container's logs are the engine's logs.
-    printf 'log_error = stderr\n'
+    # No log_error: unset, both engines write the error log to the stderr
+    # they inherit, which is the container's output. `log_error = stderr`
+    # was read as a file name, ./stderr.err in the data directory, so the
+    # container's logs never showed it (design.md D-131, check 115).
 
     if [[ "$slow_seconds" != "0" ]]; then
         printf 'slow_query_log = 1\n'
         printf 'long_query_time = %s\n' "$slow_seconds"
-        printf 'slow_query_log_file = /dev/stderr\n'
+        # A plain file in a directory of its own, which the mdb-slowlog
+        # service follows onto the container's output (run-slowlog.sh). It
+        # was /dev/stderr: the official entrypoint chowns the directory of
+        # every *_file setting, so /dev, which an Incus container refuses and
+        # Docker allows, and mysqld cannot reopen a terminal owned by root
+        # (design.md D-131, check 115).
+        mkdir -p /run/mdb-log
+        : > /run/mdb-log/slow.log
+        chown -R mysql:mysql /run/mdb-log
+        printf 'slow_query_log_file = /run/mdb-log/slow.log\n'
     fi
 
     # MySQL 8.4 removed mysql_native_password from the default build. The

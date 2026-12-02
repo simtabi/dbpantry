@@ -15,6 +15,26 @@ as the container starts. ClusterIP only.
 {{- $engSvc := include "dbpantry.svcname" (dict "root" $root "name" $eng) }}
 {{- $svc := include "dbpantry.svcname" $ctx }}
 {{- $targets = append $targets (dict "job" $eng "target" (printf "%s:%v" $svc $x.port)) }}
+{{- if $x.embedded }}
+---
+# The engine serves its own metrics (Cassandra's JMX agent, design.md D-131):
+# a ClusterIP Service over its pods, never the engine's own Service, which a
+# LoadBalancer may publish.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $svc }}
+  labels:
+    {{- include "dbpantry.labels" $ctx | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "dbpantry.selector" (dict "root" $root "name" $eng) | nindent 4 }}
+  ports:
+    - name: metrics
+      port: {{ $x.port }}
+      targetPort: {{ $x.port }}
+{{- else }}
 {{- $image := $x.image }}
 {{- if $x.tag }}
 {{- $image = printf "%s/%s:%s" $root.Values.global.imageRegistry $x.image (toString $x.tag) }}
@@ -127,6 +147,7 @@ spec:
           secret:
             secretName: {{ $root.Values.global.secretName }}
             defaultMode: 0400
+{{- end }}
 {{- end }}
 {{- end }}
 {{- end }}

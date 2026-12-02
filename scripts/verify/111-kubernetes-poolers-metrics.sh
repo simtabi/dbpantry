@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# verify: the chart runs the poolers, exporters and Prometheus for the pooler, metrics and monitoring profiles as Compose does, on the Compose pins, inside the cluster only, and an Ingress only for the UIs and Prometheus (no cluster)
+# verify: the chart runs the poolers, exporters and Prometheus for the pooler, metrics and monitoring profiles as Compose does (Cassandra's metrics too), on the Compose pins, inside the cluster only, and an Ingress only for the UIs and Prometheus (no cluster)
 # tags: kubernetes pooler metrics
 # phase: 4
 
@@ -38,10 +38,25 @@ grep -q 'not deployed on Kubernetes yet' "$tmp/err" && vfail "helm-values report
 sed 1d "$tmp/on-values.yaml" >"$tmp/a"; sed 1d "$tmp/exp-values.yaml" >"$tmp/b"
 diff "$tmp/a" "$tmp/b" >"$tmp/exp-diff" \
     || vfail "the profiles as up expands them ($expanded) render other values than as written: $(head -8 "$tmp/exp-diff")"
-hv cassandra,metrics env >/dev/null || vfail "helm-values failed for cassandra,metrics"
-grep -q 'not deployed on Kubernetes yet: metrics for cassandra' "$tmp/err" \
-    || vfail "Cassandra's metrics, which the chart does not run, were dropped silently"
-vinfo "helm-values maps pooler, metrics and monitoring, and names what it cannot deploy"
+vinfo "helm-values maps pooler, metrics and monitoring"
+
+# Cassandra serves its own metrics: the JMX agent in its image listens on :9404
+# (design.md D-131), so there is no exporter Deployment, only a ClusterIP
+# Service over the engine's pods. Not on the engine's own Service, which a
+# LoadBalancer may publish. Prometheus scrapes it like any exporter.
+hv cassandra,metrics,monitoring env >"$tmp/cas-values.yaml" || vfail "helm-values failed for cassandra,metrics,monitoring"
+grep -q 'not deployed on Kubernetes yet:.*cassandra' "$tmp/err" && vfail "helm-values still calls Cassandra's metrics undeployed: $(cat "$tmp/err")"
+helm template r "$chart" -f "$tmp/cas-values.yaml" >"$tmp/cas.yaml" 2>"$tmp/err" || vfail "helm template failed for cassandra: $(cat "$tmp/err")"
+svc="$(manifest Service cassandra-metrics "$tmp/cas.yaml")"
+[[ -n "$svc" ]] || vfail "no cassandra-metrics Service with Cassandra and the metrics profile"
+printf '%s' "$svc" | grep -q 'type: ClusterIP' || vfail "the cassandra-metrics Service is not ClusterIP"
+printf '%s' "$svc" | grep -q 'port: 9404' || vfail "the cassandra-metrics Service does not serve 9404"
+printf '%s' "$svc" | grep -q 'app.kubernetes.io/component: cassandra$' || vfail "the cassandra-metrics Service does not select the Cassandra pods"
+manifest Deployment r-cassandra-metrics "$tmp/cas.yaml" | grep -q . && vfail "an exporter Deployment rendered for Cassandra, which serves its own metrics"
+manifest Service cassandra "$tmp/cas.yaml" | grep -q 9404 && vfail "the engine's own Service carries the metrics port"
+manifest ConfigMap r-prometheus "$tmp/cas.yaml" | grep -qF 'targets: ["cassandra-metrics:9404"]' \
+    || vfail "Prometheus does not scrape cassandra-metrics:9404"
+vinfo "Cassandra's metrics: a ClusterIP Service over its pods on :9404, scraped by Prometheus"
 
 helm template r "$chart" -f "$tmp/on-values.yaml" >"$tmp/on.yaml" 2>"$tmp/err" || vfail "helm template failed: $(cat "$tmp/err")"
 hv pg,mysql env >"$tmp/off-values.yaml" || vfail "helm-values failed"

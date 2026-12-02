@@ -86,7 +86,13 @@ printf 'generating secrets\n'
 . "$ROOT/scripts/engine-lib.sh"
 for engine in $(engine_list); do
     engine_load "$engine" || continue
-    gen_secret "$MDB_ENGINE_ROOT_SECRET"
+    # An upstream image reads its own password as its unprivileged user, so
+    # 0644 as for pgAdmin below; secrets/ stays 0700 (design.md D-131).
+    if engine_runs_upstream_image; then
+        gen_secret "$MDB_ENGINE_ROOT_SECRET" 0644
+    else
+        gen_secret "$MDB_ENGINE_ROOT_SECRET"
+    fi
 done
 
 # HA roles. Generated unconditionally rather than only when MDB_HA_ENABLE is

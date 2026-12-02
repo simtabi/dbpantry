@@ -44,6 +44,25 @@ check_engine() {
 
     vinfo "$engine: utf8mb4 / $collation, sql_mode set"
 
+    # The error log is the container's output (check 115): `log_error =
+    # stderr` once sent it to ./stderr.err in the data directory, where no
+    # one reading the container's logs saw it (design.md D-131).
+    # Polled: SELECT 1 can already succeed against the entrypoint's
+    # temporary init server, before the final server prints its own line.
+    # The output is captured whole before it is searched: under pipefail,
+    # `logs | grep -q` fails when grep exits on the first match and the logs
+    # command takes SIGPIPE, which read a found line as missing.
+    local i=0 out
+    until out="$(mdb_ctr logs "$name" 2>&1)" && [[ "$out" == *'ready for connections'* ]]; do
+        (( ++i <= 60 )) || vfail "$engine's container output has no 'ready for connections' after 60s; its error log is going to a file"
+        sleep 1
+    done
+    # Only stderr.err is the defect. The official entrypoint's temporary init
+    # server runs with --daemonize and may write <hostname>.err once, on first
+    # initialisation (seen on Incus); the running server logs to the output.
+    mdb_ctr exec "$name" test -e /var/lib/mysql/stderr.err \
+        && vfail "$engine wrote its error log to /var/lib/mysql/stderr.err: log_error is set again"
+
     # The baked tool suite (SPEC 6.1).
     local tool
     for tool in zstd rclone; do
