@@ -77,3 +77,31 @@ func TestWSLMissingSaysWhatToInstall(t *testing.T) {
 		}
 	}
 }
+
+// With DBPANTRY_NO_WSL=1 a command that runs the scripts cannot work natively
+// on Windows, so it is refused with what to do, before the kit is extracted:
+// found live 2026-12-02, `status` failed instead with "the extracted kit does
+// not verify: .env.example has mode 0666", which NTFS cannot hold as 0644.
+func TestNativeWindowsRefusesScriptCommands(t *testing.T) {
+	noWSL := []string{"DBPANTRY_NO_WSL=1"}
+	err := nativeScriptRefused("windows", []string{"status"}, noWSL)
+	if err == nil {
+		t.Fatal("status was allowed natively on Windows with DBPANTRY_NO_WSL=1")
+	}
+	for _, want := range []string{"status", "WSL", "version, help and completion", "DBPANTRY_NO_WSL"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the refusal lacks %q: %s", want, err)
+		}
+	}
+	for _, args := range [][]string{{"version"}, {"help"}, {"--version"}, {"completion", "powershell"}, nil} {
+		if err := nativeScriptRefused("windows", args, noWSL); err != nil {
+			t.Errorf("%q was refused natively: %v", args, err)
+		}
+	}
+	if nativeScriptRefused("windows", []string{"status"}, nil) != nil {
+		t.Error("without DBPANTRY_NO_WSL the command goes to WSL and must not be refused here")
+	}
+	if nativeScriptRefused("linux", []string{"status"}, noWSL) != nil || nativeScriptRefused("darwin", []string{"up"}, noWSL) != nil {
+		t.Error("a script command was refused off Windows")
+	}
+}
