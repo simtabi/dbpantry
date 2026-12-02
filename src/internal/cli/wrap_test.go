@@ -32,7 +32,7 @@ exit "${STUB_EXIT:-0}"
 		"init", "self-update", "secrets-pull", "backup-key", "watch", "install-host", "alert", "check-env", "render-config", "gen-compose", "prod-overlay",
 		"runtime", "exposure-notice", "destroy", "new-project", "project", "backup", "verify-backups",
 		"restore", "pitr", "transfer", "upgrade", "ha", "certs", "certs-renew", "rotate-secrets",
-		"build", "scan", "lint.sh", "release-notes", "verify/run.sh",
+		"build", "scan", "lint.sh", "release-notes", "verify/run.sh", "client",
 	} {
 		if err := os.WriteFile(filepath.Join(root, "scripts", s), []byte(stub), 0o700); err != nil { // #nosec G306 -- an executable stub in a test directory
 			t.Fatal(err)
@@ -132,6 +132,8 @@ func TestCommandsRunTheirScripts(t *testing.T) {
 		{[]string{"destroy", "--volume", "mdb_pg17_data", "--confirm", "mdb_pg17_data"}, []string{"scripts/destroy --volume mdb_pg17_data|stdin=mdb_pg17_data|profiles=pg,ui|tags=|checks="}},
 		{[]string{"runtime", "info"}, []string{"scripts/runtime info" + p}},
 		{[]string{"shell", "pg", "--", "psql", "-U", "postgres"}, []string{"scripts/runtime exec pg psql -U postgres" + p}},
+		{[]string{"shell", "pg"}, []string{"scripts/client pg" + p}},
+		{[]string{"shell", "mysql", "--user", "app"}, []string{"scripts/client mysql app" + p}},
 		{[]string{"tools", "--image", "localhost/dbpantry-cli:dev"}, []string{"scripts/runtime ctr run --rm -it --network mdbstub_net -v " + root + "/certs:/certs:ro -v " + root + "/backups:/work/backups localhost/dbpantry-cli:dev" + p}},
 		{[]string{"project", "new", "--name", "shop", "--engine", "pg"}, []string{"scripts/new-project --name shop --engine pg" + p}},
 		{[]string{"project", "new", "--name", "shop", "--engine", "mysql"}, []string{"scripts/new-project --name shop --engine mysql" + p, "scripts/runtime compose restart mysql-pooler" + p}},
@@ -266,7 +268,9 @@ func TestUsageAndJSONErrors(t *testing.T) {
 	for _, args := range [][]string{
 		{"destroy"},
 		{"destroy", "--all", "--volume", "v"},
-		{"shell", "pg"},
+		{"shell"},
+		{"shell", "pg", "mysql"},
+		{"shell", "pg", "--user", "app", "--", "psql"},
 		{"up", "--profile", "prod"},
 		{"backup", "bogus"},
 		{"version", "-o", "csv"},
@@ -310,4 +314,23 @@ func TestVersionFormats(t *testing.T) {
 func itoa(n int) string {
 	b, _ := json.Marshal(n)
 	return string(b)
+}
+
+// verify's flags default to the harness's own variables, so the Makefile need
+// not compute $(or $(TAGS),$(VERIFY_TAGS)) (design.md D-128); a flag wins.
+func TestVerifyFlagsDefaultToTheHarnessVariables(t *testing.T) {
+	root, log := stubRoot(t)
+	env := []string{"VERIFY_TAGS=pg", "VERIFY_CHECKS=21"}
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"verify"}, "tags=pg|checks=21"},
+		{[]string{"verify", "--tags", "backup", "--checks", "28"}, "tags=backup|checks=28"},
+	} {
+		code, _, _, calls := runStub(t, root, log, env, "", c.args...)
+		if code != 0 || len(calls) != 1 || !strings.HasSuffix(calls[0], c.want) {
+			t.Errorf("%v with %v: exit %d, ran %v; want ...%s", c.args, env, code, calls, c.want)
+		}
+	}
 }

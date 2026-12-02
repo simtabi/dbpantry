@@ -107,7 +107,8 @@ These follow the table dbpantry shares with mesobia (refactor plan §7). Codes 2
 | `env use NAME` | print `export MDB_HOME=…` lines for `eval "$(…)"` | none |
 | `env copy\|migrate\|move --from A --to B --engine E --db D [--confirm D]` | `scripts/transfer export` then `scripts/restore` between two homes (design.md D-100) | none |
 | `env remove NAME [--purge]` | unregister (optionally delete the home) | none |
-| `shell SERVICE -- COMMAND…` | `scripts/runtime exec` | `psql`, `mysql`, `mariadb`, `mongo`, `cassandra` |
+| `shell ENGINE [--user NAME]` | `scripts/client` (the family's `hook_client`) | `psql`, `mysql`, `mariadb`, `mongo`, `cassandra` |
+| `shell SERVICE -- COMMAND…` | `scripts/runtime exec` | none |
 | `tools [--image IMAGE]` | the cli image on the stack's network | `shell` |
 | `project new --name N [--engine E] [--creator] [--no-pooler-sync]` | `scripts/new-project`, then `pooler sync` | `new-project` |
 | `project ls [-o table\|json]` | `scripts/project ls`, joined with the password files: each project active, orphaned (the engine has no such database) or unknown (the engine is not answering), with the extensions it has; databases no password file names are listed as unmanaged | none |
@@ -136,7 +137,7 @@ These follow the table dbpantry shares with mesobia (refactor plan §7). Codes 2
 
 ### Shells
 
-Each engine's client and the way it signs in still live in its make target, so `make psql` runs `dbpantry shell pg -- sh -c 'exec psql …'`. `dbpantry shell` with no command is a usage error. Phase 4 moves the clients into the engine descriptors, because the Go module may not name an engine (check 63).
+Each engine's client and the way it signs in live in its family's `hook_client` (`engines/_family/`), so `make psql` runs `dbpantry shell pg`, and `USER_NAME=` becomes `--user`. The admin user's password is read inside the engine's container from `/run/secrets`, never on a host command line; another user is asked for theirs. The Go module still names no engine (check 63).
 
 ### Pooler sync
 

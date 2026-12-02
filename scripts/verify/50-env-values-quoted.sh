@@ -81,14 +81,17 @@ printf 'TENANTS="landlord panel api socket queue"\nMDB_PROFILES="pg,ui"\n' > "$t
 sourced="$(env -i bash -c 'set -a; . "$1"; printf %s "$TENANTS"' _ "$t")"
 [[ "$sourced" == "$(mdb_env_get TENANTS "$t")" ]] || vfail "the shell and mdb_env_get read TENANTS differently"
 
-# make reads the env file too (project name, profiles).
-pmk="$(mktemp "${TMPDIR:-/tmp}/mdb-envq-mk.XXXXXX")"
-add_cleanup "rm -f '$pmk'"
-# shellcheck disable=SC2016  # make syntax, not shell
-printf '_mdb_print_profiles:\n\t@echo $(env_profiles)\n' > "$pmk"
-got="$(env -u COMPOSE_PROFILES make -s --no-print-directory -f Makefile -f "$pmk" ENV_FILE="$t" _mdb_print_profiles 2>&1 || true)"
-[[ "$got" == "pg,ui" ]] || vfail "make read MDB_PROFILES=\"pg,ui\" as [$got]"
-vinfo "the shell, make and mdb_env_get agree on quoted values"
+# The binary reads the env file too (profiles, project name); the Makefile
+# reads nothing (design.md D-128).
+# A value no default has, so reading the template instead cannot pass.
+need_dbpantry
+tb="$(mktemp "${TMPDIR:-/tmp}/mdb-envq-bin.XXXXXX")"
+add_cleanup "rm -f '$tb'"
+printf 'MDB_PROFILES="pg,cassandra"\n' > "$tb"
+got="$(env -u COMPOSE_PROFILES -u MDB_PROFILES MDB_ENV_FILE="$tb" "$DBPANTRY_BIN" --root "$MDB_ROOT" config show 2>&1 \
+    | sed -n 's/^MDB_PROFILES=//p')"
+[[ "$got" == "pg,cassandra" ]] || vfail "the binary read MDB_PROFILES=\"pg,cassandra\" as [$got]"
+vinfo "the shell, the binary and mdb_env_get agree on quoted values"
 
 # --- 3. no reader bypasses it -------------------------------------------------
 # A new `grep ^KEY= .env | cut -d= -f2-` would quietly return the quotes again.

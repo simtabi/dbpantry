@@ -28,15 +28,24 @@ mdb_network_own_exists() {
     mdb_ctr network inspect "$name" >/dev/null 2>&1
 }
 
+# The subnet the project network was created with, or nothing.
+mdb_network_own_subnet() {
+    mdb_ctr network inspect -f '{{range .IPAM.Config}}{{.Subnet}}{{"\n"}}{{end}}' \
+        "$(mdb_project_name)_net" 2>/dev/null | sed -n '1{/./p;}'
+}
+
 # Pick a free 172.x.0.0/16 that does not overlap USED (newline list).
-# Skips 172.29.0.0/16 (fixture default). Prefers WANT when free.
+# Skips the fixture's subnet (MDB_FIXTURE_NETWORK_SUBNET, default
+# 172.29.0.0/16). Prefers WANT when free.
 mdb_network_pick_subnet() {
     local want="$1" used="$2"
     python3 - "$want" "$used" <<'PY'
-import ipaddress, sys
+import ipaddress, os, sys
 want = sys.argv[1].strip() or "172.28.0.0/16"
 used_raw = sys.argv[2].splitlines()
-fixture = ipaddress.ip_network("172.29.0.0/16")
+# The stack keeps off the fixture's subnet; the fixture itself is what uses it.
+fixture = None if os.environ.get("MDB_FIXTURE") == "1" else \
+    ipaddress.ip_network(os.environ.get("MDB_FIXTURE_NETWORK_SUBNET") or "172.29.0.0/16", strict=False)
 
 def parse(s):
     try:
@@ -47,7 +56,7 @@ def parse(s):
 used = [n for n in (parse(s) for s in used_raw) if n is not None]
 
 def free(n):
-    if n.overlaps(fixture):
+    if fixture is not None and n.overlaps(fixture):
         return False
     return not any(n.overlaps(u) for u in used)
 
@@ -99,11 +108,18 @@ mdb_network_ensure_subnet() {
     envf="$(mdb_env_default_file)"
     lock="$(mdb_env_get MDB_NETWORK_SUBNET_LOCK "$envf")"
     [[ -z "$lock" ]] && lock="${MDB_NETWORK_SUBNET_LOCK:-}"
-    want="$(mdb_env_get MDB_NETWORK_SUBNET "$envf")"
-    want="${want:-${MDB_NETWORK_SUBNET:-172.28.0.0/16}}"
+    # A subnet given in the environment wins over the file, as Compose's own
+    # precedence does: the fixture passes its subnet for project mdb-fixture
+    # while the file names the stack's.
+    want="${MDB_NETWORK_SUBNET:-$(mdb_env_get MDB_NETWORK_SUBNET "$envf")}"
+    want="${want:-172.28.0.0/16}"
 
+    # A network that exists keeps the subnet it was made with: exporting any
+    # other makes Compose remove and recreate it.
     if mdb_network_own_exists; then
-        export MDB_NETWORK_SUBNET="$want"
+        local have
+        have="$(mdb_network_own_subnet)"
+        export MDB_NETWORK_SUBNET="${have:-$want}"
         return 0
     fi
 
@@ -115,6 +131,13 @@ mdb_network_ensure_subnet() {
     if [[ "$pick" == "$want" ]]; then
         export MDB_NETWORK_SUBNET="$want"
         return 0
+    fi
+
+    # The fixture's pooler addresses are computed from its subnet before this
+    # runs, so moving it would put them outside the network: refuse instead.
+    if [[ "${MDB_FIXTURE:-}" == 1 ]]; then
+        _mdb_rt_err "the fixture subnet $want overlaps an existing network; set MDB_FIXTURE_NETWORK_SUBNET to a free CIDR (e.g. $pick)"
+        return 1
     fi
 
     case "$(printf '%s' "$lock" | tr '[:upper:]' '[:lower:]')" in
@@ -157,5 +180,5 @@ mdb_network_ensure_subnet() {
     printf 'dbpantry: MDB_NETWORK_SUBNET %s overlapped an existing pool; moved to %s (wrote %s)\n' "$want" "$pick" "$envf" >&2
 }
 
-export -f mdb_network_used_subnets mdb_network_own_exists mdb_network_pick_subnet \
+export -f mdb_network_used_subnets mdb_network_own_exists mdb_network_own_subnet mdb_network_pick_subnet \
     mdb_network_env_set mdb_network_ensure_subnet 2>/dev/null || true

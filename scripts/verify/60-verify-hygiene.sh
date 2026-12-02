@@ -40,6 +40,19 @@ done
 vinfo "every created volume is tracked; no check counts other projects' volumes"
 
 declare -F wait_ready_while >/dev/null || vfail "lib.sh has no wait_ready_while"
+
+# Waits are deadlines in seconds, and a probe that hangs cannot hold one: each
+# probe runs under with_timeout. wait_for used to count tries, so "180" with a
+# 3s probe waited nine minutes, and a probe that blocked waited for ever.
+started=$SECONDS
+( wait_for 3 "a probe that hangs" sleep 60 ) >/dev/null 2>&1 && vfail "wait_for passed on a probe that never returns"
+(( SECONDS - started <= 12 )) || vfail "wait_for 3 with a hanging probe took $(( SECONDS - started ))s"
+started=$SECONDS
+( wait_ready 3 "a probe that hangs" sleep 60 ) >/dev/null 2>&1 && vfail "wait_ready passed on a probe that never returns"
+(( SECONDS - started <= 12 )) || vfail "wait_ready 3 with a hanging probe took $(( SECONDS - started ))s"
+rc=0; with_timeout 1 sleep 30 || rc=$?
+(( rc == 124 )) || vfail "with_timeout returned $rc for a command it stopped, want 124"
+vinfo "wait_for and wait_ready end at their deadline even when a probe hangs; with_timeout returns 124"
 t="$(mktemp -d "${TMPDIR:-/tmp}/mdb-wait.XXXXXX")"; add_cleanup "rm -rf '$t'"
 # Ready only after 5s. With a 2s budget and a busy probe it must still pass...
 ready_at=$(( $(date +%s) + 5 ))

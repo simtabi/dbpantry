@@ -161,11 +161,11 @@ func (a *app) runStepTo(ctx context.Context, root string, env []string, s step, 
 	}
 }
 
-// scriptEnv is the environment every script runs with: ours, plus what the
-// Makefile exports when it is not already set. make computes
-// COMPOSE_PROFILES from PROFILES, then MDB_PROFILES in the env file, then
-// the default, through scripts/profiles; run directly, the binary does the
-// same, and --profiles wins over all three. PATH always gains the well-known
+// scriptEnv is the environment every script runs with: ours, plus
+// COMPOSE_PROFILES when it is not already set, from --profiles, then
+// PROFILES (make up PROFILES=pg exports it), then MDB_PROFILES in the env
+// file, then the default, through scripts/profiles. The Makefile computes
+// none of it (design.md D-128). PATH always gains the well-known
 // container CLI directories (D-88), so a thin launchd/agent PATH still finds
 // Docker Desktop.
 func (a *app) scriptEnv(ctx context.Context, root string) ([]string, error) {

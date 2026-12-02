@@ -810,6 +810,32 @@ References: https://github.com/percona/mongodb_exporter (README and REFERENCE.md
 - **`make upgrade`'s MySQL branch has now run.** Its accounts are moved with `SHOW CREATE USER` (hashes printed as hex) and `SHOW GRANTS` (D-123), a path no check had exercised because the MySQL images could not be built. Check 108 runs MySQL 8.4 to 9.7 in a scratch stack: 250 rows and an application account, with its password and grant, arrive on 9.7, the new server's own accounts still work, and the 8.4 volume is untouched. It is check 106 for MySQL, derived from it.
 - The MySQL and MariaDB images were rebuilt with the new script, and checks 16, 17, 33 and 35 (boot, official-image compatibility, and the poolers that log in with the account `50-converge.sh` creates) pass on them.
 
+**D-126: the fixture keeps the subnet it passes, and an existing network keeps its own.** `dbpantry fixture up` failed on 2026-12-01 with "Pool overlaps with other one on this address space" (owner's `laranail-test-db` run). `mdb_network_ensure_subnet` (D-103) read `MDB_NETWORK_SUBNET` from the env file before the environment, so the fixture's 172.29.0.0/16 lost to the stack's 172.16.0.0/16. With `mdb-fixture_net` already on 172.29, that changed the network's configuration, so Compose removed it and failed to recreate it on the stack's pool; a rerun then built the fixture on 172.16, outside its pooler addresses.
+
+- **A subnet given in the environment wins over the file**, as Compose's own variable precedence does.
+- **A network that exists keeps the subnet it was made with**, read from the runtime (`mdb_network_own_subnet`), so a run never changes an existing network's configuration.
+- **A fixture subnet that overlaps a pool is refused, not moved**: its pooler addresses are computed from it before the script runs. The error names `MDB_FIXTURE_NETWORK_SUBNET`.
+- **The stack's free-subnet pick skips the configured fixture subnet**, not only the default 172.29.0.0/16.
+- Check 83 covers all four, red first (`72dbc7d`) with the exact 172.16 the owner's run got.
+
+**D-127: every wait in the harness is bounded, and a run shows its progress.** The owner's full `make verify` "hangs and takes forever" (2026-12-01): the run sat at check 35 with no output. Nothing was frozen in the code, but nothing bounded it either, and nothing showed it was alive.
+
+- **`run.sh` printed a check's output only when it exited**, so a long check looked stuck. Checks now stream, then print their verdict and time.
+- **No check had a time limit.** `VERIFY_CHECK_TIMEOUT` (1800s) stops one, gives it 120s to clean up (lib.sh now exits through its EXIT trap on TERM and INT), and fails it by name.
+- **`wait_for` and `wait_ready` counted tries, not seconds**, and ran each probe without a limit. "180" became 180 × (1s + probe), and a `compose exec` probe that blocked held the wait for ever. They now keep a deadline in seconds and run each probe under `with_timeout` (`scripts/verify/harness-lib.sh`; macOS ships no timeout(1)), capped at `MDB_PROBE_TIMEOUT` (30s).
+- **`compose up --wait` had no timeout on Compose v2.** `mdb_compose_up_wait` passes `--wait-timeout` when `MDB_WAIT_TIMEOUT` is set; the harness sets 600, and `make up` keeps its unbounded wait.
+- **Thirteen checks each built the dbpantry binary** (`make kit` and `go build`). `run.sh` builds one per run and exports `DBPANTRY_BIN`.
+- Guards: check 60 runs `wait_for` and `wait_ready` against a probe that never returns, and check 100 runs a planted check past `VERIFY_CHECK_TIMEOUT`. Each was proven red with its bound removed.
+
+**D-128: the Makefile is a wrapper; every rule and default lives in a script or the binary.** Owner, 2026-12-01: "ensure makefiles are wrappers for scripts that contain the business logic … remove business logic from all make files and commands". Measured before the change: about 20 targets carried shell logic or computed defaults, and eleven top-level variables computed the home, env file, project name, profiles and image prefix that the binary and the scripts already compute.
+
+- **Each target is one call**: `$(DBPANTRY) <command>`, or a script, with make variables forwarded as flags only when set (`$(if $(ENGINE),--engine "$(ENGINE)",)`). A default lives once, in the command's flag or its script; `verify` reads `VERIFY_TAGS` and `VERIFY_CHECKS` itself.
+- **Build and developer tooling moved to `scripts/dev/`**: `build-dbpantry.sh` (host or `--cross`, with the version stamps), `make-help.sh`, and `go.sh` (fmt-check, vet, test, lint). The kit leaves `scripts/dev/` out, as it leaves out the harness.
+- **The database shells moved into the engine families.** Each family's `hook_client` builds its client command; `scripts/client` runs it in the container, and `dbpantry shell ENGINE [--user NAME]` calls that. `make mysql`, `mariadb`, `mongo` and `cassandra` had read the root password on the host into the exec's command line; the hooks read it inside the container.
+- **The Makefile computes nothing about the stack**: no home, env file, project name, profile list or image prefix. It keeps only the build's own inputs (`HOST_OS`, `DBPANTRY_SOURCES`, `KIT_FILES`), which make's rebuild rules need. Make exports command-line variables, so `make up PROFILES=pg` reaches the binary unchanged.
+- The four unused variables (`RUNTIME`, `COMPOSE`, `all_profiles`, `unimplemented`) were removed on the owner's word and recorded in `.claude/design/dbpantry/audits/removals.md`.
+- Guards: check 87 fails a Makefile that reads a secret file; check 48 fails a Makefile that exports a project name; checks 50 and 73 read the binary rather than make variables; and a Go test pins verify's environment defaults. Each was proven red.
+
 ## 8. arm64 deliverability
 
 **Nothing in the spec is undeliverable on arm64.** The named unknown anticipated gaps that do not exist:

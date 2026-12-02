@@ -169,3 +169,13 @@ _cass_set_password() {
     printf '  cassandra: could not set the password for %s\n' "$role" >&2
     return 1
 }
+
+# The interactive client for `dbpantry shell ENGINE` (make cassandra): a script
+# for `sh -c`, run inside the engine's container, the user name in $1. The
+# admin user's password is read there from /run/secrets, never passed on a
+# host command line; another user is asked for theirs.
+# shellcheck disable=SC2016  # expanded by sh -c in the container
+hook_client() {
+    printf 'if [ "$1" = %s ]; then exec %s -u "$1" -p "$(cat /run/secrets/%s)"; fi; exec %s -u "$1"\n' \
+        "$MDB_ENGINE_ADMIN_USER" "$MDB_ENGINE_CLIENT" "$MDB_ENGINE_ROOT_SECRET" "$MDB_ENGINE_CLIENT"
+}

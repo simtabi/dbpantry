@@ -177,3 +177,13 @@ DROP USER IF EXISTS '${user}_readonly'@'%';
 FLUSH PRIVILEGES;
 SQL
 }
+
+# The interactive client for `dbpantry shell ENGINE` (make mysql, make mariadb): a script
+# for `sh -c`, run inside the engine's container, the user name in $1. The
+# admin user's password is read there from /run/secrets, never passed on a
+# host command line; another user is asked for theirs.
+# shellcheck disable=SC2016  # expanded by sh -c in the container
+hook_client() {
+    printf 'if [ "$1" = %s ]; then MYSQL_PWD="$(cat /run/secrets/%s)"; export MYSQL_PWD; set -- "$1"; else set -- "$1" -p; fi; exec %s --protocol=socket -u"$@"\n' \
+        "$MDB_ENGINE_ADMIN_USER" "$MDB_ENGINE_ROOT_SECRET" "$MDB_ENGINE_CLIENT"
+}

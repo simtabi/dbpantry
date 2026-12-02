@@ -242,23 +242,37 @@ func (a *app) runtimeCmd() *cobra.Command {
 }
 
 func (a *app) shellCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:   "shell SERVICE -- COMMAND [ARG...]",
-		Short: "Run a client in a service's container, with a terminal (make psql, mysql, mongo, ...)",
-		Long: `Run COMMAND in SERVICE's container with a terminal when there is one
-(scripts/runtime exec). Each engine's client and how it authenticates are
-still written in its make target (make psql, make mysql, make mariadb,
-make mongo, make cassandra); the descriptors take them over in phase 4.`,
+	var user string
+	cmd := &cobra.Command{
+		Use:   "shell ENGINE [--user NAME] | shell SERVICE -- COMMAND [ARG...]",
+		Short: "Open an engine's client, or run a command, in its container (make psql, mysql, mongo, ...)",
+		Long: `With an engine alone, open its own client as its admin user, or as --user
+(scripts/client). How each client starts and authenticates is its family's
+hook_client; the admin password is read inside the container, so it reaches
+no host command line. With -- COMMAND, run that command in the service's
+container with a terminal when there is one (scripts/runtime exec).`,
 		Args: func(c *cobra.Command, args []string) error {
-			if c.ArgsLenAtDash() != 1 || len(args) < 2 {
-				return usagef("usage: dbpantry shell SERVICE -- COMMAND [ARG...] (or make psql, make mysql, ...)")
+			switch {
+			case c.ArgsLenAtDash() == -1 && len(args) == 1:
+				return nil
+			case c.ArgsLenAtDash() == 1 && len(args) >= 2 && user == "":
+				return nil
 			}
-			return nil
+			return usagef("usage: dbpantry shell ENGINE [--user NAME], or dbpantry shell SERVICE -- COMMAND [ARG...]")
 		},
 		RunE: func(c *cobra.Command, args []string) error {
+			if c.ArgsLenAtDash() == -1 {
+				argv := []string{"scripts/client", args[0]}
+				if user != "" {
+					argv = append(argv, user)
+				}
+				return a.runSteps(c, script(argv...))
+			}
 			return a.runSteps(c, script(append([]string{"scripts/runtime", "exec"}, args...)...))
 		},
 	}
+	cmd.Flags().StringVar(&user, "user", "", "log in as this user instead of the engine's admin (it is asked for its password)")
+	return cmd
 }
 
 func (a *app) toolsCmd() *cobra.Command {

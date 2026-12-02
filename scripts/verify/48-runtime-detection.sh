@@ -43,28 +43,33 @@ done
 [[ -z "$missing" ]] || vfail "uses the runtime layer without sourcing scripts/runtime-lib.sh or scripts/backend-lib.sh:$missing"
 vinfo "every script that uses the runtime layer sources it"
 
-# --- the project name in .env is the one make uses ----------------------------
-# Every make target exports COMPOSE_PROJECT_NAME, and Compose ranks the
-# environment above .env. When the Makefile exported a bare default, a second
-# checkout naming itself in .env still ran as "mdb" and attached the first
-# checkout's data volumes -- found while testing this layer on a copy.
-pj="$(mktemp "${TMPDIR:-/tmp}/mdb-envproj.XXXXXX")"
-add_cleanup "rm -f '$pj'"
-printf 'COMPOSE_PROJECT_NAME=mdbcheck48\n' > "$pj"
-# A second makefile adds a target that prints the value (make 3.81, which
-# macOS ships, has no --eval).
+# --- the project name in .env is the one a make target uses ------------------
+# Compose ranks the environment above .env. When the Makefile exported a bare
+# default, a second checkout naming itself in .env still ran as "mdb" and
+# attached the first checkout's data volumes -- found while testing this layer
+# on a copy. The Makefile now exports no project name at all (design.md
+# D-128), so a recipe's environment carries none and the scripts read the env
+# file's.
+pj="$(mktemp -d "${TMPDIR:-/tmp}/mdb-envproj.XXXXXX")"
+add_cleanup "rm -rf '$pj'"
+printf 'COMPOSE_PROJECT_NAME=mdbcheck48\n' > "$pj/.env"
+# A second makefile adds a target that prints what a recipe's shell sees (make
+# 3.81, which macOS ships, has no --eval).
 pmk="$(mktemp "${TMPDIR:-/tmp}/mdb-envproj-mk.XXXXXX")"
 add_cleanup "rm -f '$pmk'"
 # shellcheck disable=SC2016  # make syntax, not shell
-printf '_mdb_print_project:\n\t@echo $(COMPOSE_PROJECT_NAME)\n' > "$pmk"
+printf '_mdb_print_project:\n\t@echo "[$${COMPOSE_PROJECT_NAME:-}]"\n' > "$pmk"
 got="$(cd "$MDB_ROOT" && env -u COMPOSE_PROJECT_NAME make -s --no-print-directory \
-        -f Makefile -f "$pmk" ENV_FILE="$pj" _mdb_print_project 2>&1 || true)"
+        -f Makefile -f "$pmk" _mdb_print_project 2>&1 || true)"
 expect() {
     local what="$1" want="$2" got="$3"
     [[ "$got" == "$want" ]] || vfail "$what: expected '$want', got '$got'"
     vinfo "$what -> $got"
 }
-expect "make reads COMPOSE_PROJECT_NAME from the env file" "mdbcheck48" "$got"
+expect "a make recipe's environment carries no project name of the Makefile's" "[]" "$got"
+# shellcheck disable=SC2016  # expanded by the inner bash
+got="$(env -u COMPOSE_PROJECT_NAME MDB_HOME="$pj" bash -c '. "$1/scripts/runtime-lib.sh" && mdb_project_name' _ "$MDB_ROOT")"
+expect "the scripts read COMPOSE_PROJECT_NAME from the home's env file" "mdbcheck48" "$got"
 
 # --- 1. detection, against stubs ---------------------------------------------
 stubs="$(mktemp -d "${TMPDIR:-/tmp}/mdb-rt-stubs.XXXXXX")"

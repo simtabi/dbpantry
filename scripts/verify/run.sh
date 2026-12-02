@@ -35,6 +35,9 @@ ROOT="$(cd "$HERE/../.." && pwd)"
 cd "$ROOT" || exit 1
 
 readonly EXIT_SKIP=3
+# shellcheck source=harness-lib.sh
+. "$HERE/harness-lib.sh"
+CHECK_TIMEOUT="${VERIFY_CHECK_TIMEOUT:-1800}"
 STRUCTURE_ONLY=0
 [[ "${1:-}" == "--structure-only" ]] && STRUCTURE_ONLY=1
 
@@ -158,7 +161,7 @@ skipped_names=()
 # apart, and lets the summary say so once rather than eight times.
 MDB_IMAGE_SNAPSHOT="$(mktemp)"
 export MDB_IMAGE_SNAPSHOT
-trap 'rm -f "$MDB_IMAGE_SNAPSHOT"' EXIT
+trap 'rm -f "$MDB_IMAGE_SNAPSHOT"; [[ -n "${VERIFY_BIN_DIR:-}" ]] && rm -rf "$VERIFY_BIN_DIR"' EXIT
 mdb_ctr images --format '{{.Repository}}:{{.Tag}}' > "$MDB_IMAGE_SNAPSHOT" 2>/dev/null || true
 
 # The width a check's description wraps to: the terminal's, at most 100 (the
@@ -176,6 +179,19 @@ filters=""
 [[ -n "${VERIFY_TAGS:-}" ]] && filters+="  ·  tags ${VERIFY_TAGS}"
 printf '\n%s%sdbpantry verify%s  %s%s%s%s\n' "$BLD" "$BLU" "$OFF" "$DIM" "$(date '+%H:%M:%S')" "$filters" "$OFF"
 printf '%s%s%s\n\n' "$DIM" "$(printf '─%.0s' $(seq 1 "$WRAP"))" "$OFF"
+
+# One dbpantry binary for the whole run. Each check that needed one built its
+# own (make kit, then go build) -- 13 builds a run; they now share this one.
+# Skipped where there is no src/ (check 100's planted harness) or no go: a
+# check that needs the binary then builds or fails as before.
+if [[ -z "${DBPANTRY_BIN:-}" && -d "$ROOT/src" ]] && command -v go >/dev/null 2>&1; then
+    VERIFY_BIN_DIR="$(mktemp -d "${TMPDIR:-/tmp}/mdb-verify-bin.XXXXXX")"
+    printf '%sbuilding the dbpantry binary once for this run%s\n' "$DIM" "$OFF"
+    if verify_build_dbpantry "$ROOT" "$VERIFY_BIN_DIR/dbpantry" 2>/dev/null; then
+        export DBPANTRY_BIN="$VERIFY_BIN_DIR/dbpantry"
+    fi
+fi
+
 
 for c in "${CHECKS[@]}"; do
     name="$(basename "$c" .sh)"
@@ -199,25 +215,31 @@ for c in "${CHECKS[@]}"; do
     fi
 
     rc=0
-    # No check reads the terminal: a stub or a prompt that reads stdin would
-    # otherwise wait on the keyboard for ever, where CI's empty stdin passes.
-    output="$("$c" </dev/null 2>&1)" || rc=$?
+    started=$SECONDS
+    # A check's lines are shown as it prints them, so a long one is visibly
+    # working; its verdict and time follow. No check reads the terminal: a
+    # stub or a prompt reading stdin would otherwise wait on the keyboard for
+    # ever, where CI's empty stdin passes. And none runs for ever: past
+    # VERIFY_CHECK_TIMEOUT it is stopped, given time to clean up, and failed.
+    WITH_TIMEOUT_GRACE=120 with_timeout "$CHECK_TIMEOUT" "$c" </dev/null 2>&1 || rc=$?
+    took="$(( SECONDS - started ))s"
 
     case "$rc" in
         0)
             pass=$(( pass + 1 ))
-            printf '  %s✓ pass%s\n' "$GRN" "$OFF"
-            [[ -n "$output" ]] && printf '%s\n' "$output"
+            printf '  %s✓ pass%s  %s%s%s\n' "$GRN" "$OFF" "$DIM" "$took" "$OFF"
             ;;
         "$EXIT_SKIP")
             skip=$(( skip + 1 )); skipped_names+=("$name")
-            printf '  %s· skip%s\n' "$YLW" "$OFF"
-            [[ -n "$output" ]] && printf '%s\n' "$output"
+            printf '  %s· skip%s  %s%s%s\n' "$YLW" "$OFF" "$DIM" "$took" "$OFF"
+            ;;
+        124)
+            fail=$(( fail + 1 )); failed_names+=("$name (stopped after ${CHECK_TIMEOUT}s)")
+            printf '  %s✗ fail%s %sstopped after %ss (VERIFY_CHECK_TIMEOUT)%s\n' "$RED" "$OFF" "$DIM" "$CHECK_TIMEOUT" "$OFF"
             ;;
         *)
             fail=$(( fail + 1 )); failed_names+=("$name (phase $phase)")
-            printf '  %s✗ fail%s %s(expected until phase %s)%s\n' "$RED" "$OFF" "$DIM" "$phase" "$OFF"
-            [[ -n "$output" ]] && printf '%s\n' "$output"
+            printf '  %s✗ fail%s %s(expected until phase %s)  %s%s\n' "$RED" "$OFF" "$DIM" "$phase" "$took" "$OFF"
             ;;
     esac
     printf '\n'

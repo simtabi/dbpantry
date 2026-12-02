@@ -243,6 +243,9 @@ waiving them.
   exist and is not a known generated file.
 
 ### Changed
+- **The Makefile is a wrapper** (D-128). Each target runs one dbpantry command or one script, and forwards a
+  variable only when it is set; build and Go tooling live in `scripts/dev/`, and the Makefile no longer computes the
+  home, env file, project name, profiles or image prefix. `dbpantry verify` reads `VERIFY_TAGS` and `VERIFY_CHECKS`.
 - **`project new` is one grid tree.** Every section shares one grid (`NAME · DETAIL · FILE · STATUS`) with the
   status right-aligned. Each role is one row with its password file, and there is a Database row with its owner,
   encoding and address. The extensions show their versions, and the footer gives the connection string, the
@@ -419,6 +422,21 @@ waiving them.
   maintained menu. Each still runs through `MDB_<ENGINE>_BASE_IMAGE`, unsupported.
 
 ### Fixed
+- **`dbpantry fixture up` printed a log line per step carrying its whole environment**, and failed with a 600-character
+  error repeating it. It now draws the same quiet step screen as `up`: one line per step, and a failed step's own
+  output (D-128).
+- **`make mysql`, `mariadb`, `mongo` and `cassandra` put the root password on the host's command line** (D-128). The
+  recipes read it from `secrets/` with `$(cat …)` into the `exec`. Each client now lives in its engine family's
+  `hook_client` and reads the password inside its container; `dbpantry shell ENGINE [--user NAME]` opens it, and the
+  make targets are one call each. Check 87 fails a Makefile that reads a secret file.
+- **`make verify` could wait for ever, and looked stuck while it worked** (D-127). Each check's lines now appear as
+  it prints them, with its time; a check is stopped after `VERIFY_CHECK_TIMEOUT` (1800s); `wait_for` and `wait_ready`
+  are deadlines in seconds with every probe bounded; `compose up --wait` takes `MDB_WAIT_TIMEOUT` in the harness; and
+  the dbpantry binary is built once per run instead of once per check that needs it.
+- **`dbpantry fixture up` failed with "Pool overlaps" when its network already existed** (D-126). The stack's subnet
+  from `.env` overrode the fixture's 172.29.0.0/16, so Compose removed the fixture network and could not recreate it;
+  a rerun put the fixture on the stack's subnet. The subnet passed in the environment now wins, an existing network
+  keeps its own subnet, and a fixture subnet that overlaps a pool is refused rather than moved.
 - **`make verify` could hang in a terminal.** A check that read standard input waited on the keyboard for ever
   (check 107's stub did, under `make verify CHECKS=107`), while CI's empty stdin let it pass. The runner now gives
   every check `</dev/null`, and check 100 proves a planted check reading stdin gets end of file.
