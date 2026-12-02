@@ -243,6 +243,9 @@ waiving them.
   exist and is not a known generated file.
 
 ### Changed
+- **The Makefile is a wrapper** (D-128). Each target runs one dbpantry command or one script, and forwards a
+  variable only when it is set; build and Go tooling live in `scripts/dev/`, and the Makefile no longer computes the
+  home, env file, project name, profiles or image prefix. `dbpantry verify` reads `VERIFY_TAGS` and `VERIFY_CHECKS`.
 - **`project new` is one grid tree.** Every section shares one grid (`NAME · DETAIL · FILE · STATUS`) with the
   status right-aligned. Each role is one row with its password file, and there is a Database row with its owner,
   encoding and address. The extensions show their versions, and the footer gives the connection string, the

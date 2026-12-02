@@ -5,35 +5,14 @@ SHELL := bash
 .SHELLFLAGS := -euo pipefail -c
 .DEFAULT_GOAL := help
 
-# The instance home (design.md D-84): .env, secrets/, certs/, backups/ and the
-# generated files live there. It is this checkout unless MDB_HOME names
-# another directory, so a checkout behaves as it always has.
-# make always runs in a checkout, so the home is DBPANTRY_HOME (the binary's
-# own setting, --home's environment twin), else MDB_HOME, else this checkout.
-HOME_DIR := $(or $(DBPANTRY_HOME),$(MDB_HOME),.)
-ENV_FILE ?= $(if $(filter .,$(HOME_DIR)),.env,$(HOME_DIR)/.env)
-
-# One value from the env file, unquoted the way Compose unquotes it
-# (scripts/env-lib.sh): KEY="a b" reads as a b, not "a b".
-env_get = $(shell bash -c '. scripts/env-lib.sh && mdb_env_get "$$1" "$$2"' _ $(1) $(ENV_FILE) 2>/dev/null)
-
-# The project name comes from the command line or the environment, then from
-# COMPOSE_PROJECT_NAME in the env file, then the default. It must be read from
-# the file here: exporting a bare "mdb" default would beat .env (Compose ranks
-# the environment above .env), so a second checkout with its own name would
-# silently drive the first one's containers and volumes. Check 48 keeps it so.
-env_project := $(call env_get,COMPOSE_PROJECT_NAME)
-COMPOSE_PROJECT_NAME ?= $(or $(env_project),mdb)
-export COMPOSE_PROJECT_NAME
-ENV_FILE_PROD ?= .env.prod
-# The prefix our images are built and run under: MDB_IMAGE_PREFIX from the
-# environment, else the one default in scripts/env-lib.sh (localhost). Set but
-# empty counts as unset, as it does for the scripts.
-MDB_IMAGE_PREFIX := $(or $(MDB_IMAGE_PREFIX),$(shell bash -c '. scripts/env-lib.sh && mdb_image_prefix' 2>/dev/null))
-
-# `make init-prod ENV_FILE=path` targets a specific file; the verify harness
-# uses it to render into a temporary directory rather than the repository.
-ENV_FILE_ARG := $(if $(filter-out .env,$(ENV_FILE)),$(ENV_FILE),)
+# Nothing about the stack is computed here: the home (MDB_HOME, DBPANTRY_HOME),
+# the env file, the project name, the profiles and the image prefix are read by
+# the binary and the scripts. The only values below are the build's own inputs
+# (the host's build path, and the source and kit lists make's rebuild rules
+# need). A variable set on the make command line (PROFILES=pg, ENV_FILE=path,
+# MDB_HOME=dir) reaches them in the environment, as make exports command-line
+# variables. Recipes forward only the variables that are set, so every default
+# lives in one place: the command's flag, or its script.
 
 # The dbpantry binary (design.md D-68): every target below runs a command of
 # it, and the command runs the script the target used to run (refactor plan
@@ -82,13 +61,6 @@ $(DBPANTRY): $(DBPANTRY_SOURCES) $(KIT_MANIFEST)
 cross: $(KIT_MANIFEST) ## Build the binary for every release target into build/<os>/, with build/checksums.txt
 	@GO="$(GO)" scripts/dev/build-dbpantry.sh --cross
 
-# Profile selection, in precedence order: PROFILES= on the command line for a
-# single run, then MDB_PROFILES in .env permanently, then the documented
-# default (SPEC section 7).
-env_profiles := $(call env_get,MDB_PROFILES)
-COMPOSE_PROFILES := $(shell scripts/profiles "$(or $(PROFILES),$(env_profiles),pg,ui)")
-export COMPOSE_PROFILES
-
 .PHONY: help
 help: ## Show this help
 	@scripts/dev/make-help.sh $(MAKEFILE_LIST)
@@ -107,11 +79,11 @@ init: $(DBPANTRY) ## Create .env, generate secrets and certs, run check-env
 
 .PHONY: init-prod
 init-prod: $(DBPANTRY) ## Render .env.prod with prod-safe values
-	@ENV_FILE="$(or $(ENV_FILE_ARG),$(ENV_FILE_PROD))" $(DBPANTRY) init --prod
+	@$(DBPANTRY) init --prod
 
 .PHONY: prod-overlay
 prod-overlay: $(DBPANTRY) ## Add the prod overlay to COMPOSE_FILE in ENV_FILE (idempotent; for existing prod installs)
-	@$(DBPANTRY) config prod-overlay "$(ENV_FILE)"
+	@$(DBPANTRY) config prod-overlay $(if $(ENV_FILE),"$(ENV_FILE)",)
 
 .PHONY: check-env
 check-env: $(DBPANTRY) ## Validate env: sentinels, required vars, port collisions
@@ -237,11 +209,11 @@ scan: $(DBPANTRY) ## Scan built images for vulnerabilities (honours .trivyignore
 .PHONY: shell
 shell: $(DBPANTRY) ## Open the cli image (tools with no server required)
 	@# On the stack's network, with certs/ read-only and backups/ at /work/backups.
-	@$(DBPANTRY) tools --image $(MDB_IMAGE_PREFIX)/dbpantry-cli:dev
+	@$(DBPANTRY) tools
 
 .PHONY: new-project
 new-project: $(DBPANTRY) ## Provision DB + roles + extensions, print the Laravel .env block (FIXTURE=1: in the fixture; SHOW_SECRETS=1: show the password; CREATOR=1: add the PostgreSQL creator role)
-	@$(DBPANTRY) project new --name "$(NAME)" --engine "$(or $(ENGINE),pg)" $(if $(FIXTURE),--fixture,) $(if $(SHOW_SECRETS),--show-secrets,) $(if $(CREATOR),--creator,)
+	@$(DBPANTRY) project new --name "$(NAME)" $(if $(ENGINE),--engine "$(ENGINE)",) $(if $(FIXTURE),--fixture,) $(if $(SHOW_SECRETS),--show-secrets,) $(if $(CREATOR),--creator,)
 
 # -----------------------------------------------------------------------------
 # Backup and restore
@@ -261,15 +233,15 @@ restore: $(DBPANTRY) ## Guided, confirmed restore (ENGINE= DB= FILE=)
 
 .PHONY: pitr-info
 pitr-info: $(DBPANTRY) ## Show the recoverable window (ENGINE=pg|mysql|mariadb)
-	@$(DBPANTRY) pitr info --engine "$(or $(ENGINE),pg)"
+	@$(DBPANTRY) pitr info $(if $(ENGINE),--engine "$(ENGINE)",)
 
 .PHONY: pitr-backup
 pitr-backup: $(DBPANTRY) ## Take a PITR backup (ENGINE= TYPE=full|diff|incr)
-	@$(DBPANTRY) pitr backup --engine "$(or $(ENGINE),pg)" $(if $(TYPE),--type "$(TYPE)",)
+	@$(DBPANTRY) pitr backup $(if $(ENGINE),--engine "$(ENGINE)",) $(if $(TYPE),--type "$(TYPE)",)
 
 .PHONY: pitr-restore
 pitr-restore: $(DBPANTRY) ## Recover to a point in time (ENGINE= TO=<file>:<pos>, or a time for pg)
-	@$(DBPANTRY) pitr restore --engine "$(or $(ENGINE),pg)" --to "$(TO)"
+	@$(DBPANTRY) pitr restore $(if $(ENGINE),--engine "$(ENGINE)",) --to "$(TO)"
 
 .PHONY: verify-backups
 verify-backups: $(DBPANTRY) ## Restore the latest set into throwaway containers, assert row counts
@@ -311,7 +283,7 @@ ha-reinit: $(DBPANTRY) ## Rebuild one replica from the current leader (NODE=)
 
 .PHONY: verify
 verify: $(DBPANTRY) ## Full acceptance harness (SPEC section 18 as scripts); CHECKS=21,28 or TAGS=pg,backup to narrow
-	@$(DBPANTRY) verify --checks "$(CHECKS)" --tags "$(or $(TAGS),$(VERIFY_TAGS))"
+	@$(DBPANTRY) verify $(if $(CHECKS),--checks "$(CHECKS)",) $(if $(TAGS),--tags "$(TAGS)",)
 
 .PHONY: verify-fast
 verify-fast: $(DBPANTRY) ## Inner-loop subset of the harness
@@ -361,24 +333,23 @@ go-lint: ## golangci-lint, built with this Go so it understands the stdlib it re
 
 .PHONY: manifest
 manifest: $(DBPANTRY) ## Print the engine manifest as JSON (OUTPUT=tsv|helm, MATRIX=versions|engines)
-	@$(DBPANTRY) manifest $(if $(MATRIX),--matrix "$(MATRIX)",-o "$(or $(OUTPUT),json)")
+	@$(DBPANTRY) manifest $(if $(MATRIX),--matrix "$(MATRIX)",) $(if $(OUTPUT),-o "$(OUTPUT)",)
 
 .PHONY: endpoints
 endpoints: $(DBPANTRY) ## Where to connect to each engine (OUTPUT=json, PROFILES=, PROJECT=, FIXTURE=1)
-	@$(DBPANTRY) endpoints -o "$(or $(OUTPUT),table)" $(if $(PROFILES),--profiles "$(PROFILES)",) $(if $(PROJECT),--project "$(PROJECT)",) $(if $(FIXTURE),--fixture,)
+	@$(DBPANTRY) endpoints $(if $(OUTPUT),-o "$(OUTPUT)",) $(if $(PROFILES),--profiles "$(PROFILES)",) $(if $(PROJECT),--project "$(PROJECT)",) $(if $(FIXTURE),--fixture,)
 
 .PHONY: dashboard
 dashboard: $(DBPANTRY) ## Serve the web dashboard on 127.0.0.1:8484 (LISTEN= AUTH=none|token|password MDB_HOME=)
-	@$(if $(MDB_HOME),MDB_HOME="$(MDB_HOME)") $(DBPANTRY) dashboard $(if $(LISTEN),--listen "$(LISTEN)",) $(if $(AUTH),--auth "$(AUTH)",)
+	@$(DBPANTRY) dashboard $(if $(LISTEN),--listen "$(LISTEN)",) $(if $(AUTH),--auth "$(AUTH)",)
 
 .PHONY: demo-dashboard
 demo-dashboard: $(DBPANTRY) ## Detached loopback demo at http://127.0.0.1:8484/ (stop|status via scripts/demo-dashboard)
-	@MDB_HOME="$(or $(MDB_HOME),/tmp/mdb-live)" LISTEN="$(or $(LISTEN),127.0.0.1:8484)" AUTH="$(or $(AUTH),none)" \
-		MDB_BIN="$(CURDIR)/$(DBPANTRY)" scripts/demo-dashboard start
+	@scripts/demo-dashboard start
 
 .PHONY: demo-dashboard-stop
 demo-dashboard-stop: ## Stop the detached demo on LISTEN (default 127.0.0.1:8484)
-	@LISTEN="$(or $(LISTEN),127.0.0.1:8484)" scripts/demo-dashboard stop
+	@scripts/demo-dashboard stop
 
 .PHONY: fixture-up
 fixture-up: $(DBPANTRY) ## Boot disposable tmpfs engines for a test suite, beside the stack (PROFILES=pg,mysql)

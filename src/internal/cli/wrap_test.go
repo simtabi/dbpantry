@@ -315,3 +315,22 @@ func itoa(n int) string {
 	b, _ := json.Marshal(n)
 	return string(b)
 }
+
+// verify's flags default to the harness's own variables, so the Makefile need
+// not compute $(or $(TAGS),$(VERIFY_TAGS)) (design.md D-128); a flag wins.
+func TestVerifyFlagsDefaultToTheHarnessVariables(t *testing.T) {
+	root, log := stubRoot(t)
+	env := []string{"VERIFY_TAGS=pg", "VERIFY_CHECKS=21"}
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"verify"}, "tags=pg|checks=21"},
+		{[]string{"verify", "--tags", "backup", "--checks", "28"}, "tags=backup|checks=28"},
+	} {
+		code, _, _, calls := runStub(t, root, log, env, "", c.args...)
+		if code != 0 || len(calls) != 1 || !strings.HasSuffix(calls[0], c.want) {
+			t.Errorf("%v with %v: exit %d, ran %v; want ...%s", c.args, env, code, calls, c.want)
+		}
+	}
+}

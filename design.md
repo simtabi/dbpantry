@@ -827,6 +827,15 @@ References: https://github.com/percona/mongodb_exporter (README and REFERENCE.md
 - **Thirteen checks each built the dbpantry binary** (`make kit` and `go build`). `run.sh` builds one per run and exports `DBPANTRY_BIN`.
 - Guards: check 60 runs `wait_for` and `wait_ready` against a probe that never returns, and check 100 runs a planted check past `VERIFY_CHECK_TIMEOUT`. Each was proven red with its bound removed.
 
+**D-128: the Makefile is a wrapper; every rule and default lives in a script or the binary.** Owner, 2026-12-01: "ensure makefiles are wrappers for scripts that contain the business logic … remove business logic from all make files and commands". Measured before the change: about 20 targets carried shell logic or computed defaults, and eleven top-level variables computed the home, env file, project name, profiles and image prefix that the binary and the scripts already compute.
+
+- **Each target is one call**: `$(DBPANTRY) <command>`, or a script, with make variables forwarded as flags only when set (`$(if $(ENGINE),--engine "$(ENGINE)",)`). A default lives once, in the command's flag or its script; `verify` reads `VERIFY_TAGS` and `VERIFY_CHECKS` itself.
+- **Build and developer tooling moved to `scripts/dev/`**: `build-dbpantry.sh` (host or `--cross`, with the version stamps), `make-help.sh`, and `go.sh` (fmt-check, vet, test, lint). The kit leaves `scripts/dev/` out, as it leaves out the harness.
+- **The database shells moved into the engine families.** Each family's `hook_client` builds its client command; `scripts/client` runs it in the container, and `dbpantry shell ENGINE [--user NAME]` calls that. `make mysql`, `mariadb`, `mongo` and `cassandra` had read the root password on the host into the exec's command line; the hooks read it inside the container.
+- **The Makefile computes nothing about the stack**: no home, env file, project name, profile list or image prefix. It keeps only the build's own inputs (`HOST_OS`, `DBPANTRY_SOURCES`, `KIT_FILES`), which make's rebuild rules need. Make exports command-line variables, so `make up PROFILES=pg` reaches the binary unchanged.
+- The four unused variables (`RUNTIME`, `COMPOSE`, `all_profiles`, `unimplemented`) were removed on the owner's word and recorded in `.claude/design/dbpantry/audits/removals.md`.
+- Guards: check 87 fails a Makefile that reads a secret file; check 48 fails a Makefile that exports a project name; checks 50 and 73 read the binary rather than make variables; and a Go test pins verify's environment defaults. Each was proven red.
+
 ## 8. arm64 deliverability
 
 **Nothing in the spec is undeliverable on arm64.** The named unknown anticipated gaps that do not exist:

@@ -133,11 +133,12 @@ lib_out() { (. scripts/env-lib.sh && "$@"); }
         || vfail "mdb_compose_ref ignores MDB_IMAGE_PREFIX"
 }
 
-# The Makefile's own use (make shell).
-grep -qE "[[:space:]]$def/dbpantry-cli:dev" < <(MDB_IMAGE_PREFIX='' make -s -n shell 2>/dev/null) \
-    || vfail "make shell does not run $def/dbpantry-cli:dev by default"
-grep -qE "[[:space:]]$remote/dbpantry-cli:dev" < <(MDB_IMAGE_PREFIX="$remote" make -s -n shell 2>/dev/null) \
-    || vfail "make shell ignores MDB_IMAGE_PREFIX"
+# make shell runs `dbpantry tools`, which picks the image itself.
+need_dbpantry
+grep -qE "[[:space:]]'?$def/dbpantry-cli:dev" < <(MDB_IMAGE_PREFIX='' "$DBPANTRY_BIN" --root "$MDB_ROOT" --dry-run tools 2>&1) \
+    || vfail "dbpantry tools (make shell) does not run $def/dbpantry-cli:dev by default"
+grep -qE "[[:space:]]'?$remote/dbpantry-cli:dev" < <(MDB_IMAGE_PREFIX="$remote" "$DBPANTRY_BIN" --root "$MDB_ROOT" --dry-run tools 2>&1) \
+    || vfail "dbpantry tools (make shell) ignores MDB_IMAGE_PREFIX"
 
 # Kubernetes: helm-values hands the prefix to the chart, and the backend loads
 # exactly the names the chart will run.

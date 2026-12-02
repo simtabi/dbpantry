@@ -288,6 +288,14 @@ func (a *app) verifyCmd() *cobra.Command {
 			if fast {
 				tags = "fast"
 			}
+			// The flags default to the harness's own variables, so
+			// `VERIFY_TAGS=pg dbpantry verify` and `make verify TAGS=pg` agree.
+			if checks == "" {
+				checks = a.env("VERIFY_CHECKS")
+			}
+			if tags == "" {
+				tags = a.env("VERIFY_TAGS")
+			}
 			return a.runSteps(c, step{Args: []string{"scripts/verify/run.sh"},
 				Env: []string{"VERIFY_CHECKS=" + checks, "VERIFY_TAGS=" + tags}})
 		},
