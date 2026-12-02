@@ -25,7 +25,7 @@ add_cleanup "rm -rf '$tmp'"
 
 # --- 1. helm-values -------------------------------------------------------------
 cat > "$tmp/env" <<'ENV'
-MDB_PROFILES="pg,mongodb,cassandra,metrics"
+MDB_PROFILES="pg,mongodb,metrics,prod"
 MDB_PG_VERSION=16
 MDB_PG_MEM_LIMIT=1g
 MDB_PG_CPU_LIMIT=1
@@ -41,10 +41,11 @@ section() { printf '%s\n' "$out" | awk -v e="  $1:" '$0 == e { f = 1; next } f &
 pg="$(section pg)"; mysql="$(section mysql)"; mongodb="$(section mongodb)"
 [[ "$pg" == *"enabled: true"* && "$mongodb" == *"enabled: true"* && "$mysql" == *"enabled: false"* ]] \
     || vfail "MDB_PROFILES did not pick pg and mongodb only"
-# A profile with no Kubernetes workload is named, not dropped: Cassandra's
-# metrics (an agent in its own image). It was ui until the chart gained the UIs
-# (design.md D-120), and all of metrics until the exporters (D-130).
-grep -q 'not deployed on Kubernetes yet: metrics for cassandra' "$tmp/err" || vfail "Cassandra's metrics were dropped silently"
+# A profile with no Kubernetes workload is named, not dropped: prod (Caddy as
+# the front door; the chart offers an Ingress instead). It was ui until the
+# chart gained the UIs (design.md D-120), metrics until the exporters (D-130),
+# and Cassandra's metrics until its Service (D-131).
+grep -q 'not deployed on Kubernetes yet: prod' "$tmp/err" || vfail "the prod profile was dropped silently"
 printf '%s\n' "$pg" | grep -qx '    tag: "16"' || vfail "MDB_PG_VERSION is not the tag"
 printf '%s\n' "$pg" | grep -qx '    memory: "1g"' || vfail "MDB_PG_MEM_LIMIT is not memory"
 printf '%s\n' "$pg" | grep -qx '    shm: "512m"' || vfail "MDB_PG_SHM is not shm"
