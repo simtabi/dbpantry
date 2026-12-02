@@ -34,6 +34,9 @@ waiving them.
   at once.
 
 ### Added
+- **An opt-in self-hosted CI run.** `.github/workflows/self-hosted.yml` runs the full harness on a
+  self-hosted arm64 runner once the `CI_RUNNER` variable is `self-hosted`, never for a fork's pull
+  request; check 117 holds its guard (design.md D-132).
 - **Cassandra's metrics on Kubernetes**: a `cassandra-metrics` ClusterIP Service over its JMX agent, scraped by
   the chart's Prometheus (design.md D-131, check 111).
 - **Poolers, exporters, Prometheus and an optional Ingress on Kubernetes** (design.md D-130). The `pooler`,
