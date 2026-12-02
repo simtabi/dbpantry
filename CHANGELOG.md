@@ -419,6 +419,13 @@ waiving them.
   maintained menu. Each still runs through `MDB_<ENGINE>_BASE_IMAGE`, unsupported.
 
 ### Fixed
+- **`make verify` could hang in a terminal.** A check that read standard input waited on the keyboard for ever
+  (check 107's stub did, under `make verify CHECKS=107`), while CI's empty stdin let it pass. The runner now gives
+  every check `</dev/null`, and check 100 proves a planted check reading stdin gets end of file.
+- **`make verify` ran into the output before it.** After `make up && make verify` its header joined the last line
+  of `up`; it now starts on a blank line with a rule, puts each check's description on wrapped lines under its
+  name rather than past a 34-column pad, leaves a blank line between checks, and no longer prints `make[1]:
+  Nothing to be done for 'kit'` in a check's output.
 - **MySQL and MariaDB put the root password on a command line at every start** (D-125). The engines' convergence step
   ran the client with `-p<password>`; it now passes it in `MYSQL_PWD`. No dbpantry script passes a MySQL-family
   password as an argument any more.

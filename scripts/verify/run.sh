@@ -161,10 +161,21 @@ export MDB_IMAGE_SNAPSHOT
 trap 'rm -f "$MDB_IMAGE_SNAPSHOT"' EXIT
 mdb_ctr images --format '{{.Repository}}:{{.Tag}}' > "$MDB_IMAGE_SNAPSHOT" 2>/dev/null || true
 
-printf '%s%s dbpantry verify %s%s\n' "$BLD" "$BLU" "$(date '+%H:%M:%S')" "$OFF"
-[[ -n "${VERIFY_TAGS:-}" ]] && printf '%sfiltering by tag: %s%s\n' "$DIM" "$VERIFY_TAGS" "$OFF"
-[[ -n "${VERIFY_CHECKS:-}" ]] && printf '%sfiltering by check: %s%s\n' "$DIM" "$VERIFY_CHECKS" "$OFF"
-printf '\n'
+# The width a check's description wraps to: the terminal's, at most 100 (the
+# CLI's own column), and 100 off a terminal.
+WRAP=100
+if [[ -t 1 ]]; then
+    cols="${COLUMNS:-$(tput cols 2>/dev/null || echo 100)}"
+    [[ "$cols" =~ ^[0-9]+$ ]] && (( cols >= 40 && cols < WRAP )) && WRAP="$cols"
+fi
+
+# A blank line first: `make up && make verify` runs this straight after
+# another command's output, and the header must not run into it.
+filters=""
+[[ -n "${VERIFY_CHECKS:-}" ]] && filters+="  ·  checks ${VERIFY_CHECKS}"
+[[ -n "${VERIFY_TAGS:-}" ]] && filters+="  ·  tags ${VERIFY_TAGS}"
+printf '\n%s%sdbpantry verify%s  %s%s%s%s\n' "$BLD" "$BLU" "$OFF" "$DIM" "$(date '+%H:%M:%S')" "$filters" "$OFF"
+printf '%s%s%s\n\n' "$DIM" "$(printf '─%.0s' $(seq 1 "$WRAP"))" "$OFF"
 
 for c in "${CHECKS[@]}"; do
     name="$(basename "$c" .sh)"
@@ -175,7 +186,10 @@ for c in "${CHECKS[@]}"; do
     selected "$name" "$tags" || continue
     ran=$(( ran + 1 ))
 
-    printf '%s→%s %-34s %s%s%s\n' "$BLU" "$OFF" "$name" "$DIM" "$desc" "$OFF"
+    # The name on its own line and the description wrapped beneath it, so a
+    # long description never runs under the next column or the next check.
+    printf '%s→%s %s%s%s\n' "$BLU" "$OFF" "$BLD" "$name" "$OFF"
+    [[ -n "$desc" ]] && fold -s -w "$(( WRAP - 2 ))" <<<"$desc" | sed "s/^/  ${DIM}/; s/\$/${OFF}/"
 
     if ! on_backend "$c"; then
         skip=$(( skip + 1 )); skipped_names+=("$name")
@@ -185,7 +199,9 @@ for c in "${CHECKS[@]}"; do
     fi
 
     rc=0
-    output="$("$c" 2>&1)" || rc=$?
+    # No check reads the terminal: a stub or a prompt that reads stdin would
+    # otherwise wait on the keyboard for ever, where CI's empty stdin passes.
+    output="$("$c" </dev/null 2>&1)" || rc=$?
 
     case "$rc" in
         0)
@@ -204,6 +220,7 @@ for c in "${CHECKS[@]}"; do
             [[ -n "$output" ]] && printf '%s\n' "$output"
             ;;
     esac
+    printf '\n'
 done
 
 # A filter that matches nothing is a typo, not a green run.
@@ -216,7 +233,7 @@ fi
 # -----------------------------------------------------------------------------
 # Summary
 # -----------------------------------------------------------------------------
-printf '\n%s%s summary %s\n' "$BLD" "$BLU" "$OFF"
+printf '%s%ssummary%s\n' "$BLD" "$BLU" "$OFF"
 printf '  %s%d passed%s   %s%d failed%s   %s%d skipped%s\n' \
     "$GRN" "$pass" "$OFF" "$RED" "$fail" "$OFF" "$YLW" "$skip" "$OFF"
 
