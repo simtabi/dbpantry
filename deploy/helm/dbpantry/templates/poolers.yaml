@@ -1,0 +1,168 @@
+{{- /*
+Connection poolers (design.md D-130), the Kubernetes side of the pooler
+profile. One Deployment and ClusterIP Service "<engine>-pooler" per entry of
+poolers.engines whose engine is enabled; scripts/helm-values writes those
+entries from each descriptor's pooler settings and the pooler's Compose
+environment, so the chart keeps no list of poolers. Run as under Compose: the
+bootstrap starts as root with four capabilities, reads its secret and drops.
+*/}}
+{{- $root := . }}
+{{- if .Values.poolers.enabled }}
+{{- range $eng, $p := .Values.poolers.engines }}
+{{- $e := index $root.Values.engines $eng }}
+{{- if and $e $e.enabled }}
+{{- $name := printf "%s-pooler" $eng }}
+{{- $ctx := dict "root" $root "name" $name }}
+{{- $engSvc := include "dbpantry.svcname" (dict "root" $root "name" $eng) }}
+{{- $svc := include "dbpantry.svcname" $ctx }}
+{{- if $p.bootstrap }}
+---
+# The bootstrap Compose bind-mounts from the kit (config/proxysql/bootstrap.sh).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $root.Release.Name }}-{{ $name }}-bootstrap
+  labels:
+    {{- include "dbpantry.labels" $ctx | nindent 4 }}
+data:
+  bootstrap: {{ $p.bootstrap | quote }}
+{{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $svc }}
+  labels:
+    {{- include "dbpantry.labels" $ctx | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "dbpantry.selector" $ctx | nindent 4 }}
+  ports:
+    - name: pooler
+      port: {{ $p.port }}
+      targetPort: pooler
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $root.Release.Name }}-{{ $name }}
+  labels:
+    {{- include "dbpantry.labels" $ctx | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "dbpantry.selector" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "dbpantry.labels" $ctx | nindent 8 }}
+      annotations:
+        # A changed setting rolls the pod, as Compose recreates the container.
+        dbpantry.io/pooler-hash: {{ toJson $p | sha256sum | trunc 16 }}
+    spec:
+      serviceAccountName: {{ include "dbpantry.serviceAccountName" $root }}
+      automountServiceAccountToken: false
+      {{- with $root.Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $root.Values.global.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $root.Values.global.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: pooler
+          image: {{ $p.image | quote }}
+          imagePullPolicy: {{ $root.Values.global.imagePullPolicy }}
+          command: [{{ $p.command | quote }}]
+          securityContext:
+            runAsUser: 0
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+              # As under Compose (gen-compose): read the secret, then drop.
+              add: [DAC_OVERRIDE, SETUID, SETGID, CHOWN]
+          ports:
+            - name: pooler
+              containerPort: {{ $p.port }}
+          env:
+            {{- range $k, $v := $p.env }}
+            {{- if and (ne $k "DB_HOST") (ne $k "DB_PORT") }}
+            - name: {{ $k }}
+              value: {{ $v | quote }}
+            {{- end }}
+            {{- end }}
+            # The engine's Service, whatever its name in this release.
+            - name: DB_HOST
+              value: {{ $engSvc | quote }}
+            - name: DB_PORT
+              value: {{ $e.port | quote }}
+          readinessProbe:
+            tcpSocket:
+              port: pooler
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: pooler
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          {{- with $root.Values.poolers.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: secrets
+              mountPath: /run/secrets
+              readOnly: true
+            # Laid out like the Compose bind mount of certs/.
+            - name: certs
+              mountPath: /certs
+              readOnly: true
+            - name: state
+              mountPath: {{ $p.stateDir }}
+            {{- if $p.bootstrap }}
+            - name: bootstrap
+              mountPath: {{ $p.command }}
+              subPath: bootstrap
+              readOnly: true
+            {{- end }}
+      volumes:
+        - name: secrets
+          secret:
+            secretName: {{ $root.Values.global.secretName }}
+            defaultMode: 0400
+        - name: certs
+          secret:
+            secretName: {{ printf "%s-%s" $root.Values.global.certsSecretPrefix $eng }}
+            optional: true
+            defaultMode: 0400
+            items:
+              - key: ca.crt
+                path: ca.crt
+              - key: server.crt
+                path: {{ $eng }}/server.crt
+              - key: server.key
+                path: {{ $eng }}/server.key
+        # A tmpfs, as under Compose: the pooler's generated config holds the
+        # credentials it read, and never reaches a disk.
+        - name: state
+          emptyDir:
+            medium: Memory
+        {{- if $p.bootstrap }}
+        - name: bootstrap
+          configMap:
+            name: {{ $root.Release.Name }}-{{ $name }}-bootstrap
+            defaultMode: 0555
+        {{- end }}
+{{- end }}
+{{- end }}
+{{- end }}

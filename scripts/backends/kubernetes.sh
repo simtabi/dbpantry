@@ -155,6 +155,25 @@ _mdb_be_kubernetes_health() {
     esac
 }
 
+# Restart services by name, as `compose restart` does: a rollout restart of
+# each one's Deployment (the poolers, the exporters, the UIs) or StatefulSet,
+# waited for. `pooler sync` uses it so ProxySQL mirrors the server's users
+# again (design.md D-130).
+_mdb_be_kubernetes_restart() {
+    local svc kind name k
+    _mdb_k8s_ctx >/dev/null || return
+    for svc in "$@"; do
+        name="$(_mdb_k8s_release)-$svc"
+        kind=""
+        for k in deployment statefulset; do
+            _mdb_k8s_kubectl get "$k" "$name" >/dev/null 2>&1 && { kind="$k"; break; }
+        done
+        [[ -n "$kind" ]] || { _mdb_rt_err "no Deployment or StatefulSet $name in $(_mdb_k8s_ns)"; return 1; }
+        _mdb_k8s_kubectl rollout restart "$kind/$name" >/dev/null || return
+        _mdb_k8s_kubectl rollout status "$kind/$name" --timeout="${MDB_WAIT_TIMEOUT:-300}s" >/dev/null || return
+    done
+}
+
 _mdb_be_kubernetes_cp() {
     local src="$1" dest="$2" pod
     pod="$(_mdb_k8s_pod "${src%%:*}")" || return
@@ -347,6 +366,16 @@ _mdb_k8s_local_images() {
     ' "$values"
 }
 
+# Every dbpantry image the chart will run with these values, read from what it
+# renders: the poolers' and exporters' images (design.md D-130) as well as the
+# engines', with no list of them kept here.
+_mdb_k8s_rendered_images() {
+    local chart="$1"; shift
+    helm template dbpantry "$chart" "$@" 2>/dev/null \
+        | awk -v p="$(mdb_image_prefix)/dbpantry-" '
+            $1 == "image:" { v = $2; gsub(/"/, "", v); if (index(v, p) == 1) print v }'
+}
+
 # One claim per scheduled backup job, created here rather than by the chart:
 # on WaitForFirstConsumer storage an unmounted claim is Pending until the
 # first job runs, and `helm --wait` would time out on it every time. An
@@ -409,10 +438,6 @@ _mdb_be_kubernetes_up() {
     _mdb_be_kubernetes_secrets_sync || { rm -f "$values"; return 1; }
     _mdb_k8s_backup_claims "$values" || { rm -f "$values"; return 1; }
     _mdb_k8s_cnpg_wake || { rm -f "$values"; return 1; }
-    while IFS= read -r img; do
-        [[ -n "$img" ]] || continue
-        _mdb_be_kubernetes_image_load "$img" || { rm -f "$values"; return 1; }
-    done < <(_mdb_k8s_local_images "$values")
     extra="$(_mdb_k8s_var MDB_K8S_VALUES)"
     if [[ -n "$extra" ]]; then
         IFS=: read -r -a vf <<<"$extra"
@@ -421,6 +446,10 @@ _mdb_be_kubernetes_up() {
     for v in ${vf[@]+"${vf[@]}"}; do
         [[ -n "$v" ]] && args+=(-f "$v")
     done
+    while IFS= read -r img; do
+        [[ -n "$img" ]] || continue
+        _mdb_be_kubernetes_image_load "$img" || { rm -f "$values"; return 1; }
+    done < <({ _mdb_k8s_local_images "$values"; _mdb_k8s_rendered_images "$chart" "${args[@]}"; } | sort -u)
     printf 'dbpantry: deploying release %s to %s/%s\n' "$release" "$ctx" "$ns"
     _mdb_k8s_helm upgrade --install "$release" "$chart" "${args[@]}" \
         --wait --timeout "${MDB_WAIT_TIMEOUT:-300}s" "$@"

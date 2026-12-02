@@ -208,6 +208,28 @@ func TestMakeProfilesPassThrough(t *testing.T) {
 	}
 }
 
+// On Kubernetes, pooler sync asks the backend whether the pooler runs and
+// restarts it through scripts/runtime restart, a rollout restart there
+// (design.md D-130); Compose keeps its compose restart.
+func TestPoolerSyncOnKubernetes(t *testing.T) {
+	root, log := stubRoot(t)
+	be := "mdb_be_running() { printf 'mysql\\nmysql-pooler\\n'; }\n"
+	if err := os.WriteFile(filepath.Join(root, "scripts", "backend-lib.sh"), []byte(be), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, _, errs, calls := runStub(t, root, log, []string{"MDB_BACKEND=kubernetes"}, "", "pooler", "sync", "mysql")
+	if code != ExitOK {
+		t.Fatalf("exit %d: %s", code, errs)
+	}
+	if len(calls) != 1 || !strings.HasPrefix(calls[0], "scripts/runtime restart mysql-pooler|") {
+		t.Fatalf("pooler sync on kubernetes ran %v, want scripts/runtime restart mysql-pooler", calls)
+	}
+	code, _, _, _ = runStub(t, root, log, []string{"MDB_BACKEND=incus"}, "", "pooler", "sync", "mysql")
+	if code == ExitOK {
+		t.Fatal("pooler sync succeeded on a backend it does not support")
+	}
+}
+
 func TestScriptStatusPassesThrough(t *testing.T) {
 	root, log := stubRoot(t)
 	for _, want := range []int{1, 3, 42} {

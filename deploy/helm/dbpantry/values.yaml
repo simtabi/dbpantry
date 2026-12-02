@@ -275,6 +275,90 @@ ui:
     email: admin@db.localhost
     resources: {}
 
+# Connection poolers (design.md D-130), for the pooler profile: one Deployment
+# and ClusterIP Service "<engine>-pooler" per enabled engine whose descriptor
+# has one, as Compose runs them (pgBouncer for pg, ProxySQL for mysql and
+# mariadb). `make up` fills engines.<name> from the descriptors and the
+# generated Compose service (scripts/helm-values), so there is no second list
+# here; the empty map below means "none". With engines.pg.ha on, pg-pooler
+# points at the Service "pg", which follows the primary.
+poolers:
+  enabled: false
+  resources: {}
+  # <engine>: {image, port, command, stateDir, uid, secret, bootstrap, env}
+  engines: {}
+
+# Exporters (design.md D-130), for the metrics profile: one Deployment and
+# ClusterIP Service per enabled engine, named as under Compose (pg-exporter,
+# ...), so a Prometheus scrapes the same targets on both backends. Images and
+# arguments restate docker-compose.yml's (check 111 compares them); each
+# password is read from its file as the container starts, never put in the
+# manifest. Cassandra's metrics come from an agent in its own image and are
+# not deployed here yet.
+metrics:
+  enabled: false
+  resources: {}
+  exporters:
+    pg:
+      name: pg-exporter
+      image: quay.io/prometheuscommunity/postgres-exporter:v0.20.1@sha256:ac5ec343104fae0e2d84a27bb8d69b38430a11910c5382cad85d478d2bab713e
+      port: 9187
+    mysql:
+      name: mysqld-exporter
+      image: docker.io/prom/mysqld-exporter:v0.19.0@sha256:eacb4b18e2ec1e0abdf2d64851b68526c964f6d9cb3e9458fb5d5f5062ea94c1
+      port: 9104
+    mariadb:
+      name: mariadb-exporter
+      image: docker.io/prom/mysqld-exporter:v0.19.0@sha256:eacb4b18e2ec1e0abdf2d64851b68526c964f6d9cb3e9458fb5d5f5062ea94c1
+      port: 9104
+    mongodb:
+      name: mongodb-exporter
+      # Built here, as under Compose: no registry has dbpantry-cli.
+      image: dbpantry-cli
+      tag: dev
+      port: 9216
+
+# Prometheus (design.md D-130), for the monitoring profile: scrapes the
+# exporters above for the enabled engines and evaluates the dbpantry alert
+# rules (config/prometheus/rules.yml, which `make up` passes in as rules).
+# ClusterIP, reached with kubectl port-forward or the Ingress below.
+monitoring:
+  enabled: false
+  image: docker.io/prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
+  retention: 15d
+  scrapeInterval: 30s
+  # The rules file's text; empty evaluates no rules.
+  rules: ""
+  # "" keeps the data in an emptyDir (lost with the pod); a size makes a claim.
+  storage: ""
+  resources: {}
+
+# An Ingress for the UIs and Prometheus (design.md D-130), off by default. On
+# Kubernetes the cluster's ingress controller is the front door Caddy is under
+# Compose, so the chart does not run Caddy. Put basic auth, IP allow lists and
+# certificates in annotations for your controller (ingress-nginx:
+# nginx.ingress.kubernetes.io/auth-type and auth-secret; cert-manager:
+# cert-manager.io/cluster-issuer). The databases never get one (D-64): their
+# protocols are not HTTP.
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  # The host for each, e.g. pgadmin: pgadmin.db.example.com; one left empty
+  # gets no rule.
+  hosts:
+    adminer: ""
+    phpmyadmin: ""
+    pgadmin: ""
+    prometheus: ""
+  # A Secret of type kubernetes.io/tls covering the hosts; "" serves no TLS
+  # unless your controller or an annotation provides it.
+  tlsSecret: ""
+  # The namespace your ingress controller runs in. The chart's NetworkPolicy
+  # admits only pods in the release's namespace, so this opens the UI and
+  # Prometheus pods (never an engine) to that namespace alone.
+  controllerNamespace: ingress-nginx
+
 # Operators for the other engines (design.md D-67, docs/guides/operators.md).
 # NOT IMPLEMENTED: this block is a stub that records the intended shape. No
 # template reads it, and uncommenting it changes nothing yet. PostgreSQL HA on
