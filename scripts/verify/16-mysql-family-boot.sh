@@ -49,8 +49,11 @@ check_engine() {
     # one reading the container's logs saw it (design.md D-131).
     # Polled: SELECT 1 can already succeed against the entrypoint's
     # temporary init server, before the final server prints its own line.
-    local i=0
-    until mdb_ctr logs "$name" 2>&1 | grep -q 'ready for connections'; do
+    # The output is captured whole before it is searched: under pipefail,
+    # `logs | grep -q` fails when grep exits on the first match and the logs
+    # command takes SIGPIPE, which read a found line as missing.
+    local i=0 out
+    until out="$(mdb_ctr logs "$name" 2>&1)" && [[ "$out" == *'ready for connections'* ]]; do
         (( ++i <= 60 )) || vfail "$engine's container output has no 'ready for connections' after 60s; its error log is going to a file"
         sleep 1
     done
