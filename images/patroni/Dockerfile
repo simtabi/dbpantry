@@ -19,7 +19,8 @@ FROM ${IMAGE_PREFIX}/dbpantry-pg:${ENGINE_VERSION}
 # it is not something to let float.
 ARG PATRONI_VERSION=4.1.4
 
-USER root
+# Numeric, not "root": Incus cannot resolve a name for a volume's owner (check 113).
+USER 0
 
 # A venv, not a system pip install. Debian marks its Python as externally
 # managed (PEP 668), so a system install needs --break-system-packages, which

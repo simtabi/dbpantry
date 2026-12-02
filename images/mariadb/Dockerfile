@@ -50,7 +50,8 @@ LABEL org.opencontainers.image.title="dbpantry-mariadb" \
       org.opencontainers.image.licenses="MIT" \
       org.opencontainers.image.source="https://github.com/simtabi/dbpantry"
 
-USER root
+# Numeric, not "root": Incus cannot resolve a name for a volume's owner (check 113).
+USER 0
 ENV DEBIAN_FRONTEND=noninteractive
 
 # Supply-chain helpers (design.md D-71): mdb-os-upgrade applies the

@@ -50,7 +50,8 @@ LABEL org.opencontainers.image.title="dbpantry-mysql" \
       org.opencontainers.image.licenses="MIT" \
       org.opencontainers.image.source="https://github.com/simtabi/dbpantry"
 
-USER root
+# Numeric, not "root": Incus cannot resolve a name for a volume's owner (check 113).
+USER 0
 
 # --- patch the OS layer --------------------------------------------------------
 # The 8.0 image line is no longer rebuilt on the cadence 8.4 and 9.7 are --
