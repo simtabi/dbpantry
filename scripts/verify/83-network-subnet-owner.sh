@@ -27,10 +27,16 @@ ensure() {
     env -i PATH="$PATH" HOME="$HOME" TMPDIR="$tmp" MDB_RT_ROOT="$tmp/root" "$@" bash -c '
         . "$1/scripts/runtime-lib.sh"; . "$1/scripts/network-lib.sh"
         mdb_runtime_init() { return 0; }
+        # EXISTING="name=cidr ..." adds networks that exist, as a project network
+        # would after an earlier run.
         mdb_ctr() {
+            local n="${*: -1}" e
             case "$1 $2" in
-                "network ls") echo other ;;
-                "network inspect") [[ "${*: -1}" == other ]] && echo 172.28.0.0/16 || return 1 ;;
+                "network ls") echo other; for e in ${EXISTING:-}; do echo "${e%%=*}"; done ;;
+                "network inspect")
+                    [[ "$n" == other ]] && { echo 172.28.0.0/16; return 0; }
+                    for e in ${EXISTING:-}; do [[ "$n" == "${e%%=*}" ]] && { echo "${e#*=}"; return 0; }; done
+                    return 1 ;;
             esac
         }
         mdb_network_ensure_subnet 2>/dev/null || exit 1
@@ -50,3 +56,33 @@ got="$(ensure)" || vfail "ensure_subnet failed for the env file's own project"
 grep -qx 'MDB_NETWORK_SUBNET=172.16.0.0/16' "$tmp/root/.env" \
     || vfail "the env file's own project's move was not written: $(grep NETWORK "$tmp/root/.env")"
 vinfo "the env file's own project still has its move written (D-103)"
+
+# The fixture (dbpantry fixture up) passes its own subnet in the environment
+# for project mdb-fixture, and the env file names the stack's. On 2026-12-01
+# the file's value won: with mdb-fixture_net already on 172.29 the run
+# exported the stack's subnet, so Compose removed the fixture's network and
+# failed to recreate it ("Pool overlaps"); a rerun then built the fixture on
+# the stack's subnet, outside its pooler addresses. A subnet given in the
+# environment wins over the file, and a network that exists keeps its own.
+fixture=(COMPOSE_PROJECT_NAME=mdb-fixture MDB_FIXTURE=1 MDB_NETWORK_SUBNET=172.29.0.0/16)
+got="$(EXISTING="mdb-fixture_net=172.29.0.0/16" ensure "${fixture[@]}")" \
+    || vfail "ensure_subnet failed for the fixture whose network exists"
+[[ "$got" == 172.29.0.0/16 ]] || vfail "the fixture's existing network was given another subnet: [$got], want 172.29.0.0/16"
+got="$(ensure "${fixture[@]}")" || vfail "ensure_subnet failed for a fresh fixture"
+[[ "$got" == 172.29.0.0/16 ]] || vfail "a fresh fixture did not get the subnet it was given: [$got], want 172.29.0.0/16"
+vinfo "the fixture keeps the subnet it passes, whether or not its network exists"
+
+# A project whose network exists keeps that network's subnet even when the
+# file now names another (a move written after the network was made), so a
+# run never changes an existing network's configuration.
+printf 'COMPOSE_PROJECT_NAME=mdb\nMDB_NETWORK_SUBNET=172.20.0.0/16\n' > "$tmp/root/.env"
+got="$(EXISTING="mdb_net=172.16.0.0/16" ensure)" || vfail "ensure_subnet failed for a project whose network exists"
+[[ "$got" == 172.16.0.0/16 ]] || vfail "an existing project network was handed another subnet: [$got], want its own 172.16.0.0/16"
+vinfo "an existing project network keeps its own subnet"
+
+# A fixture subnet that overlaps a pool is refused, not silently moved: its
+# pooler addresses are computed from the subnet before this runs.
+if EXISTING="busy=172.29.0.0/16" ensure "${fixture[@]}" >/dev/null; then
+    vfail "a fixture subnet that overlaps a pool was moved instead of refused"
+fi
+vinfo "an overlapping fixture subnet is refused, naming MDB_FIXTURE_NETWORK_SUBNET"
