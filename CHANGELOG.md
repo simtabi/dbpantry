@@ -436,6 +436,9 @@ waiving them.
   maintained menu. Each still runs through `MDB_<ENGINE>_BASE_IMAGE`, unsupported.
 
 ### Fixed
+- **`dbpantry.exe` finds dbpantry in `~/.local/bin` on any WSL distribution**, not only where the login
+  profile adds it (Alpine's does not), and refuses a script command under `DBPANTRY_NO_WSL=1` with what to
+  do instead of failing on the kit's file modes. Both found live under WSL 1 on 2026-12-02.
 - **`MDB_BACKEND=<backend> make init` keeps the backend.** It wrote no backend into `.env`, so the next
   `make up` ran on Compose. An unknown backend is now refused before `.env` is written (check 119).
 - **MySQL could not start on Incus, and under Docker its entrypoint handed `/dev` to the `mysql` user** (design.md

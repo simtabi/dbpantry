@@ -22,19 +22,40 @@ import (
 // wslWanted reports whether this command line goes to WSL: on Windows, unless
 // DBPANTRY_NO_WSL is 1 or true, for any command that runs a script.
 func wslWanted(goos string, args, environ []string) bool {
-	if goos != "windows" {
-		return false
+	return goos == "windows" && !noWSL(environ) && scriptCommand(args) != ""
+}
+
+// nativeScriptRefused stops a command that runs the scripts when DBPANTRY_NO_WSL
+// keeps it native on Windows: it cannot work there, and without this it fails
+// later on the kit's file modes, which NTFS cannot hold (found live
+// 2026-12-02), instead of saying what to do.
+func nativeScriptRefused(goos string, args, environ []string) error {
+	cmd := scriptCommand(args)
+	if goos != "windows" || !noWSL(environ) || cmd == "" {
+		return nil
 	}
+	return usagef("%s runs the scripts, which need WSL; natively on Windows only version, help and completion work. Unset DBPANTRY_NO_WSL to run it through WSL (docs/runbooks/windows.md)", cmd)
+}
+
+// noWSL reports whether DBPANTRY_NO_WSL is 1 or true.
+func noWSL(environ []string) bool {
 	for _, kv := range environ {
 		if k, v, _ := strings.Cut(kv, "="); k == "DBPANTRY_NO_WSL" && (v == "1" || strings.EqualFold(v, "true")) {
-			return false
+			return true
 		}
 	}
+	return false
+}
+
+// scriptCommand is the command a command line runs when that command runs a
+// script, and "" for one that runs none (version, help, completion, or a help
+// flag anywhere).
+func scriptCommand(args []string) string {
 	cmd := ""
 	for _, a := range args {
 		switch a {
 		case "-h", "--help", "--version":
-			return false
+			return ""
 		}
 		if cmd == "" && !strings.HasPrefix(a, "-") {
 			cmd = a
@@ -42,15 +63,24 @@ func wslWanted(goos string, args, environ []string) bool {
 	}
 	switch cmd {
 	case "", "version", "help", "completion":
-		return false
+		return ""
 	}
-	return true
+	return cmd
 }
 
-// wslArgs is wsl.exe's command line: the caller's directory, a login bash so
-// ~/.local/bin is on PATH, and the arguments as positional parameters.
+// wslLocalBin puts ~/.local/bin, where the install instructions put dbpantry,
+// on PATH for the command that follows. A login shell adds it only where the
+// distribution's ~/.profile does (Ubuntu's does, Alpine's does not), so it is
+// stated here rather than left to the distribution (found live 2026-12-02).
+const wslLocalBin = `PATH="$HOME/.local/bin:$PATH" `
+
+// wslProbe asks WSL whether dbpantry is there to hand the command to.
+const wslProbe = wslLocalBin + "command -v dbpantry"
+
+// wslArgs is wsl.exe's command line: the caller's directory, a login bash with
+// ~/.local/bin on PATH, and the arguments as positional parameters.
 func wslArgs(cwd string, args []string) []string {
-	return append([]string{"--cd", cwd, "-e", "bash", "-lc", `exec dbpantry "$@"`, "dbpantry"}, args...)
+	return append([]string{"--cd", cwd, "-e", "bash", "-lc", wslLocalBin + `exec dbpantry "$@"`, "dbpantry"}, args...)
 }
 
 // wslMissing says what to install when there is no WSL, or no dbpantry in it.
@@ -73,7 +103,7 @@ func runInWSL(ctx context.Context, args []string, stdin io.Reader, stdout, stder
 	if err != nil {
 		return writeError(stderr, wslMissing("no wsl.exe on PATH"), false)
 	}
-	probe := exec.CommandContext(ctx, wsl, "-e", "bash", "-lc", "command -v dbpantry") // #nosec G204 -- a fixed probe
+	probe := exec.CommandContext(ctx, wsl, "-e", "bash", "-lc", wslProbe) // #nosec G204 -- a fixed probe
 	if err := probe.Run(); err != nil {
 		return writeError(stderr, wslMissing("no dbpantry in WSL"), false)
 	}
