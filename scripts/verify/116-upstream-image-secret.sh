@@ -36,6 +36,12 @@ while read -r eng secret envvar; do
         || vfail "$eng's $envvar does not point at its own secret mount: $(printf '%s\n' "$svc" | grep "$envvar")"
     printf '%s\n' "$svc" | grep -A1 -E "^      - source: ${eng}_root_password$" | grep -qE "target: /run/mdb-secrets/$secret$" \
         || vfail "$eng's root password is not mounted as a Compose secret at /run/mdb-secrets/$secret"
+    # Compose's default mode for a secret is 0400. Docker bind-mounts the file
+    # as it is (0644), but incus-compose 1.4.2 writes it into the instance
+    # owned by root at that mode, so mongod's uid 999 was refused it
+    # (2026-12-02, design.md D-131). The mode is therefore stated.
+    printf '%s\n' "$svc" | grep -A2 -E "^      - source: ${eng}_root_password$" | grep -qE "^        mode: 0444$" \
+        || vfail "$eng's root password secret does not set mode: 0444, so incus-compose writes it 0400 and root-owned"
     awk '/^secrets:$/{s=1;next} s&&/^[a-z]/{s=0} s' "$compose" | grep -A1 -E "^  ${eng}_root_password:$" \
         | grep -qF "file: \${MDB_HOME:-.}/secrets/$secret" \
         || vfail "compose.engines.yml declares no secret ${eng}_root_password from secrets/$secret"
