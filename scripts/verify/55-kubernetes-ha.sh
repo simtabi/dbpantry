@@ -143,7 +143,8 @@ helm template r "$chart" --set engines.pg.enabled=true --set backup.enabled=true
 grep -q '^kind: PersistentVolumeClaim' "$tmp/noclaim.yaml" && vfail "backup.createClaims=false still rendered a claim"
 # CloudNativePG's PostgreSQL listens on /controller/run (its pods set PGHOST),
 # not /var/run/postgresql: a shell that names the socket directory outright
-# cannot reach it. make psql stays socket-first by honouring PGHOST.
-recipe="$(make -s -n psql 2>/dev/null)"
-[[ "$recipe" == *'PGHOST:-/var/run/postgresql'* ]] || vfail "make psql ignores the pod's PGHOST socket directory: $recipe"
+# cannot reach it. make psql (dbpantry shell pg, the family's hook_client)
+# stays socket-first by honouring PGHOST.
+recipe="$(bash -c '. scripts/engine-lib.sh && engine_load pg >/dev/null && engine_load_hooks && hook_client' 2>&1)"
+[[ "$recipe" == *'PGHOST:-/var/run/postgresql'* ]] || vfail "the pg client ignores the pod's PGHOST socket directory: $recipe"
 vinfo "Patroni is namespace-scoped with pg/pg-ro on the role labels; cnpg needs its operator; each backup job prunes only its own volume"

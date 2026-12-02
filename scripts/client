@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+#
+# Open an engine's own client in its container, as its admin user unless
+# another is named: `dbpantry shell ENGINE` (make psql, mysql, mariadb, mongo,
+# cassandra). How each client is started and authenticated is its family's
+# hook_client (engines/_family/); the admin password is read inside the
+# container from /run/secrets, so it reaches no host command line.
+#
+# Usage: scripts/client ENGINE [USER]
+
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=engine-lib.sh
+. "$ROOT/scripts/engine-lib.sh"
+
+[[ -n "${1:-}" ]] || { printf 'usage: %s ENGINE [USER]\n' "$0" >&2; exit 2; }
+engine_load "$1" || exit 1
+engine_load_hooks || exit 1
+if ! declare -F hook_client >/dev/null; then
+    printf 'dbpantry: %s has no interactive client (its family defines no hook_client)\n' "$1" >&2
+    exit 1
+fi
+user="${2:-$MDB_ENGINE_ADMIN_USER}"
+exec "$ROOT/scripts/runtime" exec "$MDB_ENGINE_NAME" sh -c "$(hook_client)" sh "$user"

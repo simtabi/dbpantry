@@ -419,6 +419,10 @@ waiving them.
   maintained menu. Each still runs through `MDB_<ENGINE>_BASE_IMAGE`, unsupported.
 
 ### Fixed
+- **`make mysql`, `mariadb`, `mongo` and `cassandra` put the root password on the host's command line** (D-128). The
+  recipes read it from `secrets/` with `$(cat …)` into the `exec`. Each client now lives in its engine family's
+  `hook_client` and reads the password inside its container; `dbpantry shell ENGINE [--user NAME]` opens it, and the
+  make targets are one call each. Check 87 fails a Makefile that reads a secret file.
 - **`make verify` could wait for ever, and looked stuck while it worked** (D-127). Each check's lines now appear as
   it prints them, with its time; a check is stopped after `VERIFY_CHECK_TIMEOUT` (1800s); `wait_for` and `wait_ready`
   are deadlines in seconds with every probe bounded; `compose up --wait` takes `MDB_WAIT_TIMEOUT` in the harness; and

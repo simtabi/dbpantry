@@ -211,31 +211,24 @@ test-profile: $(DBPANTRY) ## Boot the tmpfs speed profile and run its checks
 # -----------------------------------------------------------------------------
 
 .PHONY: psql
-psql: $(DBPANTRY) ## PostgreSQL shell (socket-first)
-	@# Socket-first: faster than TCP and it removes a network surface entirely
-	@# (SPEC section 10.1). The pod's PGHOST wins: CloudNativePG's socket is
-	@# /controller/run.
-	@$(DBPANTRY) shell pg -- sh -c 'exec psql -h "$${PGHOST:-/var/run/postgresql}" -U "$$1"' sh $(or $(USER_NAME),postgres)
+psql: $(DBPANTRY) ## PostgreSQL shell (socket-first; USER_NAME= another role)
+	@$(DBPANTRY) shell pg $(if $(USER_NAME),--user "$(USER_NAME)",)
 
 .PHONY: mysql
-mysql: $(DBPANTRY) ## MySQL shell (socket-first)
-	@$(DBPANTRY) shell mysql -- mysql --protocol=socket -uroot \
-		-p"$$(cat $(HOME_DIR)/secrets/mysql_root_password.txt)"
+mysql: $(DBPANTRY) ## MySQL shell (socket-first; USER_NAME= another account)
+	@$(DBPANTRY) shell mysql $(if $(USER_NAME),--user "$(USER_NAME)",)
 
 .PHONY: mariadb
-mariadb: $(DBPANTRY) ## MariaDB shell (socket-first)
-	@$(DBPANTRY) shell mariadb -- mariadb --protocol=socket -uroot \
-		-p"$$(cat $(HOME_DIR)/secrets/mariadb_root_password.txt)"
+mariadb: $(DBPANTRY) ## MariaDB shell (socket-first; USER_NAME= another account)
+	@$(DBPANTRY) shell mariadb $(if $(USER_NAME),--user "$(USER_NAME)",)
 
 .PHONY: mongo
-mongo: $(DBPANTRY) ## MongoDB shell (mongosh, authenticated)
-	@$(DBPANTRY) shell mongodb -- mongosh \
-		"mongodb://$(or $(USER_NAME),root):$$(cat $(HOME_DIR)/secrets/mongodb_root_password.txt)@127.0.0.1:27017/?authSource=admin"
+mongo: $(DBPANTRY) ## MongoDB shell (mongosh, authenticated; USER_NAME= another user)
+	@$(DBPANTRY) shell mongodb $(if $(USER_NAME),--user "$(USER_NAME)",)
 
 .PHONY: cassandra
-cassandra: $(DBPANTRY) ## Cassandra shell (cqlsh, authenticated)
-	@$(DBPANTRY) shell cassandra -- cqlsh -u $(or $(USER_NAME),cassandra) \
-		-p "$$(cat $(HOME_DIR)/secrets/cassandra_root_password.txt)"
+cassandra: $(DBPANTRY) ## Cassandra shell (cqlsh, authenticated; USER_NAME= another role)
+	@$(DBPANTRY) shell cassandra $(if $(USER_NAME),--user "$(USER_NAME)",)
 
 .PHONY: scan
 scan: $(DBPANTRY) ## Scan built images for vulnerabilities (honours .trivyignore.yaml)

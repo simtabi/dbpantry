@@ -95,3 +95,21 @@ for f in "${pw_files[@]}"; do
 done
 (( env_bad == 0 )) || vfail "$env_bad secret(s) passed to a container with -e, visible in the process list"
 vinfo "${#pw_files[@]} scripts: no MySQL-family password on a command line beyond the ${#pw_exempt[@]} counted exemptions"
+
+# The Makefile reads no secret. make mysql, mariadb, mongo and cassandra used
+# to `cat` the root password from secrets/ into the exec's command line on the
+# host (found 2026-12-01); each client now reads it inside its container
+# (scripts/client, the family's hook_client).
+grep -q '^psql:' Makefile || vfail "no psql target in the Makefile: is this the Makefile?"
+if grep -nE 'secrets/[A-Za-z0-9_]+\.txt|\$\$\(cat ' Makefile | sed 's#^#      Makefile:#' >&2; then
+    vfail "the Makefile reads a secret file"
+fi
+for fam in engines/_family/*.sh; do
+    if declare_line="$(grep -n '^hook_client()' "$fam")"; then
+        body="$(sed -n "${declare_line%%:*},/^}/p" "$fam")"
+        # shellcheck disable=SC2016  # a literal $(cat ...) in the hook's text
+        [[ "$body" != *'/run/secrets/'* || "$body" == *'$(cat /run/secrets/'* ]] \
+            || vfail "$fam's hook_client names a secret without reading it in the container"
+    fi
+done
+vinfo "the Makefile reads no secret; each engine client reads its password inside its container"

@@ -239,3 +239,14 @@ END \$mdb\$;
 SQL
     done
 }
+
+# The interactive client for `dbpantry shell ENGINE` (make psql): a script
+# for `sh -c`, run inside the engine's container, the user name in $1. The
+# admin user's password is read there from /run/secrets, never passed on a
+# host command line; another user is asked for theirs.
+# shellcheck disable=SC2016  # expanded by sh -c in the container
+hook_client() {
+    # Socket-first: faster than TCP and no network surface (SPEC section 10.1).
+    # The pod's PGHOST wins: CloudNativePG's socket is /controller/run.
+    printf 'exec %s -h "${PGHOST:-%s}" -U "$1"\n' "$MDB_ENGINE_CLIENT" "$MDB_ENGINE_SOCKET_DIR"
+}
