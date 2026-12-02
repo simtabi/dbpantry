@@ -436,6 +436,8 @@ waiving them.
   maintained menu. Each still runs through `MDB_<ENGINE>_BASE_IMAGE`, unsupported.
 
 ### Fixed
+- **`MDB_BACKEND=<backend> make init` keeps the backend.** It wrote no backend into `.env`, so the next
+  `make up` ran on Compose. An unknown backend is now refused before `.env` is written (check 119).
 - **MySQL could not start on Incus, and under Docker its entrypoint handed `/dev` to the `mysql` user** (design.md
   D-131): the slow log pointed at `/dev/stderr`. It is now a file the new `mdb-slowlog` s6 service follows onto
   the container's output. Rebuild the MySQL and MariaDB images with `make build` (check 115).
