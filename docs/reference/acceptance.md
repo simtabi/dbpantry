@@ -32,7 +32,7 @@ so a green `make verify` is the criteria being met rather than a proxy for it.
 
 | Criterion | Proven by |
 |---|---|
-| Killing the Patroni leader elects a new one; the write port follows and the read port serves replicas only | `27-ha-failover` |
+| Killing the Patroni leader elects a new one; the write port follows and the read port serves replicas only, on a stack of its own whatever host ports are taken | `27-ha-failover` |
 | etcd runs a quorum of at least three | `27-ha-failover`, `check-env` |
 | No engine, of any paradigm, accepts unauthenticated connections | `32-every-engine-auth` |
 | No trust or empty-password auth anywhere, including loopback | `30-no-trust-auth` |
@@ -81,8 +81,14 @@ so a green `make verify` is the criteria being met rather than a proxy for it.
 | `secrets.refs` fills `secrets/` from `op`, `vault` or `sops` with no value on a command line; a differing store value is reported and never written over the file; `up --heal` tolerates drift and an outage; `init` takes a listed secret from the store | `98-secret-sources` |
 | `secrets rotate` applies a listed secret's new store value to PostgreSQL, then the file; leaves it alone while the store is unchanged; changes nothing when the store is unreadable | `99-rotate-from-store` |
 | The harness finds checks numbered 100 and up, runs them in numeric order, and selects one by number | `100-three-digit-checks` |
-| The chart runs Adminer, phpMyAdmin and pgAdmin for the ui profile, on the Compose pins, as ClusterIP Services covered by the NetworkPolicy, with pgAdmin in server mode | `101-kubernetes-uis` |
-| With the backup profile the chart schedules a restore check per engine (throwaway server as a native sidecar, claim read-only, no password in the manifest), and `backup verify` on Kubernetes runs them and fails when one fails | `102-kubernetes-verify-backups` |
+| The chart runs Adminer, phpMyAdmin and pgAdmin for the ui profile, on the Compose pins, as ClusterIP Services covered by the NetworkPolicy, ready only when they answer, with pgAdmin in server mode and able to bind its port | `101-kubernetes-uis` |
+| With the backup profile the chart schedules a restore check per engine (throwaway server as a native sidecar with `/dev/shm` sized as the engine's, claim read-only, bundle unpacked as its own files, no password in the manifest), and `backup verify` on Kubernetes runs them and fails when one fails | `102-kubernetes-verify-backups` |
+| On a local cluster the three UIs answer through `kubectl port-forward`, a backup Job writes a pg dump, and `backup verify` runs the restore-check Job, which restores it and proves its rows | `109-kubernetes-uis-and-restore-live` |
+| The backup bundle holds every script `scripts/backup` and `scripts/verify-backups` source or run, and both start from the unpacked bundle | `110-kubernetes-backup-bundle` |
+| The chart runs the poolers, exporters and Prometheus for the pooler, metrics and monitoring profiles from the descriptors and on the Compose pins, `ClusterIP` only, and an Ingress only for the UIs and Prometheus that run, behind a policy for those pods | `111-kubernetes-poolers-metrics` |
+| On a local cluster an application role connects through `pg-pooler`, a new MySQL user through `mysql-pooler` after `pooler sync`, and Prometheus reports every exporter up | `112-kubernetes-poolers-metrics-live` |
+| Every image a named volume is mounted into sets `USER` as a number, which Incus can resolve for a volume's owner | `113-image-user-numeric` |
+| A backup of an engine that is not running fails, says so and leaves no dump | `114-backup-engine-down` |
 | `new-project --creator` gives a PostgreSQL project `<name>_user_creator` (LOGIN CREATEDB CREATEROLE, not a superuser) that creates databases and roles and cannot reach superuser; refused off PostgreSQL; reported by `endpoints` only when provisioned; dropped with the project | `107-pg-creator-role` |
 | The restore check's command, run as its pod runs it, restores a real pg dump and proves its rows, and fails a dump that lost them | `103-verify-backups-local-server` |
 | `verify-backups` reports a restore that failed (a truncated dump) as a failed restore with its error, never as an empty database | `105-verify-backups-restore-errors` |

@@ -272,8 +272,62 @@ kubectl -n <ns> port-forward svc/<release>-pgadmin 8082:80   # then http://127.0
 pgAdmin runs in server mode, with its own login: `MDB_PGADMIN_EMAIL` (default
 `admin@db.localhost`) and `secrets/pgadmin_password.txt`. Under Compose it is a
 desktop app behind the host's loopback; in a cluster any pod in the namespace
-can reach it. There is no Caddy and no Ingress: put your own in front if the
-UIs must be reachable from outside the cluster.
+can reach it. There is no Caddy: the cluster's ingress controller is the front
+door there (see [An Ingress for the UIs](#an-ingress-for-the-uis)).
+
+## Poolers, exporters and Prometheus
+
+The `pooler`, `metrics` and `monitoring` profiles deploy what they deploy under
+Compose (design.md D-130), each a Deployment with a `ClusterIP` Service of the
+Compose service's name:
+
+| Profile | Deploys | Service |
+|---|---|---|
+| `pooler` | pgBouncer for PostgreSQL, ProxySQL for MySQL and MariaDB, for each enabled engine | `pg-pooler:6432`, `mysql-pooler:6033`, `mariadb-pooler:6033` |
+| `metrics` | the Prometheus exporters | `pg-exporter:9187`, `mysqld-exporter:9104`, `mariadb-exporter:9104`, `mongodb-exporter:9216` |
+| `monitoring` | Prometheus, scraping those exporters and evaluating `config/prometheus/rules.yml` | `<release>-prometheus:9090` |
+
+`make up` reads each pooler's image, port, bootstrap and settings from the
+engine's descriptor and its Compose service, as `gen-compose` does, and points
+it at the engine's Service; with `ha`, `pg-pooler` follows the primary through
+`pg`. The pgBouncer and `dbpantry-cli` images (MongoDB's exporter) are built
+here and loaded into kind like the engines'. Passwords stay in files: each
+exporter reads its own as it starts.
+
+ProxySQL copies the server's users when it starts, so after `project new` or a
+password rotation, `dbpantry pooler sync mysql` restarts its Deployment
+(`kubectl rollout restart`) to copy them again. pgBouncer looks each login up and
+needs nothing.
+
+Prometheus keeps its data in an `emptyDir`; set `MDB_K8S_PROMETHEUS_STORAGE=10Gi`
+for a claim. `MDB_PROMETHEUS_RETENTION` and `MDB_PROMETHEUS_SCRAPE_INTERVAL` work
+as under Compose. Cassandra's metrics come from an agent in its own image and
+are not on Kubernetes yet; `make up` says so.
+
+## An Ingress for the UIs
+
+Set a host for each UI that should be reachable from outside, and `make up`
+renders one Ingress for them:
+
+```bash
+# .env
+MDB_K8S_INGRESS_HOST_PGADMIN=pgadmin.db.example.com
+MDB_K8S_INGRESS_HOST_PROMETHEUS=prometheus.db.example.com
+#MDB_K8S_INGRESS_HOST_ADMINER=...  MDB_K8S_INGRESS_HOST_PHPMYADMIN=...
+MDB_K8S_INGRESS_CLASS=nginx
+MDB_K8S_INGRESS_CONTROLLER_NAMESPACE=ingress-nginx
+```
+
+For TLS, set `MDB_K8S_INGRESS_TLS_SECRET` to the name of a `kubernetes.io/tls`
+Secret covering the hosts, or let your controller's certificate annotations
+provide one.
+
+Only a UI that runs gets a rule, and no database or pooler ever does. A second
+NetworkPolicy opens just those pods to the controller's namespace. Basic auth,
+IP allow lists and certificates are your controller's: put its annotations
+(`ingress.annotations`, for example ingress-nginx's `auth-type` and
+`auth-secret`, or cert-manager's `cluster-issuer`) in an `MDB_K8S_VALUES` file.
+The UIs carry their own logins as well (pgAdmin's server mode).
 
 ## Reaching the databases
 
@@ -289,13 +343,13 @@ The Services are `ClusterIP`. Set `service.type: LoadBalancer` in an
 
 ## Differences from Compose
 
-- **Not on Kubernetes yet:** the poolers, Caddy and the exporters (the
-  `metrics` and `monitoring` profiles). `make up` names any profile it skips. HA and
-  scheduled backups are covered above. `make pitr` restore and `make upgrade` need the
-  Compose backend and refuse to run here.
-- **No Ingress.** The database protocols are not HTTP, so an Ingress cannot
-  carry them; use a Service of type LoadBalancer, or a TCP route in your
-  gateway.
+- **No Caddy.** An optional Ingress fronts the UIs and Prometheus instead
+  ([above](#an-ingress-for-the-uis)). Cassandra's metrics are not deployed.
+  `make up` names any profile it skips. `make pitr` restore and `make upgrade`
+  need the Compose backend and refuse to run here.
+- **No Ingress for the databases.** Their protocols are not HTTP, so an
+  Ingress cannot carry them; use a Service of type LoadBalancer, or a TCP route
+  in your gateway.
 - **No `nofile` ulimit.** Kubernetes cannot set per-container ulimits.
   `MDB_MYSQL_NOFILE` and `MDB_MARIADB_NOFILE` take effect only where the
   container runtime's default allows it; raise the node or runtime default if

@@ -1,6 +1,6 @@
 # Open follow-ups
 
-What has not been verified yet, what is left for later, and how to close each item. Updated 2026-11-25. Planned work is on the [roadmap](../roadmap.md).
+What has not been verified yet, what is left for later, and how to close each item. Updated 2026-12-02. Planned work is on the [roadmap](../roadmap.md).
 
 ## Not verified yet
 
@@ -8,8 +8,9 @@ What has not been verified yet, what is left for later, and how to close each it
 |---|---|---|
 | Windows (`dbpantry.exe`) | The hand-off to the Linux `dbpantry` inside WSL 2 is covered by unit tests and a cross-build only; no Windows machine ran it | On Windows 11 with WSL 2 and the Linux binary in `~/.local/bin`: `dbpantry.exe version`, `dbpantry.exe up`, and `dbpantry.exe dashboard` opening in a Windows browser ([windows](../runbooks/windows.md)) |
 | FreeBSD | The binary builds for amd64 and arm64; it has never been run | Run it with bash and Podman on FreeBSD |
-| Incus beyond PostgreSQL | With a separate home, the `pg` profile was run once (2026-11-24/25); `make status` and `make logs` were not repeated in that run. Other engines, HA and PITR have never run on Incus | Repeat the separate-home run with `status`, `logs` and the other profiles ([Incus](../guides/incus.md)) |
-| CloudNativePG password rotation (check 61) | Skipped by `make verify` without a Kubernetes cluster | Run `make verify CHECKS=61` against a kind cluster with the CNPG operator ([Kubernetes](../guides/kubernetes.md)) |
+| Incus beyond PostgreSQL and MariaDB | On 2026-12-02 `pg,ui` and `mariadb` passed `up`, `status`, `logs`, `backup` and `down` on Incus (after the `USER 0` fix, check 113). Cassandra, HA, PITR and a separate home have not run there | Run them as in [Incus](../guides/incus.md) |
+| MySQL on Incus | With `USER 0` its volume is created, but the container never becomes healthy: the official entrypoint loops running `chown` over files under `/dev` ("Operation not permitted"), which suggests its data-directory lookup comes back empty there; MariaDB, from the same family, starts | Reproduce on Incus with the entrypoint traced (`bash -x`), find what `mysql_get_config datadir` returns, then a failing check and the fix |
+| MongoDB's password file on Linux hosts | The upstream entrypoint drops to the `mongodb` user (uid 999) before reading `MONGO_INITDB_ROOT_PASSWORD_FILE`, while `init` writes it 0600 in a 0700 `secrets/` owned by the operator. On Incus MongoDB stopped with "Permission denied" on that file (2026-12-02); Docker Desktop and OrbStack ignore the permissions, so it never showed on a Mac, and Docker on a Linux host most likely fails the same way | A failing check first, then pgAdmin's pattern: the file 0644 and mounted as a Compose secret, with `init` migrating existing homes (design.md D-129) |
 | `certs trust` in a real trust store | Every platform (macOS keychain, Linux system and NSS stores, Windows user store under WSL) is covered by check 92 against stub tools only; the UIs' certificates were verified against the web CA on the demo, but no real store has had the root added yet | Run `dbpantry certs trust` on macOS, Ubuntu, Fedora and WSL 2, then open a UI in a browser with no warning ([getting started](../guides/getting-started.md)) |
 | The release workflow | The shared `go-release.yml` and the provenance attestation are proven only on GitHub, at the first tag (design.md D-110) | Push the first `vX.Y.Z-rc.N` tag and check `gh attestation verify` against its assets |
 | CI on the latest changes | GitHub Actions did not start jobs from #45 on, so the work since `main` at `f8c0d69` has been verified locally only (full `make verify`: 86 passed, 1 skipped) | The first CI run of the pull request that carries it |

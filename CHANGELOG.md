@@ -34,6 +34,15 @@ waiving them.
   at once.
 
 ### Added
+- **Poolers, exporters, Prometheus and an optional Ingress on Kubernetes** (design.md D-130). The `pooler`,
+  `metrics` and `monitoring` profiles now deploy pgBouncer and ProxySQL (`pg-pooler`, `mysql-pooler`,
+  `mariadb-pooler`), the Prometheus exporters and Prometheus, configured from the engine descriptors and on the
+  Compose pins. `MDB_K8S_INGRESS_HOST_*` renders an Ingress for the UIs and Prometheus (never a database), with
+  a NetworkPolicy that opens only those pods to `MDB_K8S_INGRESS_CONTROLLER_NAMESPACE`. `pooler sync` works on
+  Kubernetes as a rollout restart. Cassandra's metrics are not deployed there yet. Checks 111 and 112. `make up`
+  passes the profiles expanded (`pg-pooler`, `pg-metrics`); helm-values folds them back.
+- **Checks 109 to 112 run the chart's UIs, restore checks, poolers and exporters on a real cluster**, or render
+  them without one (design.md D-129, D-130).
 - **A PostgreSQL project can have a creator role** (design.md D-124): `make new-project … CREATOR=1`
   (`dbpantry project new --creator`) adds `<name>_user_creator`, which logs in and creates databases
   and roles and is not a superuser, with its own password file. `endpoints --project` reports it as
@@ -422,6 +431,24 @@ waiving them.
   maintained menu. Each still runs through `MDB_<ENGINE>_BASE_IMAGE`, unsupported.
 
 ### Fixed
+- **Every scheduled backup and restore check on Kubernetes failed at its first line** (design.md D-129): the
+  bundle they run from was a hand-written list that lacked `age-lib.sh`, `verify-backups` and `alert`. It is now
+  derived from what the scripts source and run (check 110). The restore check then could not unpack it (no
+  `CHOWN`), its throwaway PostgreSQL got a `/dev/shm` of 256 millibytes from `MDB_PG_SHM=256m`, and restoring
+  the globals dump replaced that server's password with the source's, locking the check out; all fixed (checks
+  102, 103).
+- **`verify-backups` verified one dump per engine, picked by file name**, so a backup holding `app` and `postgres`
+  restored only `postgres`, usually empty, and reported that nothing was proven. It now restores the latest set,
+  the newest dump of each database, as the spec says (design.md D-129, check 103).
+- **A backup of an engine that was not running succeeded** for MySQL and MariaDB, logging "no user databases to
+  dump" with no `backup.failed` alert. It now fails and says the engine was not reachable (check 114).
+- **MySQL, MariaDB, Cassandra and Patroni could not start on Incus**: their images set `USER root` by name, which
+  Incus cannot resolve when it sets a volume's owner. They set `USER 0` (check 113). Rebuild them with
+  `make build`.
+- **pgAdmin crash-looped on Kubernetes** ("Operation not permitted"): its Python needs `NET_BIND_SERVICE`, which
+  the chart dropped. The UIs also had no readiness probe, so `make up` returned before they answered (check 101).
+- **Check 27 could not run on a machine whose own PostgreSQL holds 5432 or whose AirPlay Receiver holds 7000**,
+  and it stopped the operator's stack. It now runs the HA failover on a scratch stack of its own (D-129).
 - **`dbpantry fixture up` printed a log line per step carrying its whole environment**, and failed with a 600-character
   error repeating it. It now draws the same quiet step screen as `up`: one line per step, and a failed step's own
   output (D-128).
