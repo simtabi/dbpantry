@@ -65,8 +65,10 @@ vinfo "container stopped in ${elapsed}s with a client still connected"
 exit_code="$(mdb_ctr inspect -f '{{.State.ExitCode}}' "$name" 2>/dev/null || echo unknown)"
 vinfo "exit code $exit_code"
 
+# Matched in the shell, not with `| grep -q`: under pipefail an early-exiting
+# grep can read a present line as missing (check 118).
 shutdown_logs="$(mdb_ctr logs "$name" 2>&1 | tail -30)"
-printf '%s' "$shutdown_logs" | grep -qi 'shutting down' \
+[[ "${shutdown_logs,,}" == *'shutting down'* ]] \
     || vfail "no clean shutdown message; PostgreSQL was likely killed"
 
 # --- the proof: next boot must not perform crash recovery ---------------------
@@ -79,8 +81,10 @@ mdb_ctr run -d --name "$name2" -e POSTGRES_PASSWORD="${TW_VERIFY}" \
 
 wait_ready 60 "postgres to accept connections after restart" mdb_ctr exec "$name2" pg_isready -U postgres
 
-if mdb_ctr logs "$name2" 2>&1 | grep -qiE 'database system was not properly shut down|automatic recovery in progress'; then
-    mdb_ctr logs "$name2" 2>&1 | grep -iE 'not properly shut down|recovery in progress' >&2
+# Captured first: with `logs | grep -q` a crash-recovery line could be read as
+# absent, and this check would pass on the very failure it exists to catch.
+restart_logs="$(mdb_ctr logs "$name2" 2>&1)"
+if grep -iE 'database system was not properly shut down|automatic recovery in progress' <<<"$restart_logs" >&2; then
     vfail "the previous shutdown was unclean: next boot ran crash recovery (D-09)"
 fi
 
