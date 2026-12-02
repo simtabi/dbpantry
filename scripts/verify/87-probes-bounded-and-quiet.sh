@@ -35,9 +35,11 @@ vinfo "all $n psql conninfo strings carry a connect_timeout"
 # A variable filled from the operator's secrets/ must not reach a command line.
 # shellcheck disable=SC2016  # a literal $( and $MDB_ROOT in the pattern
 # Read either way the scripts read one: tr -d '\n' < … or cat …, from the
-# checkout (MDB_ROOT) or the instance home (MDB_HOME). scripts/upgrade's
-# `root_pw="$(cat "$MDB_HOME/secrets/…")"` went unseen until 2026-12-01.
-secret_read='([a-z_]+)="\$\((tr -d .\\n. <|cat) "\$(MDB_ROOT|MDB_HOME)/secrets/'
+# checkout (MDB_ROOT), the instance home (MDB_HOME) or a check's scratch home
+# (SCRATCH_HOME). scripts/upgrade's `root_pw="$(cat "$MDB_HOME/secrets/…")"`
+# went unseen until 2026-12-01, and check 27's read went unseen when it moved
+# to a scratch stack (2026-12-02), which left this scan inspecting nothing.
+secret_read='([a-z_]+)="\$\((tr -d .\\n. <|cat) "\$(MDB_ROOT|MDB_HOME|SCRATCH_HOME)/secrets/'
 leaks=0 checked=0
 for f in "${files[@]}"; do
     [[ "$f" == scripts/verify/87-* ]] && continue

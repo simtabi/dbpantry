@@ -57,6 +57,19 @@ grep -B1 -A4 'name: server' <<<"$job" | grep -q 'restartPolicy: Always' \
 grep -A1 'name: POSTGRES_PASSWORD_FILE' <<<"$job" | grep -q '/run/verify/password' || vfail "the throwaway server does not read the generated password"
 grep -q 'medium: Memory' <<<"$job" || vfail "the throwaway password is not on a memory volume"
 grep -q 'scripts/verify-backups --engine pg' <<<"$job" || vfail "the check does not run scripts/verify-backups --engine pg"
+# The check's container drops every capability, so tar, running as root,
+# cannot give the unpacked files the owner they had in the bundle: it failed
+# the job with "Cannot change ownership" on its first run on a cluster
+# (2026-12-02, check 109). It must keep the files as its own.
+grep -q 'tar --no-same-owner -xf /mdb-bundle/bundle.tar' <<<"$job" \
+    || vfail "the restore check unpacks the bundle with tar's default ownership, which a container with no CHOWN refuses"
+# /dev/shm sized as the engine's is, from a Compose size: helm-values passes
+# MDB_PG_SHM through as written (256m), which Kubernetes reads as 256
+# millibytes, so the throwaway server's initdb failed with "could not resize
+# shared memory segment ... No space left on device" (check 109, 2026-12-02).
+helm template r "$chart" "${base[@]}" --set engines.pg.shm=256m >"$tmp/shm.yaml" 2>/dev/null || vfail "helm template (shm) failed"
+doc "$tmp/shm.yaml" r-verify-backup-pg | grep -A3 'name: shm$' | grep -q 'sizeLimit: 256Mi' \
+    || vfail "the restore check's /dev/shm takes MDB_PG_SHM=256m as 256 millibytes, not 256Mi"
 grep -A1 'name: MDB_VERIFY_SERVER' <<<"$job" | grep -q 'value: local' || vfail "the check is not told the server is in its own pod"
 grep -A1 'name: PGHOST' <<<"$job" | grep -q '127.0.0.1' || vfail "the check does not reach the throwaway server on localhost"
 grep -q 'claimName: r-backups-pg' <<<"$job" || vfail "the check does not read pg's backup claim"

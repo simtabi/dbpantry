@@ -24,6 +24,14 @@ do on Compose.
 > `mdb` on the default subnet with `secrets/` and `certs/` from the kit; the backend now passes
 > `--env-file`, `--os-env` and `-p` (check 58). `make status` and `make logs` were not repeated in that
 > run.
+>
+> **Again on 2026-12-02**, from `main` at `10624b0` on Ubuntu 26.04 (arm64) with Incus 7.0.2 (Zabbly
+> `lts-7.0`) and incus-compose 1.4.2, Podman as the builder: `make up PROFILES=pg,ui` with every service
+> healthy, then `make status`, `make logs`, `make backup` and `make down`, all passed, and the stack came back
+> by itself when the VM restarted. **MariaDB** then passed the same five steps, once its image said `USER 0`
+> (below). **MySQL** gets past the same error but never becomes healthy: its entrypoint loops trying to `chown`
+> files under `/dev`. **MongoDB** stops with "Permission denied" on its password file. FerretDB is not built yet.
+> MySQL and MongoDB are open [follow-ups](../reference/follow-ups.md).
 
 ## Requirements
 
@@ -58,6 +66,11 @@ do on Compose.
   `colima start --runtime incus`. Remove it with `colima delete`.
 
 ## Use
+
+Set the backend before `make init`, or init's `check-env` applies Compose's
+rootless-Podman rule and refuses the default Caddy ports below 1024, which do
+not apply on Incus (seen 2026-12-02): `MDB_BACKEND=incus make init`, or add the
+line to `.env` and run `make check-env` again.
 
 ```bash
 # .env
@@ -101,13 +114,29 @@ Measured on the 2026-11-04 run. Each one is pinned by check 58.
 | Volumes are named `vol-<name>` (`vol-pg-data`, `vol-pg-pitr`) | `make destroy` treats `*-pitr` as a recovery volume, as it does `*_pitr` on Compose |
 | Changing a published port on a running stack is not applied to an existing instance | `make down` then `make up` |
 | Ports are proxy devices, not the build runtime's | check-env's rootless low-port rule applies on Compose only; collisions are still checked on every backend |
+| A new storage volume's owner comes from the image's `USER`, and a native Incus image cannot resolve a name ("no such user or group in the image") | the engine images set `USER 0`, never `USER root` (check 113) |
+| A built image is kept, in the project and in `incus-compose-cache`, and reused by later `up`s even after its Dockerfile changes | after `make build` or a dbpantry upgrade, delete the old ones so `up` rebuilds them (below) |
+
+To make `up` rebuild an image (here MySQL's) after an upgrade:
+
+```bash
+incus image list --project mdb                     # find its fingerprint
+incus image delete <fingerprint> --project mdb
+incus image delete <fingerprint> --project incus-compose-cache
+podman rmi localhost/dbpantry-mysql:8.4            # or docker rmi
+```
 
 ## Not known yet
 
 - Whether the Compose hardening keys (`cap_drop`, `security_opt`, `ulimits`,
   `shm_size`) are all honoured; incus-compose's compatibility matrix is the
   reference. Incus-specific limits go in `x-incus` blocks.
-- The engines other than PostgreSQL, the HA topology and PITR on Incus.
+- MySQL, MongoDB, Cassandra, the HA topology and PITR on Incus. MySQL's
+  entrypoint loops on `chown` under `/dev`; MongoDB stops with "Permission
+  denied" on its password file, which the upstream image reads as uid 999
+  ([follow-ups](../reference/follow-ups.md)).
+- incus-compose waits at most two minutes for a service's health check, a
+  limit it does not let a caller raise.
 - `make status` asks for every profile, so incus-compose warns about the
   images, volumes and instances of profiles that are not running before it
   prints the table. The table is right; the warnings are noise.

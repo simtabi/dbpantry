@@ -1,0 +1,276 @@
+{{- /*
+Exporters for the metrics profile and Prometheus for the monitoring profile
+(design.md D-130), as docker-compose.yml runs them: the same images, the same
+names (so the scrape targets are the same), each password read from its file
+as the container starts. ClusterIP only.
+*/}}
+{{- $root := . }}
+{{- $targets := list }}
+{{- if .Values.metrics.enabled }}
+{{- range $eng, $x := .Values.metrics.exporters }}
+{{- $e := index $root.Values.engines $eng }}
+{{- if and $e $e.enabled }}
+{{- $name := $x.name }}
+{{- $ctx := dict "root" $root "name" $name }}
+{{- $engSvc := include "dbpantry.svcname" (dict "root" $root "name" $eng) }}
+{{- $svc := include "dbpantry.svcname" $ctx }}
+{{- $targets = append $targets (dict "job" $eng "target" (printf "%s:%v" $svc $x.port)) }}
+{{- $image := $x.image }}
+{{- if $x.tag }}
+{{- $image = printf "%s/%s:%s" $root.Values.global.imageRegistry $x.image (toString $x.tag) }}
+{{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $svc }}
+  labels:
+    {{- include "dbpantry.labels" $ctx | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "dbpantry.selector" $ctx | nindent 4 }}
+  ports:
+    - name: metrics
+      port: {{ $x.port }}
+      targetPort: metrics
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $root.Release.Name }}-{{ $name }}
+  labels:
+    {{- include "dbpantry.labels" $ctx | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "dbpantry.selector" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "dbpantry.labels" $ctx | nindent 8 }}
+    spec:
+      serviceAccountName: {{ include "dbpantry.serviceAccountName" $root }}
+      automountServiceAccountToken: false
+      {{- with $root.Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $root.Values.global.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $root.Values.global.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: exporter
+          image: {{ $image | quote }}
+          imagePullPolicy: {{ $root.Values.global.imagePullPolicy }}
+          securityContext:
+            # As under Compose: root with every capability dropped but
+            # DAC_READ_SEARCH, to read (not write) the 0400 password file.
+            runAsUser: 0
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+              add: [DAC_READ_SEARCH]
+          {{- if eq $eng "pg" }}
+          env:
+            # sslmode=require: PostgreSQL's TLS is always on (design.md D-75).
+            - name: DATA_SOURCE_URI
+              value: {{ printf "%s:%v/postgres?sslmode=require" $engSvc $e.port | quote }}
+            - name: DATA_SOURCE_USER
+              value: postgres
+            - name: DATA_SOURCE_PASS_FILE
+              value: /run/secrets/pg_superuser_password.txt
+          {{- else if or (eq $eng "mysql") (eq $eng "mariadb") }}
+          # mysqld_exporter has no *_FILE variable (design.md D-115): the shell
+          # reads the file into the exporter's own environment as it starts.
+          command:
+            - sh
+            - -c
+            - {{ printf "MYSQLD_EXPORTER_PASSWORD=\"$(cat /run/secrets/%s_root_password.txt)\" exec /bin/mysqld_exporter --mysqld.address=%s:%v --mysqld.username=root" $eng $engSvc $e.port | quote }}
+          {{- else if eq $eng "mongodb" }}
+          command:
+            - sh
+            - -c
+            - {{ printf "MONGODB_PASSWORD=\"$(cat /run/secrets/mongodb_root_password.txt)\" exec mongodb_exporter --mongodb.uri=mongodb://%s:%v/admin --collect-all --web.listen-address=:%v" $engSvc $e.port $x.port | quote }}
+          env:
+            - name: MONGODB_USER
+              value: {{ (index $e.env "MONGO_INITDB_ROOT_USERNAME") | default "root" | quote }}
+          {{- end }}
+          ports:
+            - name: metrics
+              containerPort: {{ $x.port }}
+          readinessProbe:
+            httpGet:
+              path: /metrics
+              port: metrics
+            periodSeconds: 15
+          {{- with $root.Values.metrics.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: secrets
+              mountPath: /run/secrets
+              readOnly: true
+      volumes:
+        - name: secrets
+          secret:
+            secretName: {{ $root.Values.global.secretName }}
+            defaultMode: 0400
+{{- end }}
+{{- end }}
+{{- end }}
+{{- if .Values.monitoring.enabled }}
+{{- $m := .Values.monitoring }}
+{{- $ctx := dict "root" $root "name" "prometheus" }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $root.Release.Name }}-prometheus
+  labels:
+    {{- include "dbpantry.labels" $ctx | nindent 4 }}
+data:
+  # The scrape config scripts/gen-prometheus writes under Compose: one job per
+  # enabled engine with an exporter here, so none is ever reported down for
+  # not being deployed.
+  prometheus.yml: |
+    global:
+      scrape_interval: {{ $m.scrapeInterval }}
+      evaluation_interval: {{ $m.scrapeInterval }}
+    rule_files:
+      - /etc/prometheus/rules.yml
+    scrape_configs:
+    {{- range $t := $targets }}
+      - job_name: {{ $t.job }}
+        static_configs:
+          - targets: [{{ $t.target | quote }}]
+    {{- else }}
+      []
+    {{- end }}
+  rules.yml: |
+{{- if $m.rules }}
+{{ $m.rules | indent 4 }}
+{{- else }}
+    groups: []
+{{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $root.Release.Name }}-prometheus
+  labels:
+    {{- include "dbpantry.labels" $ctx | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "dbpantry.selector" $ctx | nindent 4 }}
+  ports:
+    - name: http
+      port: 9090
+      targetPort: http
+{{- if $m.storage }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $root.Release.Name }}-prometheus
+  labels:
+    {{- include "dbpantry.labels" $ctx | nindent 4 }}
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with $root.Values.global.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ $m.storage }}
+{{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $root.Release.Name }}-prometheus
+  labels:
+    {{- include "dbpantry.labels" $ctx | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "dbpantry.selector" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "dbpantry.labels" $ctx | nindent 8 }}
+      annotations:
+        # Restarted when its config or rules change, as under Compose.
+        dbpantry.io/config-hash: {{ printf "%v%v" $targets $m.rules | sha256sum | trunc 16 }}
+    spec:
+      serviceAccountName: {{ include "dbpantry.serviceAccountName" $root }}
+      automountServiceAccountToken: false
+      {{- with $root.Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+        # The image's own user; the volume becomes writable by it.
+        runAsUser: 65534
+        runAsGroup: 65534
+        fsGroup: 65534
+      containers:
+        - name: prometheus
+          image: {{ $m.image | quote }}
+          imagePullPolicy: {{ $root.Values.global.imagePullPolicy }}
+          args:
+            - --config.file=/etc/prometheus/prometheus.yml
+            - --storage.tsdb.path=/prometheus
+            - {{ printf "--storage.tsdb.retention.time=%s" $m.retention | quote }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          ports:
+            - name: http
+              containerPort: 9090
+          readinessProbe:
+            httpGet:
+              path: /-/ready
+              port: http
+            periodSeconds: 15
+          {{- with $m.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/prometheus
+              readOnly: true
+            - name: data
+              mountPath: /prometheus
+      volumes:
+        - name: config
+          configMap:
+            name: {{ $root.Release.Name }}-prometheus
+        - name: data
+          {{- if $m.storage }}
+          persistentVolumeClaim:
+            claimName: {{ $root.Release.Name }}-prometheus
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+{{- end }}

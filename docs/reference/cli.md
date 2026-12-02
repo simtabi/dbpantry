@@ -125,7 +125,7 @@ These follow the table dbpantry shares with mesobia (refactor plan §7). Codes 2
 | `data import\|export` | `scripts/transfer` | `import`, `export` |
 | `upgrade --engine --from --to [--confirm]` | `scripts/upgrade` | `upgrade` |
 | `ha status\|failover\|reinit` | `scripts/ha` | `ha-status`, `ha-failover`, `ha-reinit` |
-| `pooler sync ENGINE` | restarts the engine's pooler when it mirrors credentials at start | none |
+| `pooler sync ENGINE` | restarts the engine's pooler when it mirrors credentials at start (a rollout restart on Kubernetes) | none |
 | `certs init\|renew\|trust\|untrust` | `scripts/certs`, `scripts/certs-renew`, `scripts/certs --trust\|--untrust` | `certs`, `certs-renew`, `certs-trust`, `certs-untrust` |
 | `secrets pull` | `scripts/secrets-pull`: fill `secrets/` from the references in `secrets.refs`; exit 3 when a store value differs from its file ([secret stores](../guides/secret-stores.md)) | `secrets-pull` |
 | `secrets rotate [--yes] [--confirm ROTATE] [--engine pg\|mysql\|mariadb]` | `scripts/rotate-secrets [--engine E]`, then `pooler sync` (only E's pooler with `--engine`) | `rotate-secrets` |
@@ -141,7 +141,7 @@ Each engine's client and the way it signs in live in its family's `hook_client` 
 
 ### Pooler sync
 
-ProxySQL cannot look a credential up when a client logs in. It copies the server's password verifiers when it starts, so a user that `project new` creates, or a password that `secrets rotate` changes, cannot log in through it until it copies them again. `pooler sync ENGINE` restarts the pooler when its descriptor names `MDB_ENGINE_POOLER_BOOTSTRAP` and the pooler is running. pgBouncer looks credentials up on every login, so it is never restarted. `project new` and `secrets rotate` sync afterwards (refactor plan §14, N8). This needs the Compose backend.
+ProxySQL cannot look a credential up when a client logs in. It copies the server's password verifiers when it starts, so a user that `project new` creates, or a password that `secrets rotate` changes, cannot log in through it until it copies them again. `pooler sync ENGINE` restarts the pooler when its descriptor names `MDB_ENGINE_POOLER_BOOTSTRAP` and the pooler is running. pgBouncer looks credentials up on every login, so it is never restarted. `project new` and `secrets rotate` sync afterwards (refactor plan §14, N8). It works on the Compose backend and, as a `kubectl rollout restart` of the pooler's Deployment, on Kubernetes (design.md D-130).
 
 ## Not in phase 2
 

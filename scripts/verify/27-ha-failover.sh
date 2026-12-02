@@ -22,6 +22,11 @@ need_file "$MDB_ROOT/docker-compose.yml"
 # the descriptors now and is called pg-pooler, and the pgBouncer image has no
 # psql in it anyway. Using the engine image with --entrypoint psql bypasses its
 # s6 entrypoint, which would otherwise wrap every result in supervision logging.
+# The port is HAProxy's port INSIDE the network (5432 writes, 5433 reads), which
+# compose.ha.yml fixes; MDB_HAPROXY_WRITE_PORT and _READ_PORT move only the host
+# side of the mapping. This used to pass the host port, so moving it off a port
+# the host already held (a local PostgreSQL on 5432) sent the probe to a port
+# HAProxy does not listen on.
 psql_via_haproxy() {
     local port="$1" sql="$2" net pw
     # The exact compose network, not a substring search. Matching anything
@@ -29,13 +34,13 @@ psql_via_haproxy() {
     # check (mdb-verify-pool-net-NNNN), where no service resolves -- so every
     # probe failed with "could not translate host name", and the check reported
     # that the write port was not routing when it had never been reached.
-    net="$(mdb_project_name)_net"
+    net="${SCRATCH_PROJECT}_net"
     # The superuser password, not an anonymous connection. pg_hba is
     # scram-sha-256 for every host rule -- check 30 fails the build if it ever
     # is not -- so a passwordless attempt is refused, and the check then reads
     # as "the write port does not route to a primary" when the routing was
     # fine all along.
-    pw="$(tr -d '\n' < "$MDB_ROOT/secrets/pg_superuser_password.txt" 2>/dev/null)"
+    pw="$(tr -d '\n' < "$SCRATCH_HOME/secrets/pg_superuser_password.txt" 2>/dev/null)"
     # The value reaches the container from the environment (-e NAME), never
     # the command line, where the process list would show the operator's
     # superuser password (check 87).
@@ -51,7 +56,7 @@ psql_via_haproxy() {
 # superuser, whose verifier pgbouncer.get_auth() refuses by design.
 psql_via_pooler() {
     local sql="$1" net
-    net="$(mdb_project_name)_net"
+    net="${SCRATCH_PROJECT}_net"
     mdb_ctr run --rm --network "$net" \
         -e PGPASSWORD="${TW_APP}" \
         --entrypoint psql "$(image_name pg)" \
@@ -60,75 +65,47 @@ psql_via_pooler() {
 }
 
 budget="$(env_get MDB_HA_FAILOVER_BUDGET 30)"
+cd "$MDB_ROOT" || exit 1
 
 # PROFILES=ha, not pg,ha.
 #
 # HA REPLACES the standalone engine rather than joining it: HAProxy owns the
 # PostgreSQL port and routes it to whichever Patroni node is leader. Asking for
-# both binds 5432 twice, which check-env now refuses outright. Nothing below
-# asserts anything about the standalone pg service, so it was never needed --
-# it was in the profile list from before the HA services existed.
-# Start from empty state. Patroni's cluster-wide settings (ttl, loop_wait) are
-# written into etcd by whoever bootstraps FIRST and are never re-read from the
-# config file afterwards, so a leftover etcd volume silently pins the timings
-# from an earlier run -- a failover budget can then fail for a value nobody can
-# find in the repository. Inheriting a half-broken cluster from a previous run
-# would also make this check's result depend on the one before it.
-make down >/dev/null 2>&1 || true
+# both binds 5432 twice, which check-env now refuses outright.
 #
-# The NODE data volumes go too, not just etcd's. Clearing one and not the other
-# is worse than clearing neither: etcd loses all history while the nodes keep a
-# data directory from a previous timeline, so the replicas try to follow a
-# leader whose past they no longer share. They then fall back to archive
-# recovery, sit at "waiting for WAL to become available", and report tens of
-# megabytes of lag that never closes -- which reads as a replication bug rather
-# than as leftovers from the previous run.
-#
-# Those volumes are the CHECK's, never the operator's: this used to remove
-# <project>_patroni*_data and <project>_etcd*_data for whatever project .env
-# named, which on a machine running a real HA stack is its data. The `make down`
-# above still stops the operator's stack (it holds the ports HAProxy needs);
-# from here on the check runs in a project of its own, and lib.sh refuses to
-# remove any volume without the test prefix.
-use_test_project
-_pgv="$(env_get MDB_PG_VERSION 17)"
-for _v in etcd1_data etcd2_data etcd3_data \
-          "patroni1_pg${_pgv}_data" "patroni2_pg${_pgv}_data" "patroni3_pg${_pgv}_data"; do
-    remove_test_volumes "$(mdb_project_name)_${_v}"
-    track_volume "$(mdb_project_name)_${_v}"
-done
-
-# Registered BEFORE the boot, not after. A cleanup registered on the line
-# following `mdb_up` never runs when the boot itself fails -- and a FAILED
-# boot is exactly when containers are left behind. Check 27's half-started
-# HA stack kept haproxy on 5432, so check 28 then failed its port pre-flight
-# and reported a port collision that had nothing to do with its subject.
-add_cleanup 'make down'
+# A scratch stack of its own (design.md D-129), not the operator's project.
+# This check used to stop the operator's stack and boot the HA profile with
+# the checkout's .env, so HAProxy published the host's 5432, 5433 and 7000:
+# on a machine whose own PostgreSQL holds 5432 (Postgres.app, Homebrew) or
+# whose AirPlay Receiver holds 7000 (macOS) it could not run at all. The
+# scratch stack moves every host port to a free high one, has its own subnet,
+# secrets and volumes, and starts empty -- so Patroni's settings in etcd and
+# the nodes' data directories are this run's own (a leftover etcd volume once
+# pinned timings from an earlier run, and nodes from an older timeline sat at
+# "waiting for WAL"), and the operator's stack is never stopped.
+scratch_stack "ha,pooler"
+# compose says only "container mdb-patroniN is unhealthy", which is the one
+# fact that does not narrow anything down -- and N moves between runs, which
+# reads as a flaky node. Patroni says exactly why in its own log, so print it:
+# locally the same symptom was "password authentication failed for user
+# postgres", a replica that had cloned a data directory predating the current
+# secrets, and nothing in compose's output hinted at credentials.
 # `pooler` too: the HA pooler is part of what has to survive a failover.
-if ! mdb_up PROFILES=ha,pooler; then
-    # compose says only "container mdb-patroniN is unhealthy", which is the one
-    # fact that does not narrow anything down -- and N moves between runs, which
-    # reads as a flaky node. Patroni says exactly why in its own log, so print
-    # it: locally the same symptom was "password authentication failed for user
-    # postgres", a replica that had cloned a data directory predating the
-    # current secrets, and nothing in compose's output hinted at credentials.
+if ! scratch_up PROFILES=ha,pooler; then
     for n in 1 2 3; do
-        c="$(mdb_project_name)-patroni${n}"
+        c="${SCRATCH_PROJECT}-patroni${n}"
         printf '      ----- %s -----\n' "$c" >&2
-        # The API tracebacks are noise: they are connection resets from the
-        # healthcheck probing a node that is not answering yet, one per probe.
-        # 40 lines, and only stack FRAMES filtered. The first version cut to 12
-        # and dropped everything that looked like Python, which left exactly
-        # "PatroniFatalException: Failed to bootstrap cluster" -- the assertion
-        # that bootstrap failed, with the initdb or post-bootstrap error that
-        # says WHY scrolled off above it.
+        # The API tracebacks are noise: connection resets from the healthcheck
+        # probing a node that is not answering yet. Only stack frames are
+        # filtered, so the initdb or post-bootstrap error that says WHY
+        # bootstrap failed stays in the 40 lines.
         mdb_ctr logs "$c" 2>&1 \
             | grep -viE '^ +File "|^\s+\^+\s*$|ConnectionResetError' \
             | tail -40 | sed 's/^/      /' >&2 || true
     done
     # The HA pooler too: compose names it unhealthy and nothing else.
     printf '      ----- pgbouncer -----\n' >&2
-    mdb_compose logs --tail 30 pgbouncer 2>&1 | sed 's/^/      /' >&2 || true
+    scratch_call mdb_compose logs --tail 30 pgbouncer 2>&1 | sed 's/^/      /' >&2 || true
     vfail "make up PROFILES=ha,pooler failed (each node's own log is above)"
 fi
 
@@ -140,9 +117,9 @@ fi
 # output that never appeared.
 # shellcheck disable=SC2016  # evaluated by the subshell, not here
 wait_for 240 "the Patroni cluster to converge on one leader" bash -c \
-    '[[ -n $(scripts/ha leader 2>/dev/null) ]]'
+    '[[ -n $(cd "$SCRATCH_DIR" && env -u COMPOSE_PROJECT_NAME MDB_RT_ROOT="$SCRATCH_DIR" scripts/ha leader 2>/dev/null) ]]'
 
-leader="$(scripts/ha leader 2>/dev/null || true)"
+leader="$(scratch_run scripts/ha leader 2>/dev/null || true)"
 [[ -n "$leader" ]] || vfail "could not identify the cluster leader"
 
 # Streaming, not merely present: a replica that exists but is not replicating
@@ -160,7 +137,7 @@ for (( i = 0; i < 180; i++ )); do
     # is the one that means it is connected to the primary and following it.
     # Accepting "running" would pass on exactly the degraded cluster this is
     # meant to catch.
-    streaming="$(scripts/ha roles 2>/dev/null \
+    streaming="$(scratch_run scripts/ha roles 2>/dev/null \
         | awk -F'\t' '$2 == "Replica" && $3 == "streaming"' | wc -l | tr -d ' ' || true)"
     streaming="${streaming:-0}"
     (( streaming >= 2 )) && break
@@ -173,7 +150,7 @@ vinfo "cluster converged: leader=$leader, replicas=$replicas"
 
 # etcd must have a real quorum. Section 21.2 is explicit that a two-node etcd
 # is worse than one node, so a 2-member cluster is a failure, not a warning.
-members="$(mdb_compose exec -T etcd1 etcdctl member list 2>/dev/null | grep -c . || echo 0)"
+members="$(scratch_exec etcd1 etcdctl member list 2>/dev/null | grep -c . || echo 0)"
 (( members >= 3 )) || vfail "etcd has $members member(s); section 21.2 requires a quorum of 3 minimum"
 vinfo "etcd quorum: $members members"
 
@@ -190,7 +167,7 @@ vinfo "etcd quorum: $members members"
 max_lag=1048576
 caught_up=0
 for (( i = 0; i < 180; i++ )); do
-    worst="$(mdb_compose exec -T patroni1 sh -c 'curl -s http://127.0.0.1:8008/cluster' 2>/dev/null \
+    worst="$(scratch_exec patroni1 sh -c 'curl -s http://127.0.0.1:8008/cluster' 2>/dev/null \
         | tr ',' '\n' | grep -oE '"lag": *[0-9]+' | grep -oE '[0-9]+' \
         | sort -n | tail -1 || true)"
     worst="${worst:-999999999}"
@@ -205,7 +182,7 @@ vinfo "replicas caught up (worst lag ${worst} bytes, limit ${max_lag})"
 # auth_query, which works only once the leader's callback has converged
 # pgbouncer.get_auth() -- the objects the Patroni image used to have no way to
 # create at all.
-psql_via_haproxy "${MDB_HAPROXY_WRITE_PORT:-5432}" \
+psql_via_haproxy 5432 \
     "DO \$\$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='poolha') THEN CREATE ROLE poolha LOGIN PASSWORD '${TW_APP}'; END IF; END \$\$" >/dev/null
 pooled=""
 for (( i = 0; i < 90; i++ )); do
@@ -218,15 +195,15 @@ done
 vinfo "HA pooler authenticates through auth_query and reaches the primary"
 
 # Write through the HAProxy write port, then kill the leader.
-mdb_compose exec -T haproxy sh -c 'true' >/dev/null 2>&1 || vfail "haproxy is not running"
+scratch_exec haproxy sh -c 'true' >/dev/null 2>&1 || vfail "haproxy is not running"
 
-mdb_compose kill "$leader" >/dev/null 2>&1 || vfail "could not kill the leader"
+scratch_call mdb_compose kill "$leader" >/dev/null 2>&1 || vfail "could not kill the leader"
 vinfo "killed leader $leader"
 
 start=$(date +%s)
 elected=""
 for (( i = 0; i < budget; i++ )); do
-    elected="$(scripts/ha leader 2>/dev/null || true)"
+    elected="$(scratch_run scripts/ha leader 2>/dev/null || true)"
     [[ -n "$elected" && "$elected" != "$leader" ]] && break
     sleep 1
 done
@@ -247,7 +224,7 @@ vinfo "new leader $elected elected in ${elapsed}s (budget ${budget}s)"
 # subshell, which cannot see psql_via_haproxy defined above.
 writable=""
 for (( i = 0; i < budget; i++ )); do
-    writable="$(psql_via_haproxy "${MDB_HAPROXY_WRITE_PORT:-5432}" \
+    writable="$(psql_via_haproxy 5432 \
         "SELECT NOT pg_is_in_recovery()")"
     [[ "$writable" == "t" ]] && break
     sleep 2
@@ -265,7 +242,7 @@ vinfo "write port follows the new leader"
 # cluster.
 in_recovery=""
 for (( i = 0; i < budget; i++ )); do
-    in_recovery="$(psql_via_haproxy "${MDB_HAPROXY_READ_PORT:-5433}" \
+    in_recovery="$(psql_via_haproxy 5433 \
         "SELECT pg_is_in_recovery()")"
     [[ "$in_recovery" == "t" ]] && break
     sleep 2

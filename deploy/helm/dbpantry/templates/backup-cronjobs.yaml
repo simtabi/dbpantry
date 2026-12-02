@@ -96,7 +96,7 @@ spec:
                 - |
                   set -euo pipefail
                   mkdir -p /tmp/mdb
-                  tar -xf /mdb-bundle/bundle.tar -C /tmp/mdb
+                  tar --no-same-owner -xf /mdb-bundle/bundle.tar -C /tmp/mdb
                   cd /tmp/mdb
                   # A new pod's network can lag its start by a second or two,
                   # and scripts/backup tries once: wait for the server first.

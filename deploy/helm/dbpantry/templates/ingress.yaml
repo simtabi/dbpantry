@@ -1,0 +1,94 @@
+{{- /*
+An optional Ingress for the UIs and Prometheus (design.md D-130): the cluster's
+ingress controller is the front door that Caddy is under Compose. A rule only
+for a host that is set and a backend that is deployed; never one for a
+database Service (D-64).
+*/}}
+{{- $root := . }}
+{{- $ing := .Values.ingress }}
+{{- if $ing.enabled }}
+{{- $rules := list }}
+{{- $mysqlFamily := or .Values.engines.mysql.enabled .Values.engines.mariadb.enabled }}
+{{- range $name, $host := $ing.hosts }}
+{{- if $host }}
+{{- $on := false }}
+{{- if eq $name "adminer" }}{{ $on = $root.Values.ui.enabled }}{{ end }}
+{{- if eq $name "phpmyadmin" }}{{ $on = and $root.Values.ui.enabled $mysqlFamily }}{{ end }}
+{{- if eq $name "pgadmin" }}{{ $on = and $root.Values.ui.enabled $root.Values.engines.pg.enabled }}{{ end }}
+{{- if eq $name "prometheus" }}{{ $on = $root.Values.monitoring.enabled }}{{ end }}
+{{- if $on }}
+{{- $port := 80 }}
+{{- if eq $name "prometheus" }}{{ $port = 9090 }}{{ end }}
+{{- $rules = append $rules (dict "host" $host "service" (printf "%s-%s" $root.Release.Name $name) "port" $port) }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- if $rules }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ $root.Release.Name }}-ui
+  labels:
+    {{- include "dbpantry.labels" (dict "root" $root "name" "ingress") | nindent 4 }}
+  {{- with $ing.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with $ing.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  {{- if $ing.tlsSecret }}
+  tls:
+    - secretName: {{ $ing.tlsSecret }}
+      hosts:
+        {{- range $r := $rules }}
+        - {{ $r.host | quote }}
+        {{- end }}
+  {{- end }}
+  rules:
+    {{- range $r := $rules }}
+    - host: {{ $r.host | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ $r.service }}
+                port:
+                  number: {{ $r.port }}
+    {{- end }}
+{{- end }}
+{{- if and $rules $root.Values.networkPolicy.enabled $ing.controllerNamespace }}
+---
+# The release's NetworkPolicy admits only its own namespace. Policies add up,
+# so this one lets the ingress controller reach the pods behind the rules
+# above, and nothing else: no engine, pooler or exporter.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $root.Release.Name }}-ingress
+  labels:
+    {{- include "dbpantry.labels" (dict "root" $root "name" "ingress") | nindent 4 }}
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/instance
+        operator: In
+        values: [{{ $root.Release.Name | quote }}]
+      - key: app.kubernetes.io/component
+        operator: In
+        values:
+          {{- range $r := $rules }}
+          - {{ trimPrefix (printf "%s-" $root.Release.Name) $r.service | quote }}
+          {{- end }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $ing.controllerNamespace | quote }}
+{{- end }}
+{{- end }}

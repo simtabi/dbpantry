@@ -24,6 +24,25 @@
 #   the backup profile           backup CronJobs (backup.*): MDB_BACKUP_SCHEDULE
 #                                (HHMM, daily) or MDB_K8S_BACKUP_SCHEDULE (cron),
 #                                MDB_TZ as the time zone
+#   the ui profile               the UIs (ui.*): MDB_PGADMIN_EMAIL
+#   the pooler profile           a pooler per enabled engine that has one
+#                                (poolers.*), from its descriptor's pooler
+#                                settings (MDB_ENGINE_POOLER_IMAGE, _PORT, _CMD,
+#                                _STATE_DIR, _BOOTSTRAP) and its Compose
+#                                service's environment (design.md D-130)
+#   the metrics profile          an exporter per enabled engine (metrics.*);
+#                                Cassandra's is not on Kubernetes yet
+#   the monitoring profile       Prometheus (monitoring.*): config/prometheus/
+#                                rules.yml, MDB_PROMETHEUS_RETENTION,
+#                                MDB_PROMETHEUS_SCRAPE_INTERVAL,
+#                                MDB_K8S_PROMETHEUS_STORAGE
+#   the Ingress                  for the UIs and Prometheus, on when a host is
+#                                set: MDB_K8S_INGRESS_HOST_ADMINER,
+#                                MDB_K8S_INGRESS_HOST_PHPMYADMIN,
+#                                MDB_K8S_INGRESS_HOST_PGADMIN,
+#                                MDB_K8S_INGRESS_HOST_PROMETHEUS,
+#                                MDB_K8S_INGRESS_CLASS, MDB_K8S_INGRESS_TLS_SECRET,
+#                                MDB_K8S_INGRESS_CONTROLLER_NAMESPACE
 #   every variable the engine's Compose service passes (its environment:
 #   block in compose.engines.yml), resolved the way Compose resolves it: the
 #   environment, then .env, then the ${VAR:-default} default. Empty values are
@@ -60,7 +79,7 @@ out=""
 while (( $# )); do
     case "$1" in
         -o) out="${2:?-o needs a file}"; shift 2 ;;
-        -h|--help) sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '2,48p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) printf 'helm-values: unknown argument: %s\n' "$1" >&2; exit 2 ;;
     esac
 done
@@ -120,6 +139,18 @@ profiles=",${profiles// /},"
 
 has_profile() { case "$profiles" in *",$1,"*) return 0 ;; esac; return 1; }
 
+# `up` passes the profiles as scripts/profiles expands them: `pooler` becomes
+# one profile per engine (pg-pooler, and ha-pooler with ha), and `metrics`
+# gains pg-metrics and the like. The chart decides per engine itself, so they
+# fold back into pooler and metrics here (check 111).
+for _p in ${profiles//,/ }; do
+    case "$_p" in
+        *-pooler) profiles="${profiles//,$_p,/,},pooler," ;;
+        *-metrics) profiles="${profiles//,$_p,/,},metrics," ;;
+    esac
+done
+unset _p
+
 # PostgreSQL HA. Its own profile, as under Compose (`make up PROFILES=pg,ha`).
 render_ha() {
     local v
@@ -176,6 +207,98 @@ render_ui() {
     [[ -z "$v" ]] || printf '  pgadmin:\n    email: %s\n' "$(q "$v")"
 }
 
+# A YAML literal block (|) of a file's lines, at the given indent.
+block() {
+    local pad="$1" file="$2" line
+    printf '|\n'
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        if [[ -n "$line" ]]; then printf '%s%s\n' "$pad" "$line"; else printf '\n'; fi
+    done <"$file"
+}
+
+# Connection poolers (design.md D-130), with the pooler profile: every
+# enabled engine whose descriptor declares one, as scripts/profiles expands
+# `pooler` under Compose. The settings are the descriptor's and the generated
+# Compose service's, so nothing here names an engine or a pooler.
+render_poolers() {
+    local eng key expr val img
+    printf 'poolers:\n'
+    if has_profile pooler; then printf '  enabled: true\n'; else printf '  enabled: false\n'; fi
+    printf '  engines:\n'
+    has_profile pooler || { printf '    {}\n'; return 0; }
+    for eng in $ENGINES; do
+        case "$profiles" in *",$eng,"*) ;; *) continue ;; esac
+        (
+            engine_load "$eng" >/dev/null 2>&1 || exit 0
+            [[ -n "${MDB_ENGINE_POOLER_IMAGE:-}" && -f "$MDB_ENGINE_DIR/compose-pooler.yml" ]] || exit 0
+            img="$MDB_ENGINE_POOLER_IMAGE"
+            # A dbpantry image is under the prefix it was built with.
+            [[ "$img" == "$MDB_IMAGE_PREFIX_DEFAULT"/dbpantry-* ]] && img="$(mdb_image_prefix)/${img#"$MDB_IMAGE_PREFIX_DEFAULT"/}"
+            printf '    %s:\n' "$eng"
+            printf '      image: %s\n' "$(q "$img")"
+            printf '      port: %s\n' "${MDB_ENGINE_POOLER_PORT:-6432}"
+            printf '      command: %s\n' "$(q "$MDB_ENGINE_POOLER_CMD")"
+            printf '      stateDir: %s\n' "$(q "${MDB_ENGINE_POOLER_STATE_DIR:-/tmp/pooler}")"
+            if [[ -n "${MDB_ENGINE_POOLER_BOOTSTRAP:-}" ]]; then
+                printf '      bootstrap: '
+                block '        ' "$ROOT/$MDB_ENGINE_POOLER_BOOTSTRAP"
+            fi
+            printf '      env:\n'
+            while IFS=$'\t' read -r key expr; do
+                [[ -n "$key" ]] || continue
+                val="$(resolve "$expr")"
+                # Compose's $$ is a literal $ (pgBouncer's $1 placeholder).
+                val="${val//\$\$/\$}"
+                [[ -n "$val" ]] || continue
+                printf '        %s: %s\n' "$key" "$(q "$val")"
+            done < <(service_env "$eng-pooler")
+        )
+    done
+}
+
+# Exporters, with the metrics profile; which engines have one is the chart's
+# metrics.exporters (check 111 holds them to docker-compose.yml).
+render_metrics() {
+    printf 'metrics:\n'
+    if has_profile metrics; then printf '  enabled: true\n'; else printf '  enabled: false\n'; fi
+}
+
+# Prometheus, with the monitoring profile, evaluating the kit's alert rules.
+render_monitoring() {
+    local v
+    printf 'monitoring:\n'
+    if has_profile monitoring; then printf '  enabled: true\n'; else printf '  enabled: false\n'; fi
+    v="$(setting MDB_PROMETHEUS_RETENTION)"; [[ -z "$v" ]] || printf '  retention: %s\n' "$(q "$v")"
+    v="$(setting MDB_PROMETHEUS_SCRAPE_INTERVAL)"; [[ -z "$v" ]] || printf '  scrapeInterval: %s\n' "$(q "$v")"
+    v="$(setting MDB_K8S_PROMETHEUS_STORAGE)"; [[ -z "$v" ]] || printf '  storage: %s\n' "$(q "$v")"
+    if has_profile monitoring && [[ -f "$ROOT/config/prometheus/rules.yml" ]]; then
+        printf '  rules: '
+        block '    ' "$ROOT/config/prometheus/rules.yml"
+    fi
+}
+
+# The optional Ingress: on when any host is set.
+render_ingress() {
+    local v adminer phpmyadmin pgadmin prometheus
+    adminer="$(setting MDB_K8S_INGRESS_HOST_ADMINER)"
+    phpmyadmin="$(setting MDB_K8S_INGRESS_HOST_PHPMYADMIN)"
+    pgadmin="$(setting MDB_K8S_INGRESS_HOST_PGADMIN)"
+    prometheus="$(setting MDB_K8S_INGRESS_HOST_PROMETHEUS)"
+    if [[ -z "$adminer$phpmyadmin$pgadmin$prometheus" ]]; then
+        printf 'ingress:\n  enabled: false\n'
+        return 0
+    fi
+    printf 'ingress:\n  enabled: true\n  hosts:\n'
+    printf '    adminer: %s\n' "$(q "$adminer")"
+    printf '    phpmyadmin: %s\n' "$(q "$phpmyadmin")"
+    printf '    pgadmin: %s\n' "$(q "$pgadmin")"
+    printf '    prometheus: %s\n' "$(q "$prometheus")"
+    v="$(setting MDB_K8S_INGRESS_CLASS)"; [[ -z "$v" ]] || printf '  className: %s\n' "$(q "$v")"
+    v="$(setting MDB_K8S_INGRESS_TLS_SECRET)"; [[ -z "$v" ]] || printf '  tlsSecret: %s\n' "$(q "$v")"
+    v="$(setting MDB_K8S_INGRESS_CONTROLLER_NAMESPACE)"; [[ -z "$v" ]] || printf '  controllerNamespace: %s\n' "$(q "$v")"
+    return 0
+}
+
 render() {
     local sc eng ENG enabled v mem cpu key expr val
     printf '# Rendered by scripts/helm-values from %s. Do not edit: change .env.\n' "$(basename "$ENV_FILE")"
@@ -214,7 +337,8 @@ render() {
             # The chart sets the memory variable from memory, and mounts the
             # password files itself.
             [[ "$key" == "MDB_${ENG}_MEM_LIMIT" ]] && continue
-            # A Compose network address (design.md D-74); the chart has no pooler.
+            # A Compose network address (design.md D-74): the fixture's pooler
+            # addresses, which the cluster's network policy does not use.
             [[ "$key" == MDB_*_POOLER_ADDR ]] && continue
             val="$(resolve "$expr")"
             [[ -n "$val" ]] || continue
@@ -224,6 +348,10 @@ render() {
     done
     render_backup
     render_ui
+    render_poolers
+    render_metrics
+    render_monitoring
+    render_ingress
 }
 
 # Profiles that have no Kubernetes workload yet.
@@ -231,8 +359,12 @@ skipped=""
 IFS=, read -r -a plist <<<"${profiles//,,/,}"
 for p in ${plist[@]+"${plist[@]}"}; do
     [[ -n "$p" ]] || continue
-    case " $ENGINES ha backup ui " in *" $p "*) ;; *) skipped="${skipped:+$skipped, }$p" ;; esac
+    case " $ENGINES ha backup ui pooler metrics monitoring " in *" $p "*) ;; *) skipped="${skipped:+$skipped, }$p" ;; esac
 done
+# Cassandra's metrics come from an agent in its own image, not an exporter.
+if has_profile metrics && has_profile cassandra; then
+    skipped="${skipped:+$skipped, }metrics for cassandra"
+fi
 if has_profile ha && ! has_profile pg; then
     printf 'helm-values: the ha profile needs pg too (MDB_PROFILES="pg,ha")\n' >&2
 fi

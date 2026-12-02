@@ -71,7 +71,7 @@ new-project creates, or a password that rotation changes, afterwards cannot
 log in through it until it mirrors again. sync restarts the engine's pooler
 when it mirrors at start (its descriptor names MDB_ENGINE_POOLER_BOOTSTRAP)
 and is running; pgBouncer looks credentials up per login and needs nothing.
-Compose backend only.`,
+Compose and Kubernetes backends (a rollout restart there, design.md D-130).`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(c *cobra.Command, args []string) error { return a.syncPooler(c, args[0], false) },
 	}
@@ -111,23 +111,30 @@ func (a *app) syncPooler(c *cobra.Command, eng string, quiet bool) error {
 	if err != nil {
 		return err
 	}
-	if b := s.Effective("MDB_BACKEND"); b != "" && b != "compose" {
+	backend := s.Effective("MDB_BACKEND")
+	if backend != "" && backend != "compose" && backend != "kubernetes" {
 		if quiet {
 			return nil
 		}
-		return usagef("pooler sync runs on the compose backend only (MDB_BACKEND=%s)", b)
+		return usagef("pooler sync runs on the compose and kubernetes backends only (MDB_BACKEND=%s)", backend)
+	}
+	running := ". scripts/runtime-lib.sh && mdb_service_running " + shellQuote(e.Pooler.Service) + " && echo yes || true"
+	restart := step{Args: []string{"scripts/runtime", "compose", "restart", e.Pooler.Service}, Quiet: true}
+	if backend == "kubernetes" {
+		// The pooler's Deployment, through the backend (design.md D-130).
+		running = ". scripts/backend-lib.sh && mdb_be_running | grep -qx " + shellQuote(e.Pooler.Service) + " && echo yes || true"
+		restart = step{Args: []string{"scripts/runtime", "restart", e.Pooler.Service}, Quiet: true}
 	}
 	if !a.dryRun {
-		running, err := a.libValue(c.Context(), root,
-			". scripts/runtime-lib.sh && mdb_service_running "+shellQuote(e.Pooler.Service)+" && echo yes || true")
+		out, err := a.libValue(c.Context(), root, running)
 		if err != nil {
 			return err
 		}
-		if strings.TrimSpace(running) != "yes" {
+		if strings.TrimSpace(out) != "yes" {
 			return say("%s is not running; it mirrors when it starts", e.Pooler.Service)
 		}
 	}
-	if err := a.runSteps(c, step{Args: []string{"scripts/runtime", "compose", "restart", e.Pooler.Service}, Quiet: true}); err != nil {
+	if err := a.runSteps(c, restart); err != nil {
 		return err
 	}
 	if !a.dryRun {

@@ -9,7 +9,8 @@
 #   scripts/runtime compose <args>  the Compose command (docker compose ... syntax)
 #   scripts/runtime up [args]       deploy, waiting for health (backend verb)
 #   scripts/runtime down|status|logs [args]
-#   scripts/runtime restart SERVICE...      restart services in place (Compose)
+#   scripts/runtime restart SERVICE...      restart services in place (Compose; a
+#                                   rollout restart on Kubernetes)
 #   scripts/runtime start|stop SERVICE...   start or stop existing services (Compose)
 #   scripts/runtime exec SVC CMD... a command in a service, with a terminal
 #                                   when there is one (make psql and friends)

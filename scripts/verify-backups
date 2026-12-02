@@ -72,11 +72,24 @@ cleanup() {
 }
 trap cleanup EXIT
 
-latest_for() {
-    # Newest dump for an engine, ignoring checksums and the globals dump.
+# The latest set for an engine: the newest dump of each of its databases,
+# ignoring checksums and the globals dump. Newest by the timestamp in the name
+# (<engine>_<db>_<YYYYMMDDTHHMMSSZ>), not by the whole name: sorting names
+# picked the database whose name sorted last, usually `postgres`, which is
+# often empty, so the check "proved nothing" with real data beside it (design.md
+# D-129, check 109). Spec section 5: verification restores the latest set.
+latest_set_for() {
     find "$BACKUP_DIR" -maxdepth 1 -type f -name "${1}_*" \
         ! -name '*.sha256' ! -name '*globals*' 2>/dev/null \
-        | sort | tail -1
+        | awk -v e="$1" '
+            {
+                n = split($0, part, "/"); b = part[n]
+                if (!match(b, /_[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z\./)) next
+                ts = substr(b, RSTART + 1, 16)
+                db = substr(b, length(e) + 2, RSTART - length(e) - 2)
+                if (!(db in when) || ts > when[db]) { when[db] = ts; file[db] = $0 }
+            }
+            END { for (d in file) print file[d] }' | sort
 }
 
 # Engine operations come from the descriptor and its family hooks
@@ -90,8 +103,9 @@ empty=0
 
 for engine in $(engine_list); do
     [[ -z "$ONLY" || "$engine" == "$ONLY" ]] || continue
-    f="$(latest_for "$engine")"
-    [ -z "$f" ] && { log "no $engine backup found to verify"; continue; }
+    set_files="$(latest_set_for "$engine")"
+    [ -z "$set_files" ] && { log "no $engine backup found to verify"; continue; }
+    ndb="$(printf '%s\n' "$set_files" | grep -c .)"
 
     engine_load "$engine" || continue
 
@@ -104,13 +118,10 @@ for engine in $(engine_list); do
         continue
     fi
 
-    # The database name is recovered from the artefact name, which is why the
-    # naming scheme is <engine>_<db>_<timestamp> and not something prettier.
-    db="$(basename "$f" | sed -E "s/^${engine}_(.+)_[0-9]{8}T[0-9]{6}Z\\..*\$/\\1/")"
     # shellcheck disable=SC2034  # read by the family hooks
     IN_CONTAINER=0
     if (( LOCAL )); then
-        log "restoring $engine database '$db' from $(basename "$f") into the throwaway server beside this check"
+        log "restoring $engine's latest set ($ndb database(s)) into the throwaway server beside this check"
         [[ -r "${MDB_VERIFY_PASSWORD_FILE:-}" ]] || die "MDB_VERIFY_SERVER=local needs MDB_VERIFY_PASSWORD_FILE"
         # The clients reach the server through PGHOST or MYSQL_HOST, which the
         # caller sets; the hooks' contract is unchanged.
@@ -120,7 +131,7 @@ for engine in $(engine_list); do
         # MySQL-family hooks ask secret() for it.
         PGPASSWORD="$(secret)"; export PGPASSWORD
     else
-        log "restoring $engine database '$db' from $(basename "$f") into a throwaway container"
+        log "restoring $engine's latest set ($ndb database(s)) into a throwaway container"
 
         c="mdb-verifybak-${engine}-$$"
         CONTAINERS+=("$c")
@@ -142,6 +153,7 @@ for engine in $(engine_list); do
         engine_exec() { shift; mdb_ctr exec -i "$c" "$@"; }
         secret() { printf '%s' "${TW_VERIFY}"; }
     fi
+    # Read by the hooks for the dump being restored ($f, set per database below).
     compress_ext() { case "${f%.age}" in *.zst) printf '.zst' ;; *) printf '' ;; esac; }
     engine_load_hooks || { log "$engine: no hooks"; failed=$(( failed + 1 )); continue; }
 
@@ -165,57 +177,85 @@ for engine in $(engine_list); do
     (( ready )) || { log "$engine: FAILED, throwaway container never became ready"
                      failed=$(( failed + 1 )); continue; }
 
-    # An encrypted dump that the private key does not open is a failed
-    # verification, said as such rather than as "0 rows" (design.md D-113).
-    if [[ "$f" == *.age ]] && ! age_err="$(mdb_age_check "$ENV_FILE" "$f" 2>&1)"; then
-        log "$engine: FAILED, $age_err"
-        failed=$(( failed + 1 )); continue
-    fi
-
     # PostgreSQL roles live only in the globals dump; restoring data without
     # them produces broken grants.
     if [ -n "${MDB_ENGINE_DUMP_GLOBALS:-}" ]; then
         globals="$(find "$BACKUP_DIR" -maxdepth 1 -name "${engine}_globals_*" ! -name '*.sha256' | sort | tail -1)"
         if [ -n "$globals" ]; then
-            mdb_dump_stream "$ENV_FILE" "$globals" 2>/dev/null | engine_exec "$engine" psql -U postgres -q >/dev/null 2>&1 || true
+            # The globals carry the source's ALTER ROLE postgres ... PASSWORD.
+            # In the pod (MDB_VERIFY_SERVER=local) the check reaches its server
+            # over TCP with its own password, so that statement locked it out of
+            # every later step (design.md D-129, check 103). The same session
+            # sets the password back, from PGPASSWORD through psql's \getenv:
+            # never on a command line. Over a socket (a throwaway container)
+            # no password is asked, and nothing is appended.
+            { mdb_dump_stream "$ENV_FILE" "$globals" 2>/dev/null
+              (( LOCAL )) && printf '%s\n' '\getenv mdb_verify_pw PGPASSWORD' "ALTER ROLE postgres PASSWORD :'mdb_verify_pw';"
+            } | engine_exec "$engine" psql -U postgres -q >/dev/null 2>&1 || true
             log "restored globals from $(basename "$globals")"
         fi
     fi
 
-    # A restore that fails is a failed verification, said with its own error.
-    # Both used to end in `|| true` with stderr discarded, so a dump that could
-    # not be restored (truncated, corrupt, refused) read as "the source
-    # database was empty; nothing proven" (design.md D-123, check 105). The
-    # pipeline runs under pipefail, so a failed decompression counts too.
-    restore_err="$(mktemp)"
-    rrc=0
-    { hook_recreate_database "$db" \
-        && mdb_dump_stream "$ENV_FILE" "$f" | hook_restore_database "$db"; } >/dev/null 2>"$restore_err" || rrc=$?
-    if (( rrc )); then
-        log "$engine: FAILED, restore failed (exit $rrc) from $(basename "$f"):"
-        grep -v 'Using a password on the command line' "$restore_err" | tail -n 8 | sed 's/^/    /' || true
+    # Each database of the set, into the same server. The engine fails when
+    # any of them fails, and is verified when at least one came back with rows.
+    e_failed=0; e_verified=0
+    while IFS= read -r f; do
+        [ -n "$f" ] || continue
+        # The database name is recovered from the artefact name, which is why
+        # the naming scheme is <engine>_<db>_<timestamp> and not something prettier.
+        db="$(basename "$f" | sed -E "s/^${engine}_(.+)_[0-9]{8}T[0-9]{6}Z\\..*\$/\\1/")"
+        log "restoring $engine database '$db' from $(basename "$f")"
+
+        # An encrypted dump that the private key does not open is a failed
+        # verification, said as such rather than as "0 rows" (design.md D-113).
+        if [[ "$f" == *.age ]] && ! age_err="$(mdb_age_check "$ENV_FILE" "$f" 2>&1)"; then
+            log "$engine: FAILED, $age_err"
+            e_failed=$(( e_failed + 1 )); continue
+        fi
+
+        # A restore that fails is a failed verification, said with its own error.
+        # Both used to end in `|| true` with stderr discarded, so a dump that could
+        # not be restored (truncated, corrupt, refused) read as "the source
+        # database was empty; nothing proven" (design.md D-123, check 105). The
+        # pipeline runs under pipefail, so a failed decompression counts too.
+        restore_err="$(mktemp)"
+        rrc=0
+        { hook_recreate_database "$db" \
+            && mdb_dump_stream "$ENV_FILE" "$f" | hook_restore_database "$db"; } >/dev/null 2>"$restore_err" || rrc=$?
+        if (( rrc )); then
+            log "$engine: FAILED, restore failed (exit $rrc) from $(basename "$f"):"
+            grep -v 'Using a password on the command line' "$restore_err" | tail -n 8 | sed 's/^/    /' || true
+            rm -f "$restore_err"
+            e_failed=$(( e_failed + 1 ))
+            continue
+        fi
         rm -f "$restore_err"
+
+        rows="$(hook_row_count "$db" 2>/dev/null || echo 0)"
+        objects="$(hook_object_count "$db" 2>/dev/null || echo 0)"
+
+        if [ -n "$rows" ] && [ "$rows" -gt 0 ] 2>/dev/null; then
+            log "$engine: $rows row(s) restored and readable from '$db'"
+            e_verified=$(( e_verified + 1 ))
+        elif [ -n "$objects" ] && [ "$objects" -gt 0 ] 2>/dev/null; then
+            # Tables came back but no rows: the data was lost in transit.
+            log "$engine: FAILED, $objects table(s) restored but no rows in '$db'"
+            e_failed=$(( e_failed + 1 ))
+        else
+            # No tables either: the source database was genuinely empty, which is
+            # a legitimate state. The restore worked; it simply proves nothing,
+            # and saying so is more useful than a spurious failure.
+            log "$engine: restored, but the source database '$db' was empty; nothing proven"
+        fi
+    done <<EOF_SET
+$set_files
+EOF_SET
+
+    if (( e_failed )); then
         failed=$(( failed + 1 ))
-        (( LOCAL )) || mdb_ctr rm -f -v "$c" >/dev/null 2>&1 || true
-        continue
-    fi
-    rm -f "$restore_err"
-
-    rows="$(hook_row_count "$db" 2>/dev/null || echo 0)"
-    objects="$(hook_object_count "$db" 2>/dev/null || echo 0)"
-
-    if [ -n "$rows" ] && [ "$rows" -gt 0 ] 2>/dev/null; then
-        log "$engine: $rows row(s) restored and readable"
+    elif (( e_verified )); then
         verified=$(( verified + 1 ))
-    elif [ -n "$objects" ] && [ "$objects" -gt 0 ] 2>/dev/null; then
-        # Tables came back but no rows: the data was lost in transit.
-        log "$engine: FAILED, $objects table(s) restored but no rows"
-        failed=$(( failed + 1 ))
     else
-        # No tables either: the source database was genuinely empty, which is a
-        # legitimate state. The restore worked; it simply proves nothing, and
-        # saying so is more useful than a spurious failure.
-        log "$engine: restored, but the source database '$db' was empty; nothing proven"
         empty=$(( empty + 1 ))
     fi
 

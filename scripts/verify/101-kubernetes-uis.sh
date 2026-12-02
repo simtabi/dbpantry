@@ -69,6 +69,22 @@ grep -A1 'name: PGADMIN_DEFAULT_PASSWORD_FILE' "$tmp/on.yaml" | grep -q 'value: 
 grep -B2 -A2 'key: pgadmin_password.txt' "$tmp/on.yaml" | grep -q 'mode: 0444\|mode: 292' \
     || vfail "pgadmin_password.txt is not readable by pgAdmin's uid"
 grep -q 'allowPrivilegeEscalation: false' "$tmp/on.yaml" || vfail "the UIs lost the hardening"
+# pgAdmin's python3 carries the file capability cap_net_bind_service so it can
+# bind :80 as uid 5050. Under drop: [ALL] and no privilege escalation the
+# kernel refuses to exec a binary whose file capabilities exceed the bounding
+# set, so the pod crash-looped with "/venv/bin/python3: Operation not permitted"
+# (first run on a cluster, 2026-12-02). Docker keeps NET_BIND_SERVICE by
+# default, which is why Compose never showed it.
+awk '/^kind: Deployment$/{d=1} d&&/^  name: r-pgadmin$/{f=1} f&&/add: \[NET_BIND_SERVICE\]/{print "ok"; exit} /^---/{d=0;f=0}' "$tmp/on.yaml" \
+    | grep -q ok || vfail "pgAdmin's container does not keep NET_BIND_SERVICE, which its python3 needs to start"
+# Ready only when the page answers. With no probe a UI pod is Ready the moment
+# its container starts, so `kubectl rollout status` (and helm --wait) returned
+# while pgAdmin was still starting, and a port-forward got no answer (check
+# 109's first run on a cluster, 2026-12-02).
+for ui in adminer phpmyadmin pgadmin; do
+    awk -v n="  name: r-$ui" '/^kind: Deployment$/{d=1} d&&$0==n{f=1} f&&/readinessProbe:/{print "ok"; exit} /^---/{d=0;f=0}' "$tmp/on.yaml" \
+        | grep -q ok || vfail "the $ui Deployment has no readinessProbe, so it reports Ready before it answers"
+done
 vinfo "pgAdmin uses its own login, with the password file from the Secret"
 
 # 6. The chart's NetworkPolicy, which admits only pods in the namespace,
