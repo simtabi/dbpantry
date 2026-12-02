@@ -49,8 +49,10 @@ conf="$MDB_CONF_DIR/10-mdb-generated.cnf"
     printf 'innodb_buffer_pool_size = %sM\n' "$buffer_pool"
     printf 'open_files_limit = %s\n' "$nofile"
 
-    # Log to stdout so the container's logs are the engine's logs.
-    printf 'log_error = stderr\n'
+    # No log_error: unset, both engines write the error log to the stderr
+    # they inherit, which is the container's output. `log_error = stderr`
+    # was read as a file name, ./stderr.err in the data directory, so the
+    # container's logs never showed it (design.md D-131, check 115).
 
     if [[ "$slow_seconds" != "0" ]]; then
         printf 'slow_query_log = 1\n'

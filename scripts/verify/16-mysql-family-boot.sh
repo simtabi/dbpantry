@@ -44,6 +44,19 @@ check_engine() {
 
     vinfo "$engine: utf8mb4 / $collation, sql_mode set"
 
+    # The error log is the container's output (check 115): `log_error =
+    # stderr` once sent it to ./stderr.err in the data directory, where no
+    # one reading the container's logs saw it (design.md D-131).
+    # Polled: SELECT 1 can already succeed against the entrypoint's
+    # temporary init server, before the final server prints its own line.
+    local i=0
+    until mdb_ctr logs "$name" 2>&1 | grep -q 'ready for connections'; do
+        (( ++i <= 60 )) || vfail "$engine's container output has no 'ready for connections' after 60s; its error log is going to a file"
+        sleep 1
+    done
+    mdb_ctr exec "$name" sh -c 'ls /var/lib/mysql/*.err' >/dev/null 2>&1 \
+        && vfail "$engine wrote an error-log file into its data directory: $(mdb_ctr exec "$name" sh -c 'ls /var/lib/mysql/*.err' 2>/dev/null | tr '\n' ' ')"
+
     # The baked tool suite (SPEC 6.1).
     local tool
     for tool in zstd rclone; do
