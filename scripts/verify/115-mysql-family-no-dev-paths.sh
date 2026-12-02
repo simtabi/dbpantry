@@ -30,6 +30,13 @@ done < <(grep -E "printf '[a-z_-]+(_file|_dir|socket)[[:space:]]*=" "$conf" || t
 [[ -z "$bad" ]] || vfail "a MySQL-family file setting points into /dev, which the official entrypoint then chowns:
 ${bad}       point it at a file of its own, which mdb-slowlog follows onto the output"
 grep -q '/dev/stderr' <(grep -v '^[[:space:]]*#' "$conf") && vfail "$conf still sends a log to /dev/stderr by path"
+# Nor may the error log name a destination by a bare word. MySQL reads
+# `log_error = stderr` as a file name, ./stderr.err in the data directory, so
+# the error log (and its "ready for connections") never reached the container's
+# output, under Docker or Incus (found 2026-12-02 on Incus, design.md D-131).
+# Left unset, both engines write it to the stderr they inherit.
+grep -E "printf '[[:space:]]*log_error[[:space:]]*=" "$conf" >/dev/null \
+    && vfail "$conf sets log_error, which MySQL takes as a file name in the data directory; leave it unset so the error log goes to the inherited stderr"
 s6=images/_shared/mysql-family/s6/mdb-slowlog
 [[ -f "$s6/run" && "$(cat "$s6/type")" == longrun ]] || vfail "no mdb-slowlog longrun follows the slow log onto the container's output"
 [[ -e images/_shared/mysql-family/user-bundles.d/user/contents.d/mdb-slowlog ]] || vfail "mdb-slowlog is not in the user bundle, so s6 never starts it"
@@ -37,4 +44,4 @@ grep -qF 'tail -n0 -F' images/_shared/mysql-family/scripts/run-slowlog.sh || vfa
 for df in images/mysql/Dockerfile images/mariadb/Dockerfile; do
     grep -q 's6-rc.d/mdb-slowlog/run' "$df" || vfail "$df does not make mdb-slowlog's run executable"
 done
-vinfo "no MySQL-family file setting points into /dev ($n inspected); the slow log is a file the mdb-slowlog service follows onto the output"
+vinfo "no MySQL-family file setting points into /dev ($n inspected); log_error is unset; the slow log is a file the mdb-slowlog service follows onto the output"
