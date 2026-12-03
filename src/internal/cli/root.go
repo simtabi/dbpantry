@@ -70,6 +70,9 @@ func Execute(ctx context.Context, args []string, stdout, stderr io.Writer, envir
 	if wslWanted(runtime.GOOS, args, environ()) {
 		return runInWSL(ctx, args, os.Stdin, stdout, stderr)
 	}
+	if err := nativeScriptRefused(runtime.GOOS, args, environ()); err != nil {
+		return writeError(stderr, err, false)
+	}
 	a := &app{stdin: os.Stdin, stdout: stdout, stderr: stderr, environ: environ}
 	a.log = slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	cmd := a.rootCmd() //nolint:contextcheck // cobra hands ctx to every command through ExecuteContext

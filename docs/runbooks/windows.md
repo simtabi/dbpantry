@@ -16,11 +16,13 @@ sha256sum --ignore-missing -c checksums.txt
 install -m 0755 dbpantry_linux_amd64 ~/.local/bin/dbpantry
 ```
 
-`dbpantry.exe` runs it through a login shell, so `~/.local/bin` is on the path.
+`dbpantry.exe` runs it through a login shell with `~/.local/bin` on the path,
+whatever the distribution's profile does.
 Without WSL, or without dbpantry inside it, `dbpantry.exe` says what to install
 instead of failing on its first script. `dbpantry.exe dashboard` serves inside
 WSL; WSL 2 forwards the port, so the launch URL opens in a Windows browser.
-`DBPANTRY_NO_WSL=1` keeps a command native, where only those three work.
+`DBPANTRY_NO_WSL=1` keeps a command native, where only those three work; any
+other command is refused there with what to do.
 
 The instance still belongs on the Linux filesystem: run `dbpantry.exe` from a
 directory WSL reaches quickly, or work inside WSL directly.

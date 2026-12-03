@@ -43,9 +43,24 @@ func TestWindowsHandsScriptCommandsToWSL(t *testing.T) {
 // parameters, so none is ever re-parsed by a shell.
 func TestWSLCommandLine(t *testing.T) {
 	got := wslArgs(`C:\Users\me\proj`, []string{"up", "--profiles", "pg,ui", "it's"})
-	want := []string{"--cd", `C:\Users\me\proj`, "-e", "bash", "-lc", `exec dbpantry "$@"`, "dbpantry", "up", "--profiles", "pg,ui", "it's"}
+	want := []string{"--cd", `C:\Users\me\proj`, "-e", "bash", "-lc", `PATH="$HOME/.local/bin:$PATH" exec dbpantry "$@"`, "dbpantry", "up", "--profiles", "pg,ui", "it's"}
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Fatalf("wsl args = %q, want %q", got, want)
+	}
+}
+
+// The install path the message and the runbook give, ~/.local/bin, is on PATH
+// for the probe and the hand-off themselves: a login shell adds it only where
+// the distribution's ~/.profile does (Ubuntu does, Alpine does not), so on
+// Alpine under WSL dbpantry.exe reported "no dbpantry in WSL" with dbpantry
+// installed there (found live 2026-12-02).
+func TestWSLFindsDbpantryInLocalBin(t *testing.T) {
+	if !strings.HasPrefix(wslProbe, `PATH="$HOME/.local/bin:$PATH" `) || !strings.HasSuffix(wslProbe, "command -v dbpantry") {
+		t.Errorf("the probe does not put ~/.local/bin on PATH: %q", wslProbe)
+	}
+	script := wslArgs(`C:\p`, nil)[5]
+	if !strings.HasPrefix(script, `PATH="$HOME/.local/bin:$PATH" `) {
+		t.Errorf("the hand-off does not put ~/.local/bin on PATH: %q", script)
 	}
 }
 
@@ -60,5 +75,33 @@ func TestWSLMissingSaysWhatToInstall(t *testing.T) {
 				t.Errorf("%s: the message lacks %q:\n%s", why, want, msg)
 			}
 		}
+	}
+}
+
+// With DBPANTRY_NO_WSL=1 a command that runs the scripts cannot work natively
+// on Windows, so it is refused with what to do, before the kit is extracted:
+// found live 2026-12-02, `status` failed instead with "the extracted kit does
+// not verify: .env.example has mode 0666", which NTFS cannot hold as 0644.
+func TestNativeWindowsRefusesScriptCommands(t *testing.T) {
+	noWSL := []string{"DBPANTRY_NO_WSL=1"}
+	err := nativeScriptRefused("windows", []string{"status"}, noWSL)
+	if err == nil {
+		t.Fatal("status was allowed natively on Windows with DBPANTRY_NO_WSL=1")
+	}
+	for _, want := range []string{"status", "WSL", "version, help and completion", "DBPANTRY_NO_WSL"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the refusal lacks %q: %s", want, err)
+		}
+	}
+	for _, args := range [][]string{{"version"}, {"help"}, {"--version"}, {"completion", "powershell"}, nil} {
+		if err := nativeScriptRefused("windows", args, noWSL); err != nil {
+			t.Errorf("%q was refused natively: %v", args, err)
+		}
+	}
+	if nativeScriptRefused("windows", []string{"status"}, nil) != nil {
+		t.Error("without DBPANTRY_NO_WSL the command goes to WSL and must not be refused here")
+	}
+	if nativeScriptRefused("linux", []string{"status"}, noWSL) != nil || nativeScriptRefused("darwin", []string{"up"}, noWSL) != nil {
+		t.Error("a script command was refused off Windows")
 	}
 }

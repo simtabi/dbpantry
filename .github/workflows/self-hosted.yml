@@ -1,11 +1,12 @@
 name: Self-hosted
 
-# The acceptance harness on a self-hosted arm64 runner: a single-use clone of a
-# VMPal VM that `ci-runner` starts per job (design.md D-132). Nothing here runs
-# until the owner sets the repository or org variable CI_RUNNER=self-hosted, and
-# a fork's pull request never reaches the runner: its code would run on the
-# owner's machine. ci.yml stays the hosted gate; this is the same harness on
-# minutes that are not billed.
+# The acceptance harness on a self-hosted arm64 runner in a VMPal VM, started
+# by simtabi/ci-vm (design.md D-132). Nothing here runs until the owner sets
+# the repository or org variable RUNS_ON, ci-vm's switch, to the runner labels
+# (by default ["self-hosted","linux","arm64","ci-vm"]), and a fork's pull
+# request never reaches the runner: its code would run on the owner's machine.
+# ci.yml stays the hosted gate; this is the same harness on minutes that are
+# not billed.
 
 on:
   pull_request:
@@ -26,8 +27,8 @@ jobs:
   verify:
     name: verify (self-hosted arm64)
     # Opt-in, and same-repository pull requests only. Check 117 holds this line.
-    if: vars.CI_RUNNER == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-    runs-on: [self-hosted, linux, arm64]
+    if: vars.RUNS_ON != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ${{ fromJSON(vars.RUNS_ON) }}
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
@@ -39,8 +40,8 @@ jobs:
           go-version-file: src/go.mod
           cache-dependency-path: src/go.sum
 
-      # The golden VM provides docker, make, jq and shellcheck
-      # (ci-runner-golden); fail here rather than skip checks without them.
+      # The ci-vm VM provides docker, make, jq and shellcheck; fail here rather than skip
+      # checks without them.
       - name: Confirm the runner's tools
         run: |
           docker info

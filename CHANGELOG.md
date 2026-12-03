@@ -35,7 +35,7 @@ waiving them.
 
 ### Added
 - **An opt-in self-hosted CI run.** `.github/workflows/self-hosted.yml` runs the full harness on a
-  self-hosted arm64 runner once the `CI_RUNNER` variable is `self-hosted`, never for a fork's pull
+  self-hosted arm64 runner started by simtabi/ci-vm once the `RUNS_ON` variable names its labels, never for a fork's pull
   request; check 117 holds its guard (design.md D-132).
 - **Cassandra's metrics on Kubernetes**: a `cassandra-metrics` ClusterIP Service over its JMX agent, scraped by
   the chart's Prometheus (design.md D-131, check 111).
@@ -436,6 +436,11 @@ waiving them.
   maintained menu. Each still runs through `MDB_<ENGINE>_BASE_IMAGE`, unsupported.
 
 ### Fixed
+- **`dbpantry.exe` finds dbpantry in `~/.local/bin` on any WSL distribution**, not only where the login
+  profile adds it (Alpine's does not), and refuses a script command under `DBPANTRY_NO_WSL=1` with what to
+  do instead of failing on the kit's file modes. Both found live under WSL 1 on 2026-12-02.
+- **`MDB_BACKEND=<backend> make init` keeps the backend.** It wrote no backend into `.env`, so the next
+  `make up` ran on Compose. An unknown backend is now refused before `.env` is written (check 119).
 - **MySQL could not start on Incus, and under Docker its entrypoint handed `/dev` to the `mysql` user** (design.md
   D-131): the slow log pointed at `/dev/stderr`. It is now a file the new `mdb-slowlog` s6 service follows onto
   the container's output. Rebuild the MySQL and MariaDB images with `make build` (check 115).

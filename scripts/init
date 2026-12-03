@@ -11,6 +11,9 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# The backend the caller asked for (`MDB_BACKEND=incus make init`), read
+# before any library could settle on a default of its own.
+REQUESTED_BACKEND="${MDB_BACKEND:-}"
 # shellcheck source=backend-lib.sh
 . "$ROOT/scripts/backend-lib.sh"
 # shellcheck source=network-lib.sh
@@ -40,8 +43,30 @@ if [[ ! -d "$(dirname "$TARGET")" ]]; then
     mkdir -p "$(dirname "$TARGET")"
     chmod 0700 "$(dirname "$TARGET")"
 fi
+# A backend asked for is checked before anything is written: an unknown one
+# would otherwise leave a .env that every later command refuses.
+if [[ -n "$REQUESTED_BACKEND" ]]; then
+    [[ -n "$MDB_BACKENDS" ]] || _mdb_be_load
+    case " $MDB_BACKENDS " in
+        *" $REQUESTED_BACKEND "*) ;;
+        *) printf 'init: MDB_BACKEND=%s is not one of: %s\n' "$REQUESTED_BACKEND" "$MDB_BACKENDS" >&2; exit 2 ;;
+    esac
+fi
 cp "$ROOT/.env.example" "$TARGET"
-printf '✓ wrote %s\n' "${TARGET#"$MDB_HOME"/}"
+# `MDB_BACKEND=incus make init` keeps the backend in the new .env, which is
+# where every later command reads it (docs/guides/incus.md, check 119). The
+# template's commented default line becomes the active one; with no request
+# the template stays as it is.
+if [[ -n "$REQUESTED_BACKEND" ]]; then
+    backend_line="MDB_BACKEND=$(mdb_env_quote "$REQUESTED_BACKEND")"
+    if grep -qE '^#?MDB_BACKEND=' "$TARGET"; then
+        awk -v line="$backend_line" '!done && /^#?MDB_BACKEND=/ { print line; done=1; next } { print }' \
+            "$TARGET" > "$TARGET.tmp" && cat "$TARGET.tmp" > "$TARGET" && rm -f "$TARGET.tmp"
+    else
+        printf '%s\n' "$backend_line" >> "$TARGET"
+    fi
+fi
+printf '✓ wrote %s%s\n' "${TARGET#"$MDB_HOME"/}" "${REQUESTED_BACKEND:+ (MDB_BACKEND=$REQUESTED_BACKEND)}"
 
 # -----------------------------------------------------------------------------
 # 2. Secrets
