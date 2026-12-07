@@ -24,7 +24,7 @@ if [[ "$(id -u)" == 0 ]]; then
 fi
 
 dir="$(mktemp -d "${TMPDIR:-/tmp}/mdb-unreadable.XXXXXX")" || vfail "mktemp failed"
-trap 'chmod -R u+rw "$dir" 2>/dev/null; rm -rf "$dir"' EXIT
+trap 'chmod -R u+rwx "$dir" 2>/dev/null; rm -rf "$dir"' EXIT
 printf 'x' > "$dir/pg_app_20261207T000000Z.dump.zst"
 printf 'x' > "$dir/pg_app_20261207T000000Z.dump.zst.sha256"
 printf 'x' > "$dir/pg_secret_20261207T000000Z.dump.zst"
@@ -41,6 +41,22 @@ grep -qxF -- '- /pg_odd\[1\]_20261207T000000Z.dump.zst' <<< "$out" \
     || vfail "a name with glob characters is not escaped for rclone: $out"
 grep -q 'pg_app_' <<< "$out" && vfail "a readable dump was excluded: $out"
 vinfo "4 files: the 2 unreadable ones become rclone exclude rules, glob characters escaped"
+
+# A directory the pushing user cannot enter is excluded whole: find cannot
+# list it, so without a rule rclone fails on it (found in the phase 5 review).
+mkdir "$dir/locked"
+printf 'x' > "$dir/locked/pg_x_20261207T000000Z.dump.zst"
+chmod 000 "$dir/locked"
+out="$(mdb_backup_unreadable "$dir")" || vfail "mdb_backup_unreadable failed with an unreadable directory"
+grep -qxF -- '- /locked/**' <<< "$out" || vfail "an unreadable directory is not excluded: $out"
+chmod 700 "$dir/locked"
+vinfo "an unreadable directory becomes one exclude rule for everything under it"
+
+# A backups directory a host run creates while dumps are encrypted is one the
+# sidecar can enter (0755); with encryption off it stays 0700.
+# shellcheck disable=SC2016 # a literal $BACKUP_DIR, as written in scripts/backup
+grep -qF '(umask 022; mkdir -p "$BACKUP_DIR")' scripts/backup \
+    || vfail "scripts/backup creates the backups directory 0700 even when dumps are encrypted, so the sidecar cannot list it"
 
 # The push uses it, says what it skipped, and still fails on any other error.
 grep -q 'mdb_backup_unreadable' scripts/backup || vfail "scripts/backup does not filter unreadable files"
