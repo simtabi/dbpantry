@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -213,5 +214,77 @@ func TestTheUntestedRoutes(t *testing.T) {
 	}
 	if r := m.post(c, csrf, `{"action":"config.validate"}`); r.Code != http.StatusForbidden && r.Code != http.StatusUnauthorized {
 		t.Errorf("the old session after logout = %d, want it refused", r.Code)
+	}
+}
+
+// The 2026-12-07 audit (F-017): a restart replayed the old job's argv without
+// validating it again, so a job naming a service the stack no longer has ran
+// anyway; and a restart refused because another job held the lock answered
+// 500, where starting the same job answers 409.
+func TestRestartValidatesAgainstTheStackAsItIsNow(t *testing.T) {
+	m := newMgmt(t, AuthToken, Settings{Auth: AuthToken, Listen: "127.0.0.1:0", Confirm: ConfirmAll, SessionHours: 1}, false)
+	plain, _, err := m.tokens.Create("op", ScopeOperate, time.Hour, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	hdr := map[string]string{"Authorization": "Bearer " + plain}
+	r := m.do(call{method: http.MethodPost, path: "/api/v1/jobs", body: `{"action":"service.restart","params":{"service":"caddy"}}`, header: hdr})
+	if r.Code != http.StatusAccepted {
+		t.Fatalf("start = %d %s", r.Code, r.Body)
+	}
+	var j jobs.Job
+	_ = json.Unmarshal(r.Body.Bytes(), &j)
+	wait(t, m.runner, j.ID)
+
+	// The same runner, behind a handler whose stack no longer has caddy.
+	h, err := Handler(Sources{Snapshot: fixture, Project: showFixture}, Options{
+		Auth: m.auth, Runner: m.runner, Settings: Settings{Auth: AuthToken, Listen: "127.0.0.1:0", Confirm: ConfirmAll, SessionHours: 1},
+		Audit: m.audit, BackupDir: "/srv/backups", Env: func(string) string { return "" },
+		Choices: func(context.Context) (Choices, error) { return Choices{Services: []string{"pg"}}, nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ran := func() int { m.mu.Lock(); defer m.mu.Unlock(); return len(m.ran) }
+	before := ran()
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/api/v1/jobs/"+j.ID+"/control", strings.NewReader(`{"op":"restart"}`))
+	req.Header.Set("Authorization", "Bearer "+plain)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Errorf("restarting a job whose service is gone = %d, want 422: %s", rec.Code, rec.Body)
+	}
+	time.Sleep(20 * time.Millisecond)
+	if got := ran(); got != before {
+		t.Errorf("a refused restart ran %d command(s)", got-before)
+	}
+}
+
+func TestRestartWhileBusyIsAConflict(t *testing.T) {
+	m := newMgmt(t, AuthToken, Settings{Auth: AuthToken, Listen: "127.0.0.1:0", Confirm: ConfirmAll, SessionHours: 1}, true)
+	plain, _, err := m.tokens.Create("op", ScopeOperate, time.Hour, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	hdr := map[string]string{"Authorization": "Bearer " + plain}
+	start := func(body string) jobs.Job {
+		t.Helper()
+		r := m.do(call{method: http.MethodPost, path: "/api/v1/jobs", body: body, header: hdr})
+		if r.Code != http.StatusAccepted {
+			t.Fatalf("start %s = %d %s", body, r.Code, r.Body)
+		}
+		var j jobs.Job
+		_ = json.Unmarshal(r.Body.Bytes(), &j)
+		return j
+	}
+	first := start(`{"action":"service.restart","params":{"service":"pg"}}`)
+	if _, err := m.runner.Abort(first.ID); err != nil {
+		t.Fatal(err)
+	}
+	wait(t, m.runner, first.ID)
+	start(`{"action":"images.build","params":{"engine":"pg"}}`) // holds the lock
+	r := m.do(call{method: http.MethodPost, path: "/api/v1/jobs/" + first.ID + "/control", body: `{"op":"restart"}`, header: hdr})
+	if r.Code != http.StatusConflict {
+		t.Errorf("restarting while another job runs = %d, want 409: %s", r.Code, r.Body)
 	}
 }
