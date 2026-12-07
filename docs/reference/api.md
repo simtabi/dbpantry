@@ -201,7 +201,10 @@ of the same. Event types include `job.started`, `job.succeeded`, `job.failed`,
 
 Admin-only webhook subscriptions. Create returns the signing secret **once**.
 The Operations page manages the same list for an admin: New webhook shows the signing secret once, and each row has Delete.
-Endpoints live in `$MDB_HOME/webhooks.json` (0600).
+Endpoints live in `$MDB_HOME/webhooks.json` (0600). If that file cannot be read
+when the dashboard starts, it is left as it is: events still flow, and creating
+a webhook answers `503` until the file is fixed or moved and the dashboard
+restarted.
 
 ```json
 { "url": "https://app.example/hooks/dbpantry", "events": ["job.failed", "job.succeeded"] }

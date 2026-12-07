@@ -90,6 +90,9 @@ type Bus struct {
 	endpoints map[string]*stored
 	order     []string
 	watchers  map[chan Event]struct{}
+	// unreadable is why the store could not be read at start. Changes are
+	// then refused (ErrNotSaved): saving would overwrite the file.
+	unreadable error
 }
 
 // New opens (or creates) the endpoint store at path. keep is how many
@@ -108,7 +111,11 @@ func New(path string, keep int) (*Bus, error) {
 	}
 	if path != "" {
 		if err := b.load(); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return nil, err
+			// The bus still works for events and their stream; changes to
+			// the webhooks are refused until the file is fixed or moved.
+			b.endpoints, b.order = map[string]*stored{}, nil
+			b.unreadable = err
+			return b, fmt.Errorf("%s: %w", path, err)
 		}
 	}
 	return b, nil
@@ -219,12 +226,17 @@ func (b *Bus) CreateEndpoint(rawURL string, events []string) (Endpoint, error) {
 		secret:     secret,
 	}
 	b.mu.Lock()
+	defer b.mu.Unlock()
 	b.endpoints[id] = st
 	b.order = append(b.order, id)
-	err = b.saveLocked()
-	out := st.Endpoint
-	b.mu.Unlock()
-	return out, err
+	if err := b.saveLocked(); err != nil {
+		// Not saved, so not created: a webhook that works until the next
+		// restart and then vanishes is worse than a refusal.
+		delete(b.endpoints, id)
+		b.order = b.order[:len(b.order)-1]
+		return Endpoint{}, err
+	}
+	return st.Endpoint, nil
 }
 
 // DeleteEndpoint removes a subscription.
@@ -473,6 +485,9 @@ func (b *Bus) load() error {
 func (b *Bus) saveLocked() error {
 	if b.path == "" {
 		return nil
+	}
+	if b.unreadable != nil {
+		return fmt.Errorf("%w (%s: %v); fix or move the file and restart", ErrNotSaved, b.path, b.unreadable)
 	}
 	if err := os.MkdirAll(filepath.Dir(b.path), 0o700); err != nil {
 		return err

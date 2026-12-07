@@ -240,6 +240,10 @@ func hookRoutes(mux *http.ServeMux, o Options) {
 			return
 		}
 		ep, err := o.Hooks.CreateEndpoint(req.URL, req.Events)
+		if errors.Is(err, hooks.ErrNotSaved) {
+			apiError(w, http.StatusServiceUnavailable, err.Error())
+			return
+		}
 		if err != nil {
 			apiError(w, http.StatusUnprocessableEntity, err.Error())
 			return
