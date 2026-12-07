@@ -247,8 +247,12 @@ func (a *Auth) checkPassword(pw string) bool {
 // any client, spends from one budget of loginAttempts per loginWindow; past
 // it, attempts are refused without checking the password until the oldest
 // one leaves the window. One budget rather than one per address, because the
-// dashboard answers only on localhost: every client has the same address.
-// A successful sign-in clears it.
+// dashboard listens on localhost by default: every client has the same address.
+// A successful sign-in does not refund the budget (F-004): a refund would give
+// someone guessing beside a user who signs in often a fresh budget each time.
+// The cost is the one a shared budget always has: ten wrong passwords lock
+// every client out, the owner included, until the window moves on (F-005);
+// with --listen on another address, anyone who can reach it can do that.
 const (
 	loginAttempts = 10
 	loginWindow   = time.Minute
@@ -271,13 +275,6 @@ func (a *Auth) allowLogin() (bool, time.Duration) {
 	}
 	a.attempts = append(a.attempts, now)
 	return true, 0
-}
-
-// loginSucceeded clears the budget.
-func (a *Auth) loginSucceeded() {
-	a.mu.Lock()
-	a.attempts = nil
-	a.mu.Unlock()
 }
 
 // logout ends the request's session.

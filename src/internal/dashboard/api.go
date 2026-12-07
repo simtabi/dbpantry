@@ -586,7 +586,6 @@ func login(o Options) http.HandlerFunc {
 				return
 			}
 			if a.checkPassword(r.PostFormValue("password")) {
-				a.loginSucceeded()
 				if _, err := a.newSession(w, o.TLS); err != nil {
 					http.Error(w, err.Error(), http.StatusInternalServerError)
 					return

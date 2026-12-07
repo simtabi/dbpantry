@@ -31,7 +31,11 @@ same-origin only, since there is no session yet), and `POST /logout` ends the
 session. After signing in the browser returns to `?next=`, a path on this site
 only. Password attempts share one budget of 10 a minute, whatever the client;
 past it `POST /login` answers `429` with `Retry-After`, without checking the
-password, and a successful sign-in clears the budget.
+password. A successful sign-in does not refund the attempts already made. The
+budget is shared because the dashboard listens on localhost by default, where
+every client has the same address; the price is that ten wrong passwords lock
+everyone out, the owner included, for up to a minute, and with `--listen` on
+another address anyone who can reach it can do that.
 
 API tokens: `dbpantry api token create NAME --scope read|operate|admin`. Shown once,
 stored as SHA-256, expiry required. Scopes nest: `admin` ⊃ `operate` ⊃ `read`.
