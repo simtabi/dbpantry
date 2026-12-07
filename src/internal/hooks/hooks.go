@@ -490,3 +490,7 @@ func (b *Bus) saveLocked() error {
 	}
 	return os.Rename(tmp, b.path)
 }
+
+// dialAllowed reports whether a webhook delivery may connect to ip.
+// Placeholder for the 2026-12-07 audit's P7 tests; it allows everything.
+func dialAllowed(ip net.IP) error { return nil }
