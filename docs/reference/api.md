@@ -29,7 +29,9 @@ Browser mutations (any method but GET/HEAD) also need, in every mode:
 Signing in uses `GET /login` (the form) and `POST /login` (password mode;
 same-origin only, since there is no session yet), and `POST /logout` ends the
 session. After signing in the browser returns to `?next=`, a path on this site
-only.
+only. Password attempts share one budget of 10 a minute, whatever the client;
+past it `POST /login` answers `429` with `Retry-After`, without checking the
+password, and a successful sign-in clears the budget.
 
 API tokens: `dbpantry api token create NAME --scope read|operate|admin`. Shown once,
 stored as SHA-256, expiry required. Scopes nest: `admin` ⊃ `operate` ⊃ `read`.

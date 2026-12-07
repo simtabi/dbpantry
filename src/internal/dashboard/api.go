@@ -580,7 +580,13 @@ func login(o Options) http.HandlerFunc {
 				return
 			}
 			r.Body = http.MaxBytesReader(w, r.Body, 4096)
+			if ok, wait := a.allowLogin(); !ok {
+				w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
+				http.Error(w, "too many sign-in attempts; try again in a minute", http.StatusTooManyRequests)
+				return
+			}
 			if a.checkPassword(r.PostFormValue("password")) {
+				a.loginSucceeded()
 				if _, err := a.newSession(w, o.TLS); err != nil {
 					http.Error(w, err.Error(), http.StatusInternalServerError)
 					return
@@ -589,7 +595,6 @@ func login(o Options) http.HandlerFunc {
 				return
 			}
 			failed = true
-			time.Sleep(500 * time.Millisecond) // a guessing script pays for each try
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		if failed {
