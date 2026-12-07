@@ -530,9 +530,35 @@ func newClient() *http.Client {
 	}
 }
 
+// reservedNets are non-public ranges that net.IP's predicates do not cover.
+// 100.64.0.0/10 is shared address space (RFC 6598), carrier-grade NAT and,
+// at 100.100.100.200, Alibaba Cloud's instance metadata; 192.0.0.0/24 is IETF
+// protocol assignments and 198.18.0.0/15 benchmarking (RFC 6890).
+var reservedNets = func() []*net.IPNet {
+	var nets []*net.IPNet
+	for _, cidr := range []string{"100.64.0.0/10", "192.0.0.0/24", "198.18.0.0/15"} {
+		_, n, err := net.ParseCIDR(cidr)
+		if err != nil {
+			panic(err)
+		}
+		nets = append(nets, n)
+	}
+	return nets
+}()
+
+func inReserved(ip net.IP) bool {
+	for _, n := range reservedNets {
+		if n.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
+
 // dialAllowed reports whether a webhook delivery may connect to ip: not to a
-// link-local (cloud metadata), private, unique-local, unspecified or multicast
-// address. Loopback and public addresses are allowed.
+// link-local (cloud metadata), private, unique-local, unspecified, multicast,
+// shared (RFC 6598) or reserved (RFC 6890) address. Loopback and public
+// addresses are allowed.
 func dialAllowed(ip net.IP) error {
 	switch {
 	case ip == nil:
@@ -540,8 +566,8 @@ func dialAllowed(ip net.IP) error {
 	case ip.IsLoopback():
 		return nil
 	case ip.IsLinkLocalUnicast(), ip.IsLinkLocalMulticast(), ip.IsInterfaceLocalMulticast(),
-		ip.IsPrivate(), ip.IsUnspecified(), ip.IsMulticast():
-		return fmt.Errorf("webhook address %s is not allowed: link-local, private, unspecified and multicast addresses are refused", ip)
+		ip.IsPrivate(), ip.IsUnspecified(), ip.IsMulticast(), inReserved(ip):
+		return fmt.Errorf("webhook address %s is not allowed: link-local, private, shared, reserved, unspecified and multicast addresses are refused", ip)
 	}
 	return nil
 }

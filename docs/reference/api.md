@@ -213,8 +213,11 @@ HTTPS only (plain `http://` allowed solely for loopback). Delivery does not
 follow redirects: a 3xx is recorded as the delivery's status. It connects only
 to public or loopback addresses, checked after the name resolves, so a URL
 that leads to a link-local (cloud metadata), private, unique-local,
-unspecified or multicast address fails with `not allowed` in `last_error`, and
-no proxy is used. Verify with a five-minute timestamp skew. Secrets never
+unspecified or multicast address, or to shared address space (100.64.0.0/10,
+which holds Alibaba Cloud's metadata at 100.100.100.200), 192.0.0.0/24 or
+198.18.0.0/15, fails with `not allowed` in `last_error`, and no proxy is used.
+The check covers the address dialled; a receiver that forwards the request
+onward is outside it. Verify with a five-minute timestamp skew. Secrets never
 appear in list responses.
 
 ## Logs
