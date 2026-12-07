@@ -72,3 +72,6 @@ src/internal/kit/files/*
 .goreleaser-dist/
 # The backup encryption private key (design.md D-113).
 /keys/
+
+# The local audit report (2026-12-07): kept on disk, never committed.
+/AUDIT.md
