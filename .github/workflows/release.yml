@@ -128,14 +128,15 @@ jobs:
           set -euo pipefail
           [[ "$VERSION" == *-* ]] || scripts/release-notes "$VERSION" > /dev/null
 
-      # The same descriptor-derived matrix ci.yml builds, plus the cli image, for
+      # The same matrix ci.yml builds: the engines' versions plus every other
+      # image (scripts/ci-matrix support: caddy, cli, pgbouncer, patroni), for
       # the scan gate. MongoDB is referenced, never derived (docs/guides/licensing.md),
       # so ci-matrix leaves it out; this step fails rather than trusts that.
       - id: matrix
         name: Resolve the images to scan
         run: |
           set -euo pipefail
-          images="$(scripts/ci-matrix versions | jq -c '. + [{"engine":"cli","version":"dev"}]')"
+          images="$(jq -c --argjson s "$(scripts/ci-matrix support)" '. + $s' <<<"$(scripts/ci-matrix versions)")"
           if jq -e 'any(.[]; .engine == "mongodb")' <<<"$images" >/dev/null; then
             echo "::error::the matrix includes MongoDB, which is SSPL-licensed and never derived"
             exit 1
@@ -178,16 +179,8 @@ jobs:
         env:
           ENGINE: ${{ matrix.entry.engine }}
           VERSION: ${{ matrix.entry.version }}
-        run: |
-          set -euo pipefail
-          cp .env.example .env
-          # The version is chosen the way `make build` chooses it, through .env.
-          # The cli image has no version variable; scripts/build tags it `dev`.
-          if [ "$ENGINE" != "cli" ]; then
-            upper="$(printf '%s' "$ENGINE" | tr '[:lower:]-' '[:upper:]_')"
-            sed -i "s/^MDB_${upper}_VERSION=.*/MDB_${upper}_VERSION=${VERSION}/" .env
-          fi
-          scripts/build "$ENGINE"
+        # The same script ci.yml builds with, so the two cannot differ.
+        run: scripts/ci-build-image "$ENGINE" "$VERSION"
 
       # The trivy BINARY, pinned and checksum-verified, for the reason given in
       # ci.yml: 75 of trivy-action's 76 tags were force-pushed in March 2026.

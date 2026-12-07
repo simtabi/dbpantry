@@ -24,6 +24,8 @@ INPUTS=(
     engines/
     scripts/build
     scripts/ci-scan-gate
+    scripts/ci-build-image
+    scripts/ci-matrix
     .trivyignore.yaml
     .github/workflows/ci.yml
 )

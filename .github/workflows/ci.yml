@@ -59,8 +59,14 @@ jobs:
           cache-dependency-path: src/go.sum
       - name: Build dbpantry
         run: make dbpantry
+      # Plus every image that is not an engine (caddy, cli, pgbouncer,
+      # patroni), from scripts/ci-matrix support, so the scan covers them too
+      # (the 2026-12-07 audit, P2; check 121).
       - id: gen
-        run: echo "versions=$(build/linux/dbpantry manifest --matrix versions)" >> "$GITHUB_OUTPUT"
+        run: |
+          set -euo pipefail
+          versions="$(jq -c --argjson s "$(scripts/ci-matrix support)" '. + $s' <<<"$(build/linux/dbpantry manifest --matrix versions)")"
+          echo "versions=$versions" >> "$GITHUB_OUTPUT"
 
   # ---------------------------------------------------------------------------
   # Every declared version builds, on both architectures.
@@ -109,14 +115,10 @@ jobs:
         env:
           ENGINE: ${{ matrix.entry.engine }}
           VERSION: ${{ matrix.entry.version }}
-        run: |
-          set -euo pipefail
-          cp .env.example .env
-          upper="$(printf '%s' "$ENGINE" | tr '[:lower:]-' '[:upper:]_')"
-          # The version is chosen the same way `make build` chooses it, through
-          # .env, rather than by a second mechanism that could disagree.
-          sed -i "s/^MDB_${upper}_VERSION=.*/MDB_${upper}_VERSION=${VERSION}/" .env
-          scripts/build "$ENGINE"
+        # The version is chosen the same way `make build` chooses it, through
+        # an env file, rather than by a second mechanism that could disagree.
+        # release.yml builds through the same script.
+        run: scripts/ci-build-image "$ENGINE" "$VERSION"
 
       # ---------------------------------------------------------------------
       # Vulnerability scan, on the image that was just built.

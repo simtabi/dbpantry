@@ -34,6 +34,9 @@ waiving them.
   at once.
 
 ### Added
+- **CI and a release now scan every image, not only the engines.** caddy, cli, pgbouncer and patroni join the
+  Trivy gate in both workflows, through `scripts/ci-matrix support` and `scripts/ci-build-image`; check 121
+  holds it (design.md D-133).
 - **An opt-in self-hosted CI run.** `.github/workflows/self-hosted.yml` runs the full harness on a
   self-hosted arm64 runner started by simtabi/ci-vm once the `RUNS_ON` variable names its labels, never for a fork's pull
   request; check 117 holds its guard (design.md D-132).

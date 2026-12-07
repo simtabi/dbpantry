@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+#
+# Build one entry of the CI scan matrix: scripts/build, with the version chosen
+# the way `make build` chooses it, through an env file, so the tag is the one
+# Trivy then scans: localhost/dbpantry-<image>:<version>.
+#
+# ci.yml and release.yml both call this, so the two cannot build an image
+# differently. An image FROM one of our engine images (patroni is FROM
+# dbpantry-pg) builds that engine first, at the same version: in CI each
+# matrix job starts from nothing (design.md D-71, the 2026-12-07 audit, P2).
+#
+# The env file is a copy of .env.example in a temporary directory, passed as
+# MDB_ENV_FILE, so a developer's own .env is never read or changed.
+#
+# Usage: scripts/ci-build-image <image> <version>
+
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT" || exit 1
+# shellcheck source=env-lib.sh
+. "$ROOT/scripts/env-lib.sh"
+
+image="${1:?usage: scripts/ci-build-image <image> <version>}"
+version="${2:?usage: scripts/ci-build-image <image> <version>}"
+[[ -f "images/$image/Dockerfile" ]] || { printf 'images/%s/Dockerfile does not exist\n' "$image" >&2; exit 1; }
+
+# The engine whose version variable this entry sets: the image itself, or the
+# engine image it is built FROM.
+base="$(sed -n 's/^FROM .*dbpantry-\([a-z0-9-]*\):.*/\1/p' "images/$image/Dockerfile" | head -1)"
+targets=("$image")
+[[ -n "$base" ]] && targets=("$base" "$image")
+versioned="${base:-$image}"
+
+work="$(mktemp -d "${TMPDIR:-/tmp}/mdb-ci-build.XXXXXX")"
+trap 'rm -rf "$work"' EXIT
+cp .env.example "$work/.env"
+if [[ "$version" != dev ]]; then
+    upper="$(printf '%s' "$versioned" | tr '[:lower:]-' '[:upper:]_')"
+    grep -q "^MDB_${upper}_VERSION=" "$work/.env" \
+        || { printf '.env.example has no MDB_%s_VERSION for %s %s\n' "$upper" "$image" "$version" >&2; exit 1; }
+    sed "s/^MDB_${upper}_VERSION=.*/MDB_${upper}_VERSION=$(mdb_env_quote "$version")/" "$work/.env" > "$work/.env.new"
+    mv "$work/.env.new" "$work/.env"
+fi
+
+MDB_ENV_FILE="$work/.env" scripts/build "${targets[@]}"
