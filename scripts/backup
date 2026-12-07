@@ -331,6 +331,15 @@ EOF_DBS
     backup_globals
 }
 
+# On the host, dumps are private to the operator who ran the command: a dump
+# holds every row, and the shipped backups/ directory is world-readable. umask
+# 077 makes new files 0600 and a directory this run creates 0700; an existing
+# directory keeps its mode, because the sidecar (engine uid) may write into it.
+# The sidecar itself is unchanged: its files must stay readable to the host
+# operator, and prod dumps are encrypted (check-env requires it).
+if [[ "$IN_CONTAINER" != "1" ]]; then
+    umask 077
+fi
 mkdir -p "$BACKUP_DIR"
 
 # The sidecar starts alongside its engine, not after it, so the first run would

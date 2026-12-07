@@ -495,6 +495,13 @@ if [[ ",${profiles},${COMPOSE_PROFILES:-}," == *",prod,"* ]]; then
     [[ -n "$(get MDB_UI_BASIC_AUTH_HASH)" ]] \
         || err "the prod profile requires MDB_UI_BASIC_AUTH_HASH on every UI route"
 
+    # Dumps leave the machine (offsite copies, object storage) and sit on disk
+    # for the retention window. Unencrypted, a copied backup directory is every
+    # table in the fleet; init --prod already turns this on.
+    [[ "$(get MDB_BACKUP_ENCRYPT)" == "true" ]] \
+        || err "the prod profile requires MDB_BACKUP_ENCRYPT=true (backups encrypted with age);
+       run make backup-key to create the key pair"
+
     # SPEC section 18, criterion 7c: the fresh VPS path ends with PITR active.
     # A nightly dump means losing up to a day; WAL archiving means losing up to
     # a transaction, and that is the difference this guard exists to enforce.
