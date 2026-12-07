@@ -134,6 +134,14 @@ func TestDialRefusesInternalAddresses(t *testing.T) {
 		{"0.0.0.0", false},
 		{"::", false},
 		{"224.0.0.1", false},
+		{"100.100.100.200", false}, // shared address space (RFC 6598): Alibaba Cloud metadata
+		{"100.64.0.1", false},
+		{"100.127.255.254", false},
+		{"192.0.0.1", false},  // IETF protocol assignments (RFC 6890)
+		{"198.18.0.1", false}, // benchmarking (RFC 2544)
+		{"198.19.255.254", false},
+		{"100.63.255.255", true}, // just below 100.64.0.0/10: public
+		{"100.128.0.0", true},    // just above it
 		{"127.0.0.1", true},
 		{"::1", true},
 		{"93.184.215.14", true},
