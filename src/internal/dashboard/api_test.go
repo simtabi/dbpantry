@@ -623,6 +623,30 @@ func TestPasswordSignInIsRateLimited(t *testing.T) {
 	}
 }
 
+// A success does not refund the guesses made before it (the 2026-12-07 audit,
+// F-004): otherwise an attacker guessing beside a user who signs in often gets
+// a fresh budget each time the user does.
+func TestSignInSuccessDoesNotRefundGuesses(t *testing.T) {
+	m := newMgmt(t, AuthPassword, Defaults, false)
+	now := time.Now()
+	m.auth.now = func() time.Time { return now }
+	form := func(pw string) call {
+		return call{method: http.MethodPost, path: "/login", body: url.Values{"password": {pw}}.Encode(),
+			header: map[string]string{"Content-Type": "application/x-www-form-urlencoded", "Sec-Fetch-Site": "same-origin"}}
+	}
+	for i := 0; i < loginAttempts-1; i++ {
+		if r := m.do(form("wrong")); r.Code == http.StatusTooManyRequests {
+			t.Fatalf("wrong password %d of %d = 429 before the budget was spent", i+1, loginAttempts-1)
+		}
+	}
+	if r := m.do(form(testPassword)); r.Code != http.StatusSeeOther {
+		t.Fatalf("the right password with one attempt left = %d, want 303", r.Code)
+	}
+	if r := m.do(form("wrong")); r.Code != http.StatusTooManyRequests {
+		t.Errorf("a guess after a success, with %d attempts spent in the window = %d, want 429", loginAttempts, r.Code)
+	}
+}
+
 func TestTokensAreManagedByAnAdminAndShownOnce(t *testing.T) {
 	m := newMgmt(t, AuthNone, Defaults, false)
 	c, csrf := m.session(t)
