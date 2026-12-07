@@ -37,8 +37,11 @@ waiving them.
   behaviour (design.md D-134).
 - **A prod env needs `MDB_BACKUP_ENCRYPT=true`.** `check-env` refuses the prod profile with backup encryption off;
   `make init-prod` already sets it. For an older prod env, run `make backup-key` and set the variable.
-- **Webhooks refuse private, link-local and multicast addresses, and redirects.** A hook pointed at another host
-  on a private network stops delivering; loopback still works (docs/reference/api.md).
+- **Webhooks refuse private, link-local, shared (100.64.0.0/10), reserved (192.0.0.0/24, 198.18.0.0/15) and
+  multicast addresses, and redirects.** A hook pointed at another host on such a network stops delivering;
+  loopback still works (docs/reference/api.md).
+- **Checks 34 and 107 fail when no container runtime is reachable**, where they passed after their
+  structural half. Run them where `scripts/runtime info` finds an engine (check 125).
 
 ### Added
 - **CI and a release now scan every image, not only the engines.** caddy, cli, pgbouncer and patroni join the
@@ -450,10 +453,24 @@ waiving them.
   `rotate-secrets` escapes the value for each engine, validates PostgreSQL role names, and stops psql on the
   first error, where before it wrote the new password file for a password the server had refused (D-134).
 - **`pitr` writes the MySQL replay to a private temporary file** instead of a predictable `/tmp` name.
-- **Dumps written on the host are mode 0600**, and a backups directory `scripts/backup` creates is 0700.
+- **Plaintext dumps written on the host are mode 0600**, and a backups directory `scripts/backup` creates is
+  0700. Encrypted (`.age`) host dumps stay 0644, so the backup sidecar, which runs as the engine's user, can read
+  and push them; a sidecar push now skips any file it cannot read, naming it, instead of failing the whole push,
+  and `check-env` warns when an S3 bucket is set with encryption off (D-135, check 123).
 - **The dashboard lets a running job finish on Ctrl-C** (up to 10 minutes; Ctrl-C again aborts it), caps a job's
   output at 10,000 lines, cuts a line at 1 MiB instead of stopping the capture, and limits sign-in to 10 attempts
-  a minute shared across requests, answering 429 with `Retry-After`.
+  a minute shared across requests, answering 429 with `Retry-After`; a successful sign-in does not refund the
+  budget, so ten wrong guesses a minute from anyone also lock the owner out for that minute (D-135).
+- **A job restart is checked as a new job is** (D-135): its parameters are validated again against the stack as
+  it is now (422 when a service, volume or dump it names is gone), and a restart while another change runs answers
+  409 instead of 500.
+- **The dashboard server bounds a request's read time (30 s) and an idle connection (2 min)**; event streams are
+  unaffected.
+- **An unreadable `webhooks.json` is left alone**: creating a webhook answers 503 until the file is fixed or moved,
+  where it was answered 201 and lost at the next restart.
+- **The WSL hand-off exits 1 when the WSL child is killed by a signal**, instead of -1.
+- **Check 120 recovers MariaDB to a binary-log coordinate too**, through `scripts/pitr`.
+- **Pull-request workflows cancel superseded runs**; check 124 holds it.
 - **The 40 fixable HIGH findings of 2026-12-07 are gone from every image.** Caddy is built with xcaddy on the
   pinned Go 1.27.4 at Caddy 2.11.9 and caddy-l4 v0.1.3; go-jose v4.1.6 is a floor for every rebuilt Go tool; the
   patroni venv no longer carries pip or setuptools. Rebuild with `make build` (design.md D-133).
