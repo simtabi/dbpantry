@@ -23,9 +23,15 @@ global:
   # create it from your secret manager (External Secrets, Sealed Secrets).
   secretName: dbpantry-secrets
   # Per-engine TLS Secrets are named "<certsSecretPrefix>-<engine>" and hold
-  # server.crt, server.key and ca.crt. Optional: an engine without one starts
-  # without TLS unless MDB_TLS_ENFORCE is true.
+  # server.crt, server.key and ca.crt.
   certsSecretPrefix: dbpantry-certs
+  tls:
+    # true: every engine requires its certs Secret (a pod without one does not
+    # start) and runs with MDB_TLS_ENFORCE=true, refusing plaintext clients, as
+    # the Compose prod profile does. false: a certs Secret is optional and an
+    # engine without one starts without TLS. `make up` sets this from
+    # MDB_TLS_ENFORCE in .env (scripts/helm-values).
+    enforce: true
   # Per-engine ConfigMaps "<overridesConfigMapPrefix>-<engine>" with the files
   # of overrides/<engine>/, mounted read-only where Compose mounts that
   # directory. Optional; `make up` creates them from overrides/.

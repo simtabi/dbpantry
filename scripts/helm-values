@@ -308,6 +308,12 @@ render() {
     # localhost), so the chart runs exactly what `make build` produced.
     printf '  imageRegistry: %s\n' "$(q "$(mdb_image_prefix)")"
     printf '  storageClass: %s\n' "$(q "$sc")"
+    # Engine TLS follows .env, as under Compose: the chart's own default is to
+    # enforce it (the 2026-12-07 audit, P5), for an install without this file.
+    case "$(setting MDB_TLS_ENFORCE)" in
+        true|TRUE|1|yes|on) printf '  tls:\n    enforce: true\n' ;;
+        *) printf '  tls:\n    enforce: false\n' ;;
+    esac
     printf 'engines:\n'
     for eng in $ENGINES; do
         ENG="$(upper "$eng")"

@@ -116,14 +116,23 @@ spec:
           ports:
             - name: db
               containerPort: {{ $e.port }}
+          {{- $tlsEnforce := (($root.Values.global.tls | default dict).enforce | default false) }}
           env:
             {{- range $k, $v := $root.Values.global.env }}
+            {{- if not (and $tlsEnforce (eq $k "MDB_TLS_ENFORCE")) }}
             - name: {{ $k }}
               value: {{ toString $v | quote }}
             {{- end }}
+            {{- end }}
             {{- range $k, $v := $e.env }}
+            {{- if not (and $tlsEnforce (eq $k "MDB_TLS_ENFORCE")) }}
             - name: {{ $k }}
               value: {{ toString $v | quote }}
+            {{- end }}
+            {{- end }}
+            {{- if $tlsEnforce }}
+            - name: MDB_TLS_ENFORCE
+              value: "true"
             {{- end }}
             {{- if $e.memLimitVar }}
             - name: {{ $e.memLimitVar }}
@@ -194,7 +203,7 @@ spec:
         - name: certs
           secret:
             secretName: {{ printf "%s-%s" $root.Values.global.certsSecretPrefix $name }}
-            optional: true
+            optional: {{ not $tlsEnforce }}
             defaultMode: 0400
             items:
               - key: ca.crt
