@@ -105,3 +105,26 @@ func TestNativeWindowsRefusesScriptCommands(t *testing.T) {
 		t.Error("a script command was refused off Windows")
 	}
 }
+
+// A global flag's value is not the command: `--home C:\x version` runs
+// version, natively, and must neither go to WSL nor be refused under
+// DBPANTRY_NO_WSL (found in the 2026-12-07 audit).
+func TestScriptCommandSkipsGlobalFlagValues(t *testing.T) {
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--home", `C:\x`, "version"}, ""},
+		{[]string{"--root", `C:\k`, "help"}, ""},
+		{[]string{"--home", `C:\x`, "status"}, "status"},
+		{[]string{"--home=C:\\x", "up"}, "up"},
+		{[]string{"--dry-run", "up"}, "up"},
+	} {
+		if got := scriptCommand(c.args); got != c.want {
+			t.Errorf("scriptCommand(%q) = %q, want %q", c.args, got, c.want)
+		}
+	}
+	if err := nativeScriptRefused("windows", []string{"--home", `C:\x`, "version"}, []string{"DBPANTRY_NO_WSL=1"}); err != nil {
+		t.Errorf("--home C:\\x version was refused natively: %v", err)
+	}
+}
