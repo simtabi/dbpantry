@@ -9,10 +9,12 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -249,11 +251,37 @@ func (a *app) serveDashboard(c *cobra.Command, f dashboardFlags) error {
 	if err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
+	// Ctrl-C used to reach runner.Close through the defer above, which aborts
+	// a running job at once, while this said it was waiting (the 2026-12-07
+	// audit, P8). A running job now gets jobShutdownLimit to finish; a second
+	// Ctrl-C aborts it now.
 	if j, ok := runner.Running(); ok {
-		a.log.Info("waiting for the running job to finish", "job", j.ID, "action", j.Action)
+		a.log.Info("waiting for the running job to finish; Ctrl-C again to abort it",
+			"job", j.ID, "action", j.Action, "limit", jobShutdownLimit)
+		wait, cancel := context.WithTimeout(context.Background(), jobShutdownLimit)
+		again := make(chan os.Signal, 1)
+		signal.Notify(again, os.Interrupt, syscall.SIGTERM)
+		go func() {
+			select {
+			case <-again:
+				a.log.Info("aborting the running job", "job", j.ID)
+				cancel()
+			case <-wait.Done():
+			}
+		}()
+		runner.Shutdown(wait) //nolint:contextcheck // the command's context is already done
+		signal.Stop(again)
+		cancel()
+		if final, err := runner.Get(j.ID); err == nil {
+			a.log.Info("the running job ended", "job", j.ID, "state", final.State)
+		}
 	}
 	return nil
 }
+
+// jobShutdownLimit is how long Ctrl-C on the dashboard waits for a running
+// job before aborting it.
+const jobShutdownLimit = 10 * time.Minute
 
 // snapshot reads the stack for one page. A runtime that does not answer is
 // reported as unavailable, never as nothing running.

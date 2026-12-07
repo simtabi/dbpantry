@@ -221,7 +221,9 @@ func TestShutdownLetsARunningJobFinish(t *testing.T) {
 		t.Fatal(err)
 	}
 	go func() { time.Sleep(200 * time.Millisecond); close(release) }()
-	r.Shutdown(5 * time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	r.Shutdown(ctx)
 	got, err := r.Get(j.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -238,7 +240,9 @@ func TestShutdownAbortsAfterTheLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 	start := time.Now()
-	r.Shutdown(150 * time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
+	defer cancel()
+	r.Shutdown(ctx)
 	if d := time.Since(start); d > 3*time.Second {
 		t.Fatalf("Shutdown took %s with a 150ms limit", d)
 	}
