@@ -32,6 +32,13 @@ waiving them.
 - **Certificates:** the next `make up` re-issues certificates that lack the `pg-pooler` SAN or the
   names in `MDB_EXTRA_SANS`, from the same CA; restart `pg-pooler` afterwards. `make certs-renew` does it
   at once.
+- **The chart enforces engine TLS by default.** `global.tls.enforce` is `true`: the certificate Secret must
+  exist and every engine runs with `MDB_TLS_ENFORCE=true`. Set `global.tls.enforce=false` to keep the old
+  behaviour (design.md D-134).
+- **A prod env needs `MDB_BACKUP_ENCRYPT=true`.** `check-env` refuses the prod profile with backup encryption off;
+  `make init-prod` already sets it. For an older prod env, run `make backup-key` and set the variable.
+- **Webhooks refuse private, link-local and multicast addresses, and redirects.** A hook pointed at another host
+  on a private network stops delivering; loopback still works (docs/reference/api.md).
 
 ### Added
 - **CI and a release now scan every image, not only the engines.** caddy, cli, pgbouncer and patroni join the
@@ -439,6 +446,14 @@ waiving them.
   maintained menu. Each still runs through `MDB_<ENGINE>_BASE_IMAGE`, unsupported.
 
 ### Fixed
+- **Rotated passwords with a quote or backslash now work, and a failed rotation no longer locks you out.**
+  `rotate-secrets` escapes the value for each engine, validates PostgreSQL role names, and stops psql on the
+  first error, where before it wrote the new password file for a password the server had refused (D-134).
+- **`pitr` writes the MySQL replay to a private temporary file** instead of a predictable `/tmp` name.
+- **Dumps written on the host are mode 0600**, and a backups directory `scripts/backup` creates is 0700.
+- **The dashboard lets a running job finish on Ctrl-C** (up to 10 minutes; Ctrl-C again aborts it), caps a job's
+  output at 10,000 lines, cuts a line at 1 MiB instead of stopping the capture, and limits sign-in to 10 attempts
+  a minute shared across requests, answering 429 with `Retry-After`.
 - **The 40 fixable HIGH findings of 2026-12-07 are gone from every image.** Caddy is built with xcaddy on the
   pinned Go 1.27.4 at Caddy 2.11.9 and caddy-l4 v0.1.3; go-jose v4.1.6 is a floor for every rebuilt Go tool; the
   patroni venv no longer carries pip or setuptools. Rebuild with `make build` (design.md D-133).
