@@ -33,9 +33,10 @@ only. Password attempts share one budget of 10 a minute, whatever the client;
 past it `POST /login` answers `429` with `Retry-After`, without checking the
 password. A successful sign-in does not refund the attempts already made. The
 budget is shared because the dashboard listens on localhost by default, where
-every client has the same address; the price is that ten wrong passwords lock
-everyone out, the owner included, for up to a minute, and with `--listen` on
-another address anyone who can reach it can do that.
+every client has the same address; the price is that any ten sign-in attempts
+in a minute, right or wrong, lock everyone out, the owner included, until the
+oldest leaves the window, and with `--listen` on another address anyone who can
+reach it can do that.
 
 API tokens: `dbpantry api token create NAME --scope read|operate|admin`. Shown once,
 stored as SHA-256, expiry required. Scopes nest: `admin` ⊃ `operate` ⊃ `read`.
@@ -170,7 +171,10 @@ of the action, checked as `POST /api/v1/jobs` checks one: its parameters are
 validated again against the stack as it is now (`422` when a service, volume
 or dump it names is gone), a destructive one needs the typed confirmation
 again, it is refused for a volume delete while `allow_destroy` is off, and it
-answers `409` with the running job while another change holds the lock.
+answers `409` with the running job while another change holds the lock. A
+restart of an active job aborts it first; if the abort has not finished within
+30 seconds, or another change starts in between, the restart answers `409` and
+the job it named has still been aborted.
 
 ```json
 { "op": "abort" }

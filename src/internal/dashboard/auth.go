@@ -250,8 +250,10 @@ func (a *Auth) checkPassword(pw string) bool {
 // dashboard listens on localhost by default: every client has the same address.
 // A successful sign-in does not refund the budget (F-004): a refund would give
 // someone guessing beside a user who signs in often a fresh budget each time.
-// The cost is the one a shared budget always has: ten wrong passwords lock
-// every client out, the owner included, until the window moves on (F-005);
+// The cost is the one a shared budget always has: any ten attempts in a
+// window, right or wrong, since each is counted before the password is
+// checked, lock every client out, the owner included, until the oldest leaves
+// it (F-005);
 // with --listen on another address, anyone who can reach it can do that.
 const (
 	loginAttempts = 10
