@@ -68,6 +68,16 @@ binlog_dir() {
 }
 root_pw() { tr -d '\n' < "$MDB_HOME/secrets/${ENGINE}_root_password.txt"; }
 
+# my_root CLIENT ARGS...: run a MySQL-family client in the engine's container
+# with the root password in MYSQL_PWD, read there from the mounted secrets/.
+# As a -p argument it sat on the exec command line, in the host's process
+# list (design.md D-123, check 87; found in the 2026-12-07 audit).
+# shellcheck disable=SC2016  # expanded by the container's sh
+my_root() {
+    mdb_svc_exec "$svc" sh -c 'MYSQL_PWD="$(cat "/run/secrets/$1")"; export MYSQL_PWD; shift; exec "$@"' \
+        sh "${ENGINE}_root_password.txt" "$@"
+}
+
 pitr_enabled || die "PITR is off for $ENGINE. Set MDB_${upper}_PITR=true and restart:
        neither archive_mode nor log_bin can be enabled without one, so this is
        not a live toggle."
@@ -82,8 +92,7 @@ if is_mysql_family; then
     dir="$(binlog_dir)"
 
     my() {
-        mdb_svc_exec "$svc" "$client" --protocol=socket -uroot \
-            -p"$(root_pw)" -N -B -e "$1" 2>/dev/null
+        my_root "$client" --protocol=socket -uroot -N -B -e "$1" 2>/dev/null
     }
 
     # The coordinate-reporting statement was renamed. MariaDB 10.5.2 added
@@ -188,7 +197,7 @@ if is_mysql_family; then
                 > /tmp/mdb-replay.$$.sql 2>/dev/null \
                 || { rm -f "/tmp/mdb-replay.$$.sql"; die "reading the binary log failed"; }
 
-            mdb_svc_exec "$svc" "$client" --protocol=socket -uroot -p"$(root_pw)" \
+            my_root "$client" --protocol=socket -uroot \
                 < "/tmp/mdb-replay.$$.sql" \
                 || { rm -f "/tmp/mdb-replay.$$.sql"; die "applying the binary log failed"; }
             rm -f "/tmp/mdb-replay.$$.sql"

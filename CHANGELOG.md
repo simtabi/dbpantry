@@ -436,6 +436,9 @@ waiving them.
   maintained menu. Each still runs through `MDB_<ENGINE>_BASE_IMAGE`, unsupported.
 
 ### Fixed
+- **`pitr` and `rotate-secrets` no longer put the MySQL-family root password on a command line.** They read it
+  inside the container, as `upgrade` already did; check 87 now catches `-p"$(…)"`, and check 120 runs `pitr`'s
+  MySQL path end to end. `dbpantry.exe --home <dir> version` now runs natively instead of going to WSL.
 - **`dbpantry.exe` finds dbpantry in `~/.local/bin` on any WSL distribution**, not only where the login
   profile adds it (Alpine's does not), and refuses a script command under `DBPANTRY_NO_WSL=1` with what to
   do instead of failing on the kit's file modes. Both found live under WSL 1 on 2026-12-02.
