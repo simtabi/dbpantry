@@ -170,7 +170,7 @@ func TestDeliveryRefusesPrivateAddress(t *testing.T) {
 
 func TestDeliveryDoesNotFollowRedirects(t *testing.T) {
 	hit := make(chan struct{}, 1)
-	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		hit <- struct{}{}
 		w.WriteHeader(http.StatusNoContent)
 	}))

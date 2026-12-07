@@ -511,9 +511,16 @@ func newClient() *http.Client {
 			return dialAllowed(net.ParseIP(host))
 		},
 	}
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.Proxy = nil // a proxy would dial on our behalf, past the check
-	transport.DialContext = dialer.DialContext
+	// Its own transport, not a clone of the process-wide default (policy N10):
+	// no Proxy, because a proxy would dial on our behalf, past the check.
+	transport := &http.Transport{
+		DialContext:           dialer.DialContext,
+		ForceAttemptHTTP2:     true,
+		MaxIdleConns:          10,
+		IdleConnTimeout:       90 * time.Second,
+		TLSHandshakeTimeout:   10 * time.Second,
+		ExpectContinueTimeout: time.Second,
+	}
 	return &http.Client{
 		Timeout:   15 * time.Second,
 		Transport: transport,
