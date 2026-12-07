@@ -558,6 +558,15 @@ if mdb_age_enabled "$ENV_FILE"; then
     fi
 fi
 
+# Plaintext dumps from the host are 0600, and the backup sidecar pushes as the
+# engine's uid, so on Linux its push skips plaintext host dumps and leaves them
+# to the host's own push (F-007). Encryption makes every dump readable to both.
+if [[ -n "$(get MDB_S3_BUCKET)" ]] && ! mdb_age_enabled "$ENV_FILE"; then
+    warn "MDB_S3_BUCKET is set with MDB_BACKUP_ENCRYPT off: the backup sidecar skips plaintext host dumps
+       (0600, the operator's) when it pushes, so run make backup-all on the host to copy them, or turn
+       encryption on (make backup-key)."
+fi
+
 # -----------------------------------------------------------------------------
 # 6. Secret files referenced must be resolvable once initialised
 # -----------------------------------------------------------------------------
