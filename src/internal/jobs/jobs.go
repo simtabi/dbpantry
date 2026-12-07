@@ -153,6 +153,15 @@ func (r *Runner) OnEnd(f func(Job)) {
 	r.mu.Unlock()
 }
 
+// Output limits (placeholders for the 2026-12-07 audit's P10 tests).
+const (
+	maxJobLines  = 10000
+	maxLineBytes = 1 << 20
+)
+
+// Shutdown is a placeholder for the audit's P8 tests: it aborts at once.
+func (r *Runner) Shutdown(time.Duration) { r.Close() }
+
 // Close cancels a running job and waits for it to end.
 func (r *Runner) Close() {
 	r.cancel()
