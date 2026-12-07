@@ -241,6 +241,12 @@ func (a *Auth) checkPassword(pw string) bool {
 	return subtle.ConstantTimeCompare(h[:], a.password) == 1
 }
 
+// Sign-in budget (placeholders for the 2026-12-07 audit's P9 test).
+const (
+	loginAttempts = 10
+	loginWindow   = time.Minute
+)
+
 // logout ends the request's session.
 func (a *Auth) logout(w http.ResponseWriter, r *http.Request) {
 	if c, err := r.Cookie(a.cookie); err == nil {

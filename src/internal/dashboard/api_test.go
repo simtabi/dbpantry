@@ -193,7 +193,7 @@ func TestChangesNeedCSRFAndSameOrigin(t *testing.T) {
 		want   int
 	}{
 		"no token":     {map[string]string{"Sec-Fetch-Site": "same-origin"}, http.StatusForbidden},
-		"wrong token":  {map[string]string{"Sec-Fetch-Site": "same-origin", "X-CSRF-Token": "nope"}, http.StatusForbidden},
+		"wrong token":  {map[string]string{"Sec-Fetch-Site": "same-origin", "X-CSRF-Token": testPassword}, http.StatusForbidden},
 		"cross-site":   {map[string]string{"Sec-Fetch-Site": "cross-site", "X-CSRF-Token": csrf}, http.StatusForbidden},
 		"other origin": {map[string]string{"Origin": "https://evil.example", "X-CSRF-Token": csrf}, http.StatusForbidden},
 		"same origin":  {map[string]string{"Sec-Fetch-Site": "same-origin", "X-CSRF-Token": csrf}, http.StatusAccepted},
@@ -579,6 +579,47 @@ func TestPasswordSignIn(t *testing.T) {
 	r := m.do(form(testPassword))
 	if r.Code != http.StatusSeeOther || r.Header().Get("Location") != "/backups" {
 		t.Errorf("the right password = %d %q", r.Code, r.Header().Get("Location"))
+	}
+}
+
+// The 2026-12-07 audit (P9): failed sign-ins were slowed by a sleep inside
+// each request, so parallel requests guessed without limit. Sign-in attempts
+// now share one budget per window: past it every attempt, the right password
+// included, is refused with 429 until the window moves on.
+func TestPasswordSignInIsRateLimited(t *testing.T) {
+	m := newMgmt(t, AuthPassword, Defaults, false)
+	now := time.Now()
+	var clock sync.Mutex
+	m.auth.now = func() time.Time { clock.Lock(); defer clock.Unlock(); return now }
+	form := func(pw string) call {
+		return call{method: http.MethodPost, path: "/login", body: url.Values{"password": {pw}}.Encode(),
+			header: map[string]string{"Content-Type": "application/x-www-form-urlencoded", "Sec-Fetch-Site": "same-origin"}}
+	}
+	codes := make(chan int, 3*loginAttempts)
+	var wg sync.WaitGroup
+	for i := 0; i < 3*loginAttempts; i++ {
+		wg.Add(1)
+		go func() { defer wg.Done(); codes <- m.do(form("wrong")).Code }()
+	}
+	wg.Wait()
+	close(codes)
+	limited := 0
+	for c := range codes {
+		if c == http.StatusTooManyRequests {
+			limited++
+		}
+	}
+	if limited < loginAttempts {
+		t.Fatalf("%d parallel wrong passwords: %d refused with 429, want at least %d", 3*loginAttempts, limited, loginAttempts)
+	}
+	if r := m.do(form(testPassword)); r.Code != http.StatusTooManyRequests {
+		t.Errorf("the right password inside the locked window = %d, want 429", r.Code)
+	}
+	clock.Lock()
+	now = now.Add(loginWindow + time.Second)
+	clock.Unlock()
+	if r := m.do(form(testPassword)); r.Code != http.StatusSeeOther {
+		t.Errorf("the right password after the window = %d, want 303", r.Code)
 	}
 }
 
