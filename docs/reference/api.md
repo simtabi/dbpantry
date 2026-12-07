@@ -166,8 +166,11 @@ Scope: read.
 
 Pause, continue, abort or restart a job (design.md D-98). Scope: the job's
 action's (an operate token cannot control an admin job). A restart is a new run
-of the action: for a destructive one it needs the typed confirmation again, and
-it is refused for a volume delete while `allow_destroy` is off.
+of the action, checked as `POST /api/v1/jobs` checks one: its parameters are
+validated again against the stack as it is now (`422` when a service, volume
+or dump it names is gone), a destructive one needs the typed confirmation
+again, it is refused for a volume delete while `allow_destroy` is off, and it
+answers `409` with the running job while another change holds the lock.
 
 ```json
 { "op": "abort" }

@@ -115,9 +115,10 @@ type job struct {
 	Job
 	cancel    context.CancelFunc
 	exclusive bool
-	aborted   bool     // Abort was requested; Exec may return a plain exit status
-	runArgs   []string // unredacted exec argv; never exposed in JSON
-	hide      []string // values redacted in Args, blanked in output lines too
+	aborted   bool              // Abort was requested; Exec may return a plain exit status
+	runArgs   []string          // unredacted exec argv; never exposed in JSON
+	params    map[string]string // the parameters the caller validated; never exposed in JSON
+	hide      []string          // values redacted in Args, blanked in output lines too
 	changed   chan struct{}
 	unpause   chan struct{} // closed to wake a paused writer; replaced on Pause
 	times     []time.Time   // when each line of Lines was written
@@ -200,6 +201,12 @@ func (r *Runner) Close() {
 // one runs, Start refuses another exclusive job with ErrBusy. A job that only
 // reads is never refused and never blocks one.
 func (r *Runner) Start(action, actor string, exclusive bool, args, shown []string) (Job, error) {
+	return r.StartParams(action, actor, exclusive, args, shown, nil)
+}
+
+// StartParams is Start, keeping the parameters the caller validated to build
+// args, so a restart can validate them again (Params).
+func (r *Runner) StartParams(action, actor string, exclusive bool, args, shown []string, params map[string]string) (Job, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if exclusive && r.running != "" {
@@ -215,6 +222,7 @@ func (r *Runner) Start(action, actor string, exclusive bool, args, shown []strin
 		cancel:    jcancel,
 		exclusive: exclusive,
 		runArgs:   append([]string(nil), args...),
+		params:    copyParams(params),
 		hide:      hidden(args, shown),
 		changed:   make(chan struct{}),
 		unpause:   make(chan struct{}),
@@ -441,9 +449,33 @@ func (r *Runner) Continue(id string) (Job, error) {
 	return j.snapshot(), nil
 }
 
-// Restart starts the same action again. If the job is still active it is
-// aborted first; the new job is returned.
-func (r *Runner) Restart(id, actor string) (Job, error) {
+// Params returns a copy of the parameters a job was started with
+// (StartParams); nil for a job started without them.
+func (r *Runner) Params(id string) (map[string]string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	j, ok := r.jobs[id]
+	if !ok {
+		return nil, ErrNoJob
+	}
+	return copyParams(j.params), nil
+}
+
+func copyParams(in map[string]string) map[string]string {
+	if in == nil {
+		return nil
+	}
+	out := make(map[string]string, len(in))
+	for k, v := range in {
+		out[k] = v
+	}
+	return out
+}
+
+// Restart starts the job's action again with args, shown and params, which
+// the caller has built and validated afresh; nil args replays the job's own.
+// If the job is still active it is aborted first; the new job is returned.
+func (r *Runner) Restart(id, actor string, args, shown []string, params map[string]string) (Job, error) {
 	r.mu.Lock()
 	j, ok := r.jobs[id]
 	if !ok {
@@ -452,8 +484,11 @@ func (r *Runner) Restart(id, actor string) (Job, error) {
 	}
 	action, exclusive := j.Action, j.exclusive
 	prevActor := j.Actor
-	args := append([]string(nil), j.runArgs...)
-	shown := append([]string(nil), j.Args...)
+	if args == nil {
+		args = append([]string(nil), j.runArgs...)
+		shown = append([]string(nil), j.Args...)
+		params = copyParams(j.params)
+	}
 	active := j.Active()
 	cancel := j.cancel
 	if active && j.State == Paused {
@@ -471,7 +506,7 @@ func (r *Runner) Restart(id, actor string) (Job, error) {
 	if actor == "" {
 		actor = prevActor
 	}
-	return r.Start(action, actor, exclusive, args, shown)
+	return r.StartParams(action, actor, exclusive, args, shown, params)
 }
 
 // notify wakes every Watch of the job. Called with r.mu held.
