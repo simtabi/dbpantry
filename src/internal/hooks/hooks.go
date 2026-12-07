@@ -28,6 +28,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -99,7 +100,7 @@ func New(path string, keep int) (*Bus, error) {
 	}
 	b := &Bus{
 		path:      path,
-		client:    &http.Client{Timeout: 15 * time.Second},
+		client:    newClient(),
 		now:       time.Now,
 		keep:      keep,
 		endpoints: map[string]*stored{},
@@ -491,6 +492,49 @@ func (b *Bus) saveLocked() error {
 	return os.Rename(tmp, b.path)
 }
 
-// dialAllowed reports whether a webhook delivery may connect to ip.
-// Placeholder for the 2026-12-07 audit's P7 tests; it allows everything.
-func dialAllowed(ip net.IP) error { return nil }
+// newClient is the delivery client (the 2026-12-07 audit, P7). Only admins set
+// webhook URLs, but a URL is checked when it is saved, not where it leads, so:
+//   - redirects are not followed: a 3xx is the delivery's result, recorded as
+//     its status, never a second request somewhere the URL check never saw;
+//   - every connection is checked after the name resolves, in the dialer, so
+//     a name that resolves (or later re-resolves) to cloud metadata or a
+//     private network is refused. Loopback stays allowed, because http to
+//     loopback is how a local receiver is meant to be used (validateURL).
+func newClient() *http.Client {
+	dialer := &net.Dialer{
+		Timeout: 10 * time.Second,
+		Control: func(_, address string, _ syscall.RawConn) error {
+			host, _, err := net.SplitHostPort(address)
+			if err != nil {
+				return err
+			}
+			return dialAllowed(net.ParseIP(host))
+		},
+	}
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.Proxy = nil // a proxy would dial on our behalf, past the check
+	transport.DialContext = dialer.DialContext
+	return &http.Client{
+		Timeout:   15 * time.Second,
+		Transport: transport,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+}
+
+// dialAllowed reports whether a webhook delivery may connect to ip: not to a
+// link-local (cloud metadata), private, unique-local, unspecified or multicast
+// address. Loopback and public addresses are allowed.
+func dialAllowed(ip net.IP) error {
+	switch {
+	case ip == nil:
+		return fmt.Errorf("webhook address is not an IP")
+	case ip.IsLoopback():
+		return nil
+	case ip.IsLinkLocalUnicast(), ip.IsLinkLocalMulticast(), ip.IsInterfaceLocalMulticast(),
+		ip.IsPrivate(), ip.IsUnspecified(), ip.IsMulticast():
+		return fmt.Errorf("webhook address %s is not allowed: link-local, private, unspecified and multicast addresses are refused", ip)
+	}
+	return nil
+}

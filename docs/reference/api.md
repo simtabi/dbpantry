@@ -207,8 +207,13 @@ Empty `events` means all. Delivery is `POST` JSON with:
 | `X-Dbpantry-Timestamp` | unix seconds |
 | `X-Dbpantry-Signature` | `sha256=` + hex HMAC-SHA256(secret, `timestamp + "." + body`) |
 
-HTTPS only (plain `http://` allowed solely for loopback). Verify with a
-five-minute timestamp skew. Secrets never appear in list responses.
+HTTPS only (plain `http://` allowed solely for loopback). Delivery does not
+follow redirects: a 3xx is recorded as the delivery's status. It connects only
+to public or loopback addresses, checked after the name resolves, so a URL
+that leads to a link-local (cloud metadata), private, unique-local,
+unspecified or multicast address fails with `not allowed` in `last_error`, and
+no proxy is used. Verify with a five-minute timestamp skew. Secrets never
+appear in list responses.
 
 ## Logs
 
