@@ -516,7 +516,17 @@ func (a *app) showProject(ctx context.Context, root string, env []string, eng, n
 	return project.Parse(out.Bytes())
 }
 
-// dashboardServer is the dashboard's HTTP server.
+// dashboardServer is the dashboard's HTTP server. ReadTimeout bounds how
+// long a request, body included, may take to arrive, and IdleTimeout how long
+// a kept-alive connection may sit unused. There is no WriteTimeout: the event
+// streams stay open for as long as a job runs. net/http clears the read
+// deadline once a handler has read its request, so ReadTimeout does not cut
+// a stream either (the 2026-12-07 audit, F-020).
 func dashboardServer(h http.Handler) *http.Server {
-	return &http.Server{Handler: h, ReadHeaderTimeout: 5 * time.Second}
+	return &http.Server{
+		Handler:           h,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+	}
 }
