@@ -72,10 +72,13 @@ while IFS= read -r -d '' f; do pw_files+=("$f"); done < <(
 (( ${#pw_files[@]} >= 40 )) || vfail "found only ${#pw_files[@]} scripts to scan for -p\"\$password\""
 pw_bad=0
 for f in "${pw_files[@]}"; do
-    hits="$(grep -cE -- '-p"\$\{?[A-Za-z_]+' "$f" || true)"
+    # Any expansion after -p: a variable ($pw, ${pw}) or a command
+    # substitution ($(cat …)), which the first form of this pattern missed in
+    # pitr and rotate-secrets (2026-12-07 audit).
+    hits="$(grep -cE -- '-p"\$' "$f" || true)"
     want="${pw_exempt[$f]:-0}"
     if (( hits != want )); then
-        grep -nE -- '-p"\$\{?[A-Za-z_]+' "$f" | sed "s#^#      $f:#" >&2 || true
+        grep -nE -- '-p"\$' "$f" | sed "s#^#      $f:#" >&2 || true
         printf '      %s: %s password argument(s), %s allowed\n' "$f" "$hits" "$want" >&2
         pw_bad=$(( pw_bad + 1 ))
     fi
