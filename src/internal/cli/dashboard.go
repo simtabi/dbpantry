@@ -236,7 +236,7 @@ func (a *app) serveDashboard(c *cobra.Command, f dashboardFlags) error {
 	_, _ = fmt.Fprintf(a.stdout, "\n %s %s  %s\n %s\n\n",
 		st.Green("●"), st.Bold("dbpantry dashboard"), st.Cyan(url),
 		st.Dim(note+" · audit "+paths.audit+" · Ctrl-C to stop"))
-	srv := &http.Server{Handler: h, ReadHeaderTimeout: 5 * time.Second}
+	srv := dashboardServer(h)
 	go func() {
 		<-c.Context().Done()
 		shutdown, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -514,4 +514,9 @@ func (a *app) showProject(ctx context.Context, root string, env []string, eng, n
 		return project.Provisioned{}, fmt.Errorf("scripts/new-project --show: %s", sanitize(strings.TrimSpace(errOut.String())))
 	}
 	return project.Parse(out.Bytes())
+}
+
+// dashboardServer is the dashboard's HTTP server.
+func dashboardServer(h http.Handler) *http.Server {
+	return &http.Server{Handler: h, ReadHeaderTimeout: 5 * time.Second}
 }
