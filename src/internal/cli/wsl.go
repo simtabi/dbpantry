@@ -125,8 +125,13 @@ func runInWSL(ctx context.Context, args []string, stdin io.Reader, stdout, stder
 	case err == nil:
 		return ExitOK
 	case errors.As(err, &ee):
-		return ee.ExitCode()
+		return childExit(ee)
 	default:
 		return writeError(stderr, fmt.Errorf("wsl.exe: %w", err), false)
 	}
+}
+
+// childExit is the exit status to pass on for a child that failed.
+func childExit(ee *exec.ExitError) int {
+	return ee.ExitCode()
 }
