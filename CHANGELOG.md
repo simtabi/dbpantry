@@ -455,12 +455,13 @@ waiving them.
 - **`pitr` writes the MySQL replay to a private temporary file** instead of a predictable `/tmp` name.
 - **Plaintext dumps written on the host are mode 0600**, and a backups directory `scripts/backup` creates is
   0700. Encrypted (`.age`) host dumps stay 0644, so the backup sidecar, which runs as the engine's user, can read
-  and push them; a sidecar push now skips any file it cannot read, naming it, instead of failing the whole push,
+  and push them, and a backups directory a host run creates while encryption is on is 0755. A sidecar push now
+  skips, and names, any file it cannot read and any directory it cannot enter, instead of failing the whole push,
   and `check-env` warns when an S3 bucket is set with encryption off (D-135, check 123).
 - **The dashboard lets a running job finish on Ctrl-C** (up to 10 minutes; Ctrl-C again aborts it), caps a job's
   output at 10,000 lines, cuts a line at 1 MiB instead of stopping the capture, and limits sign-in to 10 attempts
   a minute shared across requests, answering 429 with `Retry-After`; a successful sign-in does not refund the
-  budget, so ten wrong guesses a minute from anyone also lock the owner out for that minute (D-135).
+  budget, so any ten attempts a minute, right or wrong, from anyone lock the owner out for that minute (D-135).
 - **A job restart is checked as a new job is** (D-135): its parameters are validated again against the stack as
   it is now (422 when a service, volume or dump it names is gone), and a restart while another change runs answers
   409 instead of 500.

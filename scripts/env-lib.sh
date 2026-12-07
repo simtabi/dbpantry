@@ -150,11 +150,18 @@ mdb_backup_dir() {
 # copies them instead.
 mdb_backup_unreadable() {
     local dir="$1" f rel
+    # A directory this user cannot list or enter is excluded whole (dir/**):
+    # find cannot descend into it, and rclone would fail on it. find still
+    # prints such a directory, so it is caught here before its contents are.
     while IFS= read -r -d '' f; do
-        [[ -r "$f" ]] && continue
-        rel="${f#"$dir"/}"
-        printf -- '- /%s\n' "$(printf '%s' "$rel" | sed -e 's/[][\\*?{}]/\\&/g')"
-    done < <(find "$dir" -type f -print0 2>/dev/null)
+        [[ "$f" == "$dir" ]] && continue
+        rel="$(printf '%s' "${f#"$dir"/}" | sed -e 's/[][\\*?{}]/\\&/g')"
+        if [[ -d "$f" ]]; then
+            [[ -r "$f" && -x "$f" ]] || printf -- '- /%s/**\n' "$rel"
+        elif [[ ! -r "$f" ]]; then
+            printf -- '- /%s\n' "$rel"
+        fi
+    done < <(find "$dir" \( -type d -o -type f \) -print0 2>/dev/null)
 }
 
 # Bare values may use only the characters a dotenv parser can never misread:

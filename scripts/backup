@@ -357,10 +357,16 @@ EOF_DBS
 # command: a dump holds every row, and the shipped backups/ directory is
 # world-readable. umask 077 makes new files 0600 (the plaintext before
 # encryption too) and a directory this run creates 0700; an existing directory
-# keeps its mode, because the sidecar (engine uid) may write into it. An
-# encrypted dump is made 0644 in dump_or_fail, so the sidecar's push can read
-# it; prod requires encryption (check-env). The sidecar itself is unchanged.
+# keeps its mode, because the sidecar (engine uid) may write into it, and one
+# created while encryption is on is 0755. An encrypted dump is made 0644 in
+# dump_or_fail, so the sidecar's push can read it; prod requires encryption
+# (check-env). The sidecar itself is unchanged.
 if [[ "$IN_CONTAINER" != "1" ]]; then
+    # With encryption on, a directory this run creates is 0755, so the
+    # sidecar can list it and push the 0644 ciphertext (phase 5 review).
+    if [[ ! -d "$BACKUP_DIR" ]] && mdb_age_enabled "$ENV_FILE"; then
+        (umask 022; mkdir -p "$BACKUP_DIR")
+    fi
     umask 077
 fi
 mkdir -p "$BACKUP_DIR"
