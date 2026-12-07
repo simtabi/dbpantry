@@ -52,10 +52,16 @@ func noWSL(environ []string) bool {
 // flag anywhere).
 func scriptCommand(args []string) string {
 	cmd := ""
-	for _, a := range args {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
 		switch a {
 		case "-h", "--help", "--version":
 			return ""
+		case "--home", "--root":
+			// The global flags that take a value as the next word: that word is
+			// the value, not the command (root.go's PersistentFlags).
+			i++
+			continue
 		}
 		if cmd == "" && !strings.HasPrefix(a, "-") {
 			cmd = a

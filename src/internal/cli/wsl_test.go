@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"github.com/spf13/pflag"
 	"strings"
 	"testing"
 )
@@ -126,5 +127,24 @@ func TestScriptCommandSkipsGlobalFlagValues(t *testing.T) {
 	}
 	if err := nativeScriptRefused("windows", []string{"--home", `C:\x`, "version"}, []string{"DBPANTRY_NO_WSL=1"}); err != nil {
 		t.Errorf("--home C:\\x version was refused natively: %v", err)
+	}
+}
+
+// scriptCommand's list of value-taking global flags is checked against the
+// real command tree, so a new one cannot be read as the command unnoticed.
+func TestScriptCommandKnowsEveryValueTakingGlobalFlag(t *testing.T) {
+	root := (&app{}).rootCmd()
+	n := 0
+	root.PersistentFlags().VisitAll(func(f *pflag.Flag) {
+		if f.NoOptDefVal != "" || f.Value.Type() == "bool" || f.Value.Type() == "count" {
+			return
+		}
+		n++
+		if got := scriptCommand([]string{"--" + f.Name, "x", "version"}); got != "" {
+			t.Errorf("--%s takes a value, but scriptCommand read its value as the command (%q)", f.Name, got)
+		}
+	})
+	if n < 2 {
+		t.Fatalf("found %d value-taking global flags; expected at least --home and --root", n)
 	}
 }
