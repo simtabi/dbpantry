@@ -81,10 +81,9 @@ vinfo "$checked engine(s) declare a provisioning hook"
 # running. Engines that are not up are named rather than silently passed over --
 # a check that quietly covers nothing reads exactly like one that covers
 # everything.
-if ! mdb_runtime_ready; then
-    vinfo "no container runtime reachable; skipped the behavioural half"
-    exit 0
-fi
+# A missing runtime fails here, as everywhere in the harness: the behavioural
+# half is the part that found the cqlsh bug, so it is never silently passed.
+need_runtime
 
 running=""
 while IFS= read -r svc; do
