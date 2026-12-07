@@ -263,6 +263,10 @@ func (b *Bus) SetEnabled(id string, on bool) (Endpoint, error) {
 // ErrNotFound is an unknown webhook id.
 var ErrNotFound = errors.New("webhook not found")
 
+// ErrNotSaved is returned by a change to the webhooks when the store could
+// not be read at start: saving would overwrite what is in it.
+var ErrNotSaved = errors.New("webhooks cannot be changed: the store could not be read")
+
 func (b *Bus) matchLocked(typ string) []*stored {
 	var out []*stored
 	for _, id := range b.order {

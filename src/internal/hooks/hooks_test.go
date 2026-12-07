@@ -3,10 +3,12 @@ package hooks
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -209,4 +211,32 @@ func TestDeliveryDoesNotFollowRedirects(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	t.Fatalf("a redirect was not recorded as the delivery's status: %+v", b.ListEndpoints())
+}
+
+// The 2026-12-07 audit (F-021): when webhooks.json could not be read, the
+// dashboard fell back to a bus with no file, so a webhook created afterwards
+// was answered 201, delivered until the restart, and then gone. New now
+// returns a bus that keeps the error and refuses changes with ErrNotSaved,
+// leaving the unreadable file as it is.
+func TestUnreadableStoreRefusesChanges(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "hooks.json")
+	if err := os.WriteFile(path, []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b, err := New(path, 50)
+	if err == nil {
+		t.Fatal("New read a corrupt store without an error")
+	}
+	if b == nil {
+		t.Fatal("New returned no bus for a corrupt store; events and the stream still need one")
+	}
+	if _, err := b.CreateEndpoint("https://hooks.example.com/x", []string{JobSucceeded}); !errors.Is(err, ErrNotSaved) {
+		t.Fatalf("create on an unreadable store = %v, want ErrNotSaved", err)
+	}
+	if l := b.ListEndpoints(); len(l) != 0 {
+		t.Fatalf("a refused create is still listed: %+v", l)
+	}
+	if got, _ := os.ReadFile(path); string(got) != "{not json" {
+		t.Fatalf("the unreadable store was overwritten: %q", got)
+	}
 }
