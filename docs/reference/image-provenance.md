@@ -22,8 +22,8 @@ Maintained by Docker in partnership with upstream, on the library namespace.
 | `mongo` | MongoDB (referenced, not rebuilt — see [licensing](../guides/licensing.md)) |
 | `cassandra` | Cassandra engine base; vulnerable vendored JARs replaced from Maven Central (see below) |
 | `debian` | the `cli` image base |
-| `golang` | build stage only: rebuilds gosu, rclone and postgres_exporter from their upstream tags ([D-51](../../design.md)); never shipped |
-| `caddy` | UI front door |
+| `golang` | build stage only: rebuilds gosu, rclone and postgres_exporter from their upstream tags ([D-51](../../design.md)), and Caddy with caddy-l4 through xcaddy (D-133); never shipped |
+| `caddy` | UI front door: the runtime stage, its binary replaced by the one built on `golang` |
 | `haproxy` | HA routing |
 | `adminer` | SQL UI |
 | `phpmyadmin` | MySQL-family UI |

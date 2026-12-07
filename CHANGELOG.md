@@ -439,6 +439,9 @@ waiving them.
   maintained menu. Each still runs through `MDB_<ENGINE>_BASE_IMAGE`, unsupported.
 
 ### Fixed
+- **The 40 fixable HIGH findings of 2026-12-07 are gone from every image.** Caddy is built with xcaddy on the
+  pinned Go 1.27.4 at Caddy 2.11.9 and caddy-l4 v0.1.3; go-jose v4.1.6 is a floor for every rebuilt Go tool; the
+  patroni venv no longer carries pip or setuptools. Rebuild with `make build` (design.md D-133).
 - **`pitr` and `rotate-secrets` no longer put the MySQL-family root password on a command line.** They read it
   inside the container, as `upgrade` already did; check 87 now catches `-p"$(…)"`, and check 120 runs `pitr`'s
   MySQL path end to end. `dbpantry.exe --home <dir> version` now runs natively instead of going to WSL.
