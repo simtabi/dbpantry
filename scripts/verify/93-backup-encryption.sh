@@ -80,6 +80,11 @@ for tool in host image; do
     scratch_run env MDB_BACKUP_AGE_TOOL="$tool" make backup ENGINE=pg DB="$db" >/dev/null 2>&1 \
         || vfail "make backup with MDB_BACKUP_AGE_TOOL=$tool failed"
     f="$(assert_encrypted "$db")"
+    # Ciphertext stays readable to the backup sidecar, which pushes the whole
+    # directory as the engine's uid (F-007); only plaintext dumps are 0600.
+    for g in "$f" "$f.sha256"; do
+        [[ "$(perm "$g")" == 644 ]] || vfail "the encrypted host dump $(basename "$g") is mode $(perm "$g"), expected 644"
+    done
     scratch_exec pg psql -U postgres -q -c "DROP DATABASE $db;" >/dev/null 2>&1 || true
     scratch_run env MDB_BACKUP_AGE_TOOL="$tool" make restore ENGINE=pg DB="$db" FILE="$f" CONFIRM=yes >/dev/null 2>&1 \
         || vfail "make restore of an encrypted dump with MDB_BACKUP_AGE_TOOL=$tool failed"
