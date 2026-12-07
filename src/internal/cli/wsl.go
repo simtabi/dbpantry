@@ -131,7 +131,12 @@ func runInWSL(ctx context.Context, args []string, stdin io.Reader, stdout, stder
 	}
 }
 
-// childExit is the exit status to pass on for a child that failed.
+// childExit is the exit status to pass on for a child that failed. A child
+// ended by a signal has no status (ExitCode is -1), which a shell would read
+// as 255; it is a failure, 1 (the 2026-12-07 audit, F-022).
 func childExit(ee *exec.ExitError) int {
-	return ee.ExitCode()
+	if code := ee.ExitCode(); code >= 0 {
+		return code
+	}
+	return ExitError
 }
