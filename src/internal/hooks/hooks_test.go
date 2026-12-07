@@ -236,7 +236,7 @@ func TestUnreadableStoreRefusesChanges(t *testing.T) {
 	if l := b.ListEndpoints(); len(l) != 0 {
 		t.Fatalf("a refused create is still listed: %+v", l)
 	}
-	if got, _ := os.ReadFile(path); string(got) != "{not json" {
+	if got, _ := os.ReadFile(path); string(got) != "{not json" { // #nosec G304 -- the test's own temp file
 		t.Fatalf("the unreadable store was overwritten: %q", got)
 	}
 }

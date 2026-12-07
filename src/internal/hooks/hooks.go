@@ -487,7 +487,7 @@ func (b *Bus) saveLocked() error {
 		return nil
 	}
 	if b.unreadable != nil {
-		return fmt.Errorf("%w (%s: %v); fix or move the file and restart", ErrNotSaved, b.path, b.unreadable)
+		return fmt.Errorf("%w (%s: %w); fix or move the file and restart", ErrNotSaved, b.path, b.unreadable)
 	}
 	if err := os.MkdirAll(filepath.Dir(b.path), 0o700); err != nil {
 		return err
