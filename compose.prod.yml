@@ -35,6 +35,14 @@ x-pg-limits: &pg-limits
         memory: ${MDB_PG_MEM_LIMIT:-4g}
 
 services:
+  # pg, mysql and mariadb: `ports` and MDB_TLS_ENFORCE below are SHADOWED.
+  # gen-compose writes the same two keys for every engine into
+  # compose.prod.engines.yml, which COMPOSE_FILE applies after this file, so
+  # its values are the ones that take effect (including the direct-mode port
+  # it puts back under MDB_PUBLISH_ENGINES=true). Change them in
+  # scripts/gen-compose, not here. They stay as a second copy of the safe
+  # value; check 71 asserts the rendered result (the 2026-12-07 audit, F-026).
+  # The slow-query settings and limits here are not generated and do apply.
   pg:
     # !override empties the published-ports list from the base file rather than
     # merging with it. A merge would keep the dev binding.
