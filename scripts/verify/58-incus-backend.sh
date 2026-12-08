@@ -97,10 +97,10 @@ grep -qx "incus exec pg-1 --project proj -- id -u postgres" "$log" \
     || vfail "exec -u NAME does not resolve the name inside the instance: $(cat "$log")"
 grep '^incus ' "$log" | grep -q -- ' -- .*--project' \
     && vfail "--project follows --, so it reaches the command in the instance: $(grep '^incus ' "$log")"
-grep -qxF "incus-compose $ICP -f $tmp/root/compose.yml --profile * exec -T -u 999 pg psql -c select 1" "$log" \
+grep -qxF "incus-compose $ICP -f $tmp/root/compose.yml --profile * exec -T -u 999 pg -- psql -c select 1" "$log" \
     || vfail "exec -u is not incus-compose exec -T -u UID, with the stack's files and profiles: $(cat "$log")"
 inc "$P" 'mdb_svc_exec -u 70 pg true' >/dev/null
-grep -q 'exec -T -u 70 pg true$' "$log" || vfail "a numeric -u is not passed through as it is: $(cat "$log")"
+grep -q 'exec -T -u 70 pg -- true$' "$log" || vfail "a numeric -u is not passed through as it is: $(cat "$log")"
 grep -q '^incus exec ' "$log" && vfail "a numeric -u was resolved inside the instance"
 # shellcheck disable=SC2016  # expanded by the inner bash
 got="$(inc "$P" 'mdb_svc_exec -u nobody-here pg true; echo rc=$?')"
@@ -111,7 +111,7 @@ grep -q '^incus-compose ' "$log" && vfail "exec ran although the user could not 
 mkdir -p "$tmp/home"
 printf 'COMPOSE_PROJECT_NAME=homeproj\nCOMPOSE_FILE=compose.yml\nCOMPOSE_PROFILES=pg\n' > "$tmp/home/.env"
 inc "$P" 'mdb_svc_exec pg true' MDB_HOME="$tmp/home" >/dev/null
-grep -qxF "incus-compose --env-file $tmp/home/.env --os-env -p homeproj -f $tmp/root/compose.yml --profile * exec -T pg true" "$log" \
+grep -qxF "incus-compose --env-file $tmp/home/.env --os-env -p homeproj -f $tmp/root/compose.yml --profile * exec -T pg -- true" "$log" \
     || vfail "a separate home's env file and project do not reach incus-compose: $(cat "$log")"
 grep -qx "backupdir $tmp/home/backups" "$log" \
     || vfail "the dump directory is not handed to incus-compose absolute, in the home: $(cat "$log")"
@@ -130,7 +130,7 @@ rm -rf "${tmp:?}/home"
 # The network needs a gateway on Incus: compose.incus.yml names it, last.
 cp "$MDB_ROOT/compose.incus.yml" "$tmp/root/compose.incus.yml"
 inc "$P" 'mdb_svc_exec pg true' >/dev/null
-grep -qxF "incus-compose $ICP -f $tmp/root/compose.yml -f $tmp/root/compose.incus.yml --profile * exec -T pg true" "$log" \
+grep -qxF "incus-compose $ICP -f $tmp/root/compose.yml -f $tmp/root/compose.incus.yml --profile * exec -T pg -- true" "$log" \
     || vfail "compose.incus.yml is not passed after the stack's files: $(cat "$log")"
 grep -qx 'gateway 172.28.0.1' "$log" || vfail "the default gateway is not the default subnet's first host: $(cat "$log")"
 inc "$P" 'mdb_svc_exec pg true' MDB_NETWORK_SUBNET=10.20.0.0/16 >/dev/null
@@ -142,7 +142,17 @@ grep -q 'gateway: ${MDB_NETWORK_GATEWAY' "$MDB_ROOT/compose.incus.yml" \
     || vfail "compose.incus.yml does not read MDB_NETWORK_GATEWAY"
 rm -f "$tmp/root/compose.incus.yml"
 inc "$P" 'mdb_svc_exec pg true' >/dev/null
-grep -q 'exec -T pg true$' "$log" || vfail "exec without -u is not incus-compose exec -T: $(cat "$log")"
+grep -q 'exec -T pg -- true$' "$log" || vfail "exec without -u is not incus-compose exec -T: $(cat "$log")"
+# The command run in the service may take its own -f: `patronictl list -f tsv`
+# was read as incus-compose's --file, so the stack's files and compose.incus.yml
+# were dropped and incus-compose refused the network ("ipam gateway cannot be
+# empty"); scripts/ha leader then found no leader (live, 2026-12-08). exec ends
+# incus-compose's flags with --, and the file scan stops there.
+cp "$MDB_ROOT/compose.incus.yml" "$tmp/root/compose.incus.yml"
+inc "$P" 'mdb_svc_exec patroni1 patronictl list -f tsv' >/dev/null
+grep -qxF "incus-compose $ICP -f $tmp/root/compose.yml -f $tmp/root/compose.incus.yml --profile * exec -T patroni1 -- patronictl list -f tsv" "$log" \
+    || vfail "a -f in the command run by exec drops the stack's files: $(cat "$log")"
+rm -f "$tmp/root/compose.incus.yml"
 
 inc "$P" 'mdb_svc_cp pg:/tmp/x /tmp/y' >/dev/null
 grep -q 'cp pg:/tmp/x /tmp/y$' "$log" || vfail "cp is not incus-compose cp"
@@ -152,7 +162,7 @@ grep -q 'cp pg:/tmp/x /tmp/y$' "$log" || vfail "cp is not incus-compose cp"
 # loads only the profiles it is given and answered "No service ... service=mongodb"
 # (live, incus-compose 1.4.2, 2026-12-08). Both load every profile, as status does.
 inc "$P" 'mdb_svc_exec mongodb true' >/dev/null
-grep -qF -- "--profile * exec -T mongodb true" "$log" \
+grep -qF -- "--profile * exec -T mongodb -- true" "$log" \
     || vfail "exec on a service outside MDB_PROFILES does not load every profile: $(cat "$log")"
 grep -q -- '--profile pg ' "$log" && vfail "exec still passes the instance's profiles: $(cat "$log")"
 inc "$P" 'mdb_svc_cp mongodb:/tmp/x /tmp/y' >/dev/null
