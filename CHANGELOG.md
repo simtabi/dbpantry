@@ -42,6 +42,11 @@ waiving them.
   loopback still works (docs/reference/api.md).
 - **Checks 34 and 107 fail when no container runtime is reachable**, where they passed after their
   structural half. Run them where `scripts/runtime info` finds an engine (check 125).
+- **Prod runs pgAdmin in server mode, on port 5050.** It asks for `MDB_PGADMIN_EMAIL` and
+  `secrets/pgadmin_password.txt`, a login pgAdmin creates only in a new database: a prod stack first started
+  in desktop mode has only the desktop user, so remove `/var/lib/pgadmin/pgadmin4.db` once
+  (docs/runbooks/operations.md, "pgAdmin after the prod switch to server mode"). Its saved preferences go with
+  it.
 - **Prod HA runs etcd over TLS, with client certificates.** `make init-prod` sets `MDB_HA_ETCD_SCHEME=https`,
   and `check-env` refuses the prod profile with `ha` over plain http. etcd then serves peers and clients only
   over TLS and accepts only certificates from the toolkit CA; Patroni presents its own. An existing HA

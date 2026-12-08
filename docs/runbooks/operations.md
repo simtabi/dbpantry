@@ -462,6 +462,21 @@ be honest about the recovery time.
 HAProxy routes by Patroni's REST health check: the write port follows the
 primary, the read port the replicas.
 
+### pgAdmin after the prod switch to server mode
+
+A prod stack runs pgAdmin in server mode, with the login `MDB_PGADMIN_EMAIL` and
+`secrets/pgadmin_password.txt`. pgAdmin creates that login only when its
+database, `/var/lib/pgadmin/pgadmin4.db`, does not exist yet, so a prod stack
+first started in desktop mode (before this change) keeps only the desktop user
+and the configured login is refused. Remove the database once; the next start
+creates the login and loads the server list again. Saved preferences and query
+history in that database go with it:
+
+```bash
+dbpantry shell pgadmin -- rm -f /var/lib/pgadmin/pgadmin4.db
+dbpantry restart pgadmin
+```
+
 ### etcd over TLS
 
 etcd holds Patroni's leader lock, so a client that can write to it chooses
