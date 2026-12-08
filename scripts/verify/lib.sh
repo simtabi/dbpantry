@@ -25,6 +25,11 @@ export MDB_ROOT
 : "${MDB_WAIT_TIMEOUT:=600}"
 export MDB_WAIT_TIMEOUT
 
+# `dbpantry up` leaves the dashboard running (dashboard_bg.go); a check's
+# scratch stack must not, or the run leaves dashboards behind on the
+# operator's port.
+export MDB_DASHBOARD=off
+
 # Engines are declared, not hardcoded (SPEC section 22.1).
 # shellcheck source=../engine-lib.sh
 . "$MDB_ROOT/scripts/engine-lib.sh"

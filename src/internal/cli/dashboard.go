@@ -87,6 +87,8 @@ to localhost (DNS rebinding). Any other address needs --tls-cert and
 		},
 	}
 	dashboardFlagsOn(cmd, &f)
+	cmd.Flags().StringVar(&f.urlFile, "url-file", "", "write the URL served, sign-in link included, to this file (0600) once listening")
+	_ = cmd.Flags().MarkHidden("url-file")
 	return cmd
 }
 
@@ -231,6 +233,9 @@ func (a *app) serveDashboard(c *cobra.Command, f dashboardFlags) error {
 		note = "password in " + paths.password + " · open http://" + browse + "/ on localhost"
 	case ds.Auth == dashboard.AuthNone:
 		note = "sign-in none · open " + url + " (Host must be localhost or 127.0.0.1)"
+	}
+	if err := writeURLFile(f.urlFile, url); err != nil {
+		return err
 	}
 	st := a.style()
 	_, _ = fmt.Fprintf(a.stdout, "\n %s %s  %s\n %s\n\n",

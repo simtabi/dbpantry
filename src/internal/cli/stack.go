@@ -18,18 +18,27 @@ func (a *app) profilesFlag(c *cobra.Command) {
 
 func (a *app) upCmd() *cobra.Command {
 	var overlay string
+	var noDashboard bool
 	cmd := &cobra.Command{
 		Use:   "up",
 		Short: "Boot the stack and wait until it is healthy (never touches data)",
 		Long: `Validate the env file, render the templated files, generate the engine
 services, boot the selected profiles and wait for health, then say how to
 connect. --profile test boots them on tmpfs with durability off instead
-(compose.test.yml): data is discarded on stop.`,
+(compose.test.yml): data is discarded on stop.
+
+The dashboard is then left running in the background, on 127.0.0.1:8484 by
+default, and up prints its sign-in link; dbpantry down stops it. Not with
+--no-dashboard, MDB_DASHBOARD=off, or on CI (CI=true).`,
 		Args: cobra.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) error {
 			switch overlay {
 			case "":
-				return a.up(c)
+				if err := a.up(c); err != nil {
+					return err
+				}
+				a.leaveDashboard(noDashboard)
+				return nil
 			case "test":
 				if !a.dryRun {
 					_, _ = a.stdout.Write([]byte("TEST PROFILE: data lives on tmpfs and is DISCARDED on stop.\n"))
@@ -38,11 +47,15 @@ connect. --profile test boots them on tmpfs with durability off instead
 				for _, f := range fixture.ComposeFiles {
 					up = append(up, "-f", f)
 				}
-				return a.runSteps(c,
+				if err := a.runSteps(c,
 					script("scripts/render-config"),
 					step{Args: []string{"scripts/gen-compose"}, Quiet: true},
 					script(up...),
-				)
+				); err != nil {
+					return err
+				}
+				a.leaveDashboard(noDashboard)
+				return nil
 			default:
 				return usagef("--profile %q: the only overlay is test", overlay)
 			}
@@ -50,6 +63,7 @@ connect. --profile test boots them on tmpfs with durability off instead
 	}
 	a.profilesFlag(cmd)
 	cmd.Flags().StringVar(&overlay, "profile", "", "an overlay to boot with: test (tmpfs, durability off)")
+	cmd.Flags().BoolVar(&noDashboard, "no-dashboard", false, "do not leave the dashboard running (also MDB_DASHBOARD=off)")
 	return cmd
 }
 
@@ -85,10 +99,18 @@ func (a *app) downCmd() *cobra.Command {
 		Short: "Stop the stack (never touches data; deleting volumes is destroy)",
 		Args:  cobra.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) error {
+			var err error
 			if a.formatted() {
-				return a.downFormatted(c)
+				err = a.downFormatted(c)
+			} else {
+				err = a.runSteps(c, script("scripts/runtime", "down"))
 			}
-			return a.runSteps(c, script("scripts/runtime", "down"))
+			if err == nil && !a.dryRun {
+				if root, rerr := a.root(); rerr == nil {
+					a.stopDashboard(root)
+				}
+			}
+			return err
 		},
 	}
 }

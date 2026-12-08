@@ -3,6 +3,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"os"
 	"os/exec"
@@ -22,7 +23,8 @@ func spawnDashboardProcess(a *app, root, home string, b bgDashboard) (int, error
 		return 0, err
 	}
 	defer func() { _ = logf.Close() }()
-	cmd := exec.Command(exe, "--root", root, "--home", home, "--no-color", "dashboard", "--url-file", b.url) // #nosec G204 -- this binary, fixed arguments
+	// context.Background: the dashboard outlives this command on purpose.
+	cmd := exec.CommandContext(context.Background(), exe, "--root", root, "--home", home, "--no-color", "dashboard", "--url-file", b.url) // #nosec G204 -- this binary, fixed arguments
 	cmd.Env = a.environ()
 	cmd.Stdin = nil
 	cmd.Stdout = logf

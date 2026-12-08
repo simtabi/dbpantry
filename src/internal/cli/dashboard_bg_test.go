@@ -23,7 +23,7 @@ func TestMain(m *testing.M) {
 // listening returns a URL on a live loopback listener, closed with the test.
 func listening(t *testing.T) string {
 	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func TestUpLeavesTheDashboardRunning(t *testing.T) {
 	if !strings.Contains(out, link) {
 		t.Errorf("up does not print the dashboard's sign-in link %s:\n%s", link, out)
 	}
-	raw, err := os.ReadFile(filepath.Join(root, "run", "dashboard.pid"))
+	raw, err := os.ReadFile(filepath.Join(root, "run", "dashboard.pid")) // #nosec G304 -- the test's own temp home
 	if err != nil || strings.TrimSpace(string(raw)) != strconv.Itoa(os.Getpid()) {
 		t.Errorf("the pid is not recorded in run/dashboard.pid: %q %v", raw, err)
 	}
@@ -134,7 +134,7 @@ func TestDownStopsTheDashboardButNotItself(t *testing.T) {
 	}
 
 	// From outside: a separate process.
-	sleeper := exec.Command("sleep", "30")
+	sleeper := exec.CommandContext(t.Context(), "sleep", "30")
 	if err := sleeper.Start(); err != nil {
 		t.Fatal(err)
 	}

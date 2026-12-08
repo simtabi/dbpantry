@@ -55,6 +55,11 @@ waiving them.
   and 131).
 
 ### Added
+- **`dbpantry up` leaves the dashboard running.** Once the stack is healthy, `up` (and `make up`) starts
+  `dbpantry dashboard` in the background and prints its sign-in link; a second `up` reuses it, and
+  `dbpantry down` stops it, except when Stop is pressed in the dashboard itself. Its pid, log and link
+  are in the home's `run/`. Turn it off with `--no-dashboard` or `MDB_DASHBOARD=off`; it is off on CI and
+  in `make verify`. `dbpantry start` still serves it in the foreground.
 - **CI and a release now scan every image, not only the engines.** caddy, cli, pgbouncer and patroni join the
   Trivy gate in both workflows, through `scripts/ci-matrix support` and `scripts/ci-build-image`; check 121
   holds it (design.md D-133).

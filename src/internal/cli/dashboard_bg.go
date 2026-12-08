@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net"
@@ -105,12 +106,23 @@ func answers(link string) bool {
 	if err != nil || u.Host == "" {
 		return false
 	}
-	conn, err := net.DialTimeout("tcp", u.Host, time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", u.Host)
 	if err != nil {
 		return false
 	}
 	_ = conn.Close()
 	return true
+}
+
+// leaveDashboard runs ensureDashboard after a successful up, when wanted.
+func (a *app) leaveDashboard(noDashboard bool) {
+	root, err := a.root()
+	if err != nil || !a.dashboardWanted(root, noDashboard) {
+		return
+	}
+	a.ensureDashboard(root)
 }
 
 // ensureDashboard leaves the dashboard running and says where. A dashboard

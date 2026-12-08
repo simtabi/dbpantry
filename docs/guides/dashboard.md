@@ -6,6 +6,25 @@ commands as the command line, as jobs whose output streams into a drawer
 
 ## Start it
 
+`dbpantry up` (and `make up`) leaves the dashboard running in the background
+once the stack is healthy, and prints its sign-in link. It is the same
+binary, run as `dbpantry dashboard` in a session of its own, so closing the
+terminal does not stop it. `dbpantry down` stops it; a `down` run from the
+dashboard's own Stop button leaves it running, so the page stays.
+
+| What | Where |
+|---|---|
+| The process id | `run/dashboard.pid` in the instance home |
+| Its output | `run/dashboard.log` |
+| The sign-in link, token included (0600) | `run/dashboard.url` |
+
+A second `up` finds it running and starts no other. It is not started with
+`dbpantry up --no-dashboard`, with `MDB_DASHBOARD=off` in the environment or
+`.env`, or on CI (`CI=true`). `make verify` sets `MDB_DASHBOARD=off` for its
+scratch stacks.
+
+To serve it in the foreground instead:
+
 ```bash
 dbpantry dashboard
 # or, after init / start:
