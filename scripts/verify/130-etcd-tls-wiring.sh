@@ -23,7 +23,7 @@ for kv in 'ETCD_CLIENT_CERT_AUTH: "true"' 'ETCD_PEER_CLIENT_CERT_AUTH: "true"' \
           'ETCD_PEER_CERT_FILE: /etc/etcd/tls/server.crt' 'ETCD_PEER_KEY_FILE: /etc/etcd/tls/server.key'; do
     grep -qF "    $kv" <<< "$anchor" || vfail "the x-etcd anchor lacks $kv"
 done
-urls="$(grep -E '^ +ETCD_[A-Z_]*(URLS|CLUSTER|ENDPOINTS):' "$f")"
+urls="$(grep -E '^ +ETCD(CTL)?_[A-Z_]*(URLS|CLUSTER|ENDPOINTS):' "$f")"
 n="$(grep -c . <<< "$urls")"
 (( n >= 14 )) || vfail "found $n etcd URL settings in $f; expected at least 14 (4 per member, the cluster, the healthcheck endpoints)"
 plain="$(grep -E '(^|[=,: ])http://' <<< "$urls" || true)"
