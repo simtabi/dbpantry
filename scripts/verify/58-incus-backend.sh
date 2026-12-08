@@ -32,6 +32,7 @@ case "\$*" in
     "config get pg-1 user.healthcheck.status "*) echo "\${STUB_PG_HEALTH-healthy}" ;;
     "config get pg-1 user.healthcheck.enabled "*) echo true ;;
     "storage volume list "*) printf 'custom,vol-pg-data\nimage,abc\ncustom,vol-pg-pitr\n' ;;
+    *" config --services") printf '%s\n' \${STUB_SERVICES:-pg} ;;
 esac
 exit 0
 STUB
@@ -193,6 +194,28 @@ grep -q 'up -d$' "$log" || vfail "up is not incus-compose up -d"
 # shellcheck disable=SC2016  # expanded by the inner bash
 got="$(inc "$P" 'mdb_be_up; echo rc=$?' MDB_WAIT_TIMEOUT=4 STUB_PG_HEALTH=unhealthy)"
 [[ "$got" == *"pg is unhealthy"* && "$got" != *rc=0* ]] || vfail "up did not fail on an unhealthy service: [$got]"
+
+# Patroni is built FROM dbpantry-pg. incus-compose builds each image under a
+# throwaway tag and deletes it once imported, so the pg base is never in the
+# builder's store and the Patroni build failed with "failed to resolve source
+# metadata for localhost/dbpantry-pg:17" (live, incus-compose 1.4.2, 2026-12-08).
+# up builds the base first when a Patroni node is among the services, and only then.
+mkdir -p "$tmp/root/scripts"
+printf '#!/usr/bin/env bash\nprintf "build %%s\\n" "$*" >> "$STUB_LOG"\nexit "${STUB_BUILD_RC:-0}"\n' > "$tmp/root/scripts/build"
+chmod +x "$tmp/root/scripts/build"
+# shellcheck disable=SC2016  # expanded by the inner bash
+got="$(inc "$P" 'mdb_be_up; echo rc=$?' MDB_WAIT_TIMEOUT=4 STUB_SERVICES='etcd1 patroni1 patroni2 haproxy')"
+[[ "$got" == *rc=0* ]] || vfail "up with Patroni nodes did not succeed: [$got]"
+grep -qx 'build pg' "$log" || vfail "up with a Patroni node does not build the pg base first: $(cat "$log")"
+[[ "$(grep -nx 'build pg' "$log" | cut -d: -f1)" -lt "$(grep -n 'up -d$' "$log" | cut -d: -f1)" ]] \
+    || vfail "the pg base is built after incus-compose up: $(cat "$log")"
+inc "$P" 'mdb_be_up' MDB_WAIT_TIMEOUT=4 >/dev/null
+grep -q '^build ' "$log" && vfail "up without a Patroni node builds images: $(cat "$log")"
+# shellcheck disable=SC2016  # expanded by the inner bash
+got="$(inc "$P" 'mdb_be_up; echo rc=$?' MDB_WAIT_TIMEOUT=4 STUB_SERVICES=patroni1 STUB_BUILD_RC=1)"
+[[ "$got" != *rc=0* ]] || vfail "up went on after the pg base failed to build: [$got]"
+grep -q 'up -d$' "$log" && vfail "incus-compose up ran although the pg base failed to build: $(cat "$log")"
+rm -rf "${tmp:?}/root/scripts"
 
 # A secret's target is absolute: Compose reads a bare name as /run/secrets/<name>,
 # incus-compose 1.3.5 as /<name>, so pgAdmin found no password and exited.
