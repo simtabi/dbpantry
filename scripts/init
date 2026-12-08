@@ -203,6 +203,7 @@ if (( PROD )); then
         -e 's|^MDB_MYSQL_SLOW_SECONDS=.*|MDB_MYSQL_SLOW_SECONDS=0|' \
         -e 's|^MDB_MARIADB_SLOW_SECONDS=.*|MDB_MARIADB_SLOW_SECONDS=0|' \
         -e 's|^MDB_PG_PITR=.*|MDB_PG_PITR=true|' \
+        -e 's|^MDB_HA_ETCD_SCHEME=.*|MDB_HA_ETCD_SCHEME=https|' \
         -e 's|^MDB_PGBACKREST_REPO_TYPE=.*|MDB_PGBACKREST_REPO_TYPE=s3|' \
         -e 's|^#MDB_PG_HOST_PORT=.*|#MDB_PG_HOST_PORT=|' \
         -e "s|^#*MDB_UI_BASIC_AUTH_USER=.*|MDB_UI_BASIC_AUTH_USER=admin|" \

@@ -13,7 +13,12 @@
 ARG BASE_IMAGE=docker.io/library/debian:12-slim
 FROM ${BASE_IMAGE}
 
-ARG PGBOUNCER_VERSION
+# The upstream version, matched against PGDG's package version (1.26.1 is
+# 1.26.1-1.pgdg12+1), so a rebuild cannot move pgBouncer on its own. Until
+# the 2026-12-07 audit (F-011) this ARG was declared and never used, and the
+# build took whatever PGDG served that day. Raise it on purpose, with the
+# pooling checks.
+ARG PGBOUNCER_VERSION=1.26.1
 
 # Supply-chain helpers (design.md D-71): mdb-os-upgrade applies the
 # distribution's own updates without moving the engine, and mdb-fetch is the
@@ -33,7 +38,8 @@ RUN set -eux; \
     # docs/guides/pooling.md relies on the newer behaviour.
     /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y; \
     apt-get update; \
-    apt-get install -y --no-install-recommends pgbouncer; \
+    apt-get install -y --no-install-recommends "pgbouncer=${PGBOUNCER_VERSION}-*"; \
+    dpkg-query -W -f '${Version}' pgbouncer | grep -q "^${PGBOUNCER_VERSION}-"; \
     apt-get purge -y --auto-remove curl gnupg; \
     rm -rf /var/lib/apt/lists/*; \
     pgbouncer --version

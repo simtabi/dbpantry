@@ -120,7 +120,9 @@ engines:
         dataPath: /var/lib/postgresql/patroni
         startupSeconds: 600
       cnpg:
-        imageName: ghcr.io/cloudnative-pg/postgresql:17
+        # By digest as well as tag (F-011): a tag can be moved. The digest is the
+        # multi-arch index (amd64 and arm64), resolved 2026-12-08.
+        imageName: ghcr.io/cloudnative-pg/postgresql:17@sha256:70664ebcfa1100361b5bdc28bbf06fdbe08db2dc4ad7bd14de33c5e05fe8ea8e
         # Where the operator runs; the NetworkPolicy lets it reach the pods.
         operatorNamespace: cnpg-system
         # postgresql.parameters of the Cluster.

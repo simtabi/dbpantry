@@ -35,12 +35,14 @@ x-pg-limits: &pg-limits
         memory: ${MDB_PG_MEM_LIMIT:-4g}
 
 services:
+  # Engine ports and MDB_TLS_ENFORCE come from compose.prod.engines.yml, which
+  # gen-compose writes for every engine and COMPOSE_FILE applies after this
+  # file (check-env refuses prod without it). Change them in scripts/gen-compose.
+  # Copies here were shadowed, so editing one did nothing; they were removed
+  # (the 2026-12-07 audit, F-026) and check 71 fails if one comes back. The
+  # slow-query settings and limits below are not generated.
   pg:
-    # !override empties the published-ports list from the base file rather than
-    # merging with it. A merge would keep the dev binding.
-    ports: !override []
     environment:
-      MDB_TLS_ENFORCE: "true"
       # Slow-query logging is dev-on / prod-off (SPEC section 12).
       MDB_PG_SLOW_MS: "0"
     deploy:
@@ -50,9 +52,7 @@ services:
           memory: ${MDB_PG_MEM_LIMIT:-4g}
 
   mysql:
-    ports: !override []
     environment:
-      MDB_TLS_ENFORCE: "true"
       MDB_MYSQL_SLOW_SECONDS: "0"
     deploy:
       resources:
@@ -61,9 +61,7 @@ services:
           memory: ${MDB_MYSQL_MEM_LIMIT:-2g}
 
   mariadb:
-    ports: !override []
     environment:
-      MDB_TLS_ENFORCE: "true"
       MDB_MARIADB_SLOW_SECONDS: "0"
     deploy:
       resources:
@@ -82,6 +80,12 @@ services:
   pgadmin:
     <<: *aux-limits
     ports: !override []
+    # Server mode: pgAdmin's own login, with the email and the password from
+    # secrets/pgadmin_password.txt, behind Caddy's basic auth. In desktop mode
+    # anyone past basic auth was logged in to pgAdmin (F-012). The chart has
+    # run it this way since D-120.
+    environment:
+      PGADMIN_CONFIG_SERVER_MODE: "True"
 
   # Caddy binds the host, and is the only service that does. In prod it serves
   # real certificates and requires basic auth on every UI route.

@@ -42,8 +42,24 @@ waiving them.
   loopback still works (docs/reference/api.md).
 - **Checks 34 and 107 fail when no container runtime is reachable**, where they passed after their
   structural half. Run them where `scripts/runtime info` finds an engine (check 125).
+- **Prod runs pgAdmin in server mode, on port 5050.** It asks for `MDB_PGADMIN_EMAIL` and
+  `secrets/pgadmin_password.txt`, a login pgAdmin creates only in a new database: a prod stack first started
+  in desktop mode has only the desktop user, so remove `/var/lib/pgadmin/pgadmin4.db` once
+  (docs/runbooks/operations.md, "pgAdmin after the prod switch to server mode"). Its saved preferences go with
+  it.
+- **Prod HA runs etcd over TLS, with client certificates.** `make init-prod` sets `MDB_HA_ETCD_SCHEME=https`,
+  and `check-env` refuses the prod profile with `ha` over plain http. etcd then serves peers and clients only
+  over TLS and accepts only certificates from the toolkit CA; Patroni presents its own. An existing HA
+  cluster keeps its http member URLs in its data, so switching it means `make certs-renew`, then removing the
+  three etcd volumes before the next `make up` (docs/runbooks/operations.md, "etcd over TLS"; checks 130
+  and 131).
 
 ### Added
+- **`dbpantry up` leaves the dashboard running.** Once the stack is healthy, `up` (and `make up`) starts
+  `dbpantry dashboard` in the background and prints its sign-in link; a second `up` reuses it, and
+  `dbpantry down` stops it, except when Stop is pressed in the dashboard itself. Its pid, log and link
+  are in the home's `run/`. Turn it off with `--no-dashboard` or `MDB_DASHBOARD=off`; it is off on CI and
+  in `make verify`. `dbpantry start` still serves it in the foreground.
 - **CI and a release now scan every image, not only the engines.** caddy, cli, pgbouncer and patroni join the
   Trivy gate in both workflows, through `scripts/ci-matrix support` and `scripts/ci-build-image`; check 121
   holds it (design.md D-133).
@@ -51,7 +67,7 @@ waiving them.
   self-hosted arm64 runner started by simtabi/ci-vm once the `RUNS_ON` variable names its labels, never for a fork's pull
   request; check 117 holds its guard (design.md D-132).
 - **Cassandra's metrics on Kubernetes**: a `cassandra-metrics` ClusterIP Service over its JMX agent, scraped by
-  the chart's Prometheus (design.md D-131, check 111).
+  the chart's Prometheus (design.md D-131, check 111; check 132 runs it on a local cluster).
 - **Poolers, exporters, Prometheus and an optional Ingress on Kubernetes** (design.md D-130). The `pooler`,
   `metrics` and `monitoring` profiles now deploy pgBouncer and ProxySQL (`pg-pooler`, `mysql-pooler`,
   `mariadb-pooler`), the Prometheus exporters and Prometheus, configured from the engine descriptors and on the
@@ -270,6 +286,9 @@ waiving them.
   exist and is not a known generated file.
 
 ### Changed
+- **`compose.prod.yml` no longer repeats the engine ports and `MDB_TLS_ENFORCE` for pg, mysql and mariadb.**
+  The generated `compose.prod.engines.yml` sets both for every engine and wins, so the copies did nothing;
+  the rendered prod stack is unchanged (check 71). Change them in `scripts/gen-compose`.
 - **The Makefile is a wrapper** (D-128). Each target runs one dbpantry command or one script, and forwards a
   variable only when it is set; build and Go tooling live in `scripts/dev/`, and the Makefile no longer computes the
   home, env file, project name, profiles or image prefix. `dbpantry verify` reads `VERIFY_TAGS` and `VERIFY_CHECKS`.
@@ -449,10 +468,42 @@ waiving them.
   maintained menu. Each still runs through `MDB_<ENGINE>_BASE_IMAGE`, unsupported.
 
 ### Fixed
+- **`status` works on Incus in a new home before the first backup.** incus-compose checks that every backup
+  sidecar's bind source exists, which Compose creates by itself, so `status` failed with "stat .../backups:
+  no such file or directory" until a backup had run. The Incus backend now creates the dump directory before it
+  calls incus-compose. Found live on Ubuntu 26.04 with incus-compose 1.4.2; check 58.
+- **`rotate-secrets` keeps a new password the database may already hold.** Interrupted after an ALTER and
+  before the rename, it now leaves that file in `secrets/` and names it, rather than removing the only copy
+  (check 126).
 - **Rotated passwords with a quote or backslash now work, and a failed rotation no longer locks you out.**
   `rotate-secrets` escapes the value for each engine, validates PostgreSQL role names, and stops psql on the
   first error, where before it wrote the new password file for a password the server had refused (D-134).
 - **`pitr` writes the MySQL replay to a private temporary file** instead of a predictable `/tmp` name.
+- **`rotate-secrets` makes each new password in `secrets/`** (mode 0600, renamed into place) instead of the
+  system temporary directory, and removes any it did not use when it exits, after an error or Ctrl-C too (F-016).
+- **The off-site push's filter file is removed when `scripts/backup` exits**, after an error or Ctrl-C too (F-037).
+- **A webhook delete or enable that could not be saved is not made**, so the dashboard no longer drops a webhook that
+  comes back at the next start. Creating a webhook answers `500`, not `422`, when `webhooks.json` cannot be
+  written; `422` is kept for a URL it refuses (F-036).
+- **A webhook's last delivery status, error and time survive a dashboard restart**: they are now written to
+  `webhooks.json` (F-019). The file holds each signing secret in plain text, protected by its 0600 mode only; a
+  code comment that called this "encrypted at rest" is corrected.
+- **The dashboard's log stream sends a line with no newline in 64 KiB parts** instead of holding it in memory
+  until the stream ends (F-023).
+- **Aborting a dashboard job sends SIGKILL to its process group 5 seconds after SIGTERM**, so a child that ignores
+  SIGTERM no longer runs on after the job ends (F-018).
+- **phpMyAdmin, Adminer, pgAdmin and Caddy have healthchecks**, so `make up` waits until they serve and
+  `dbpantry status` can tell a crash-looping UI from a working one. Caddy's probe is a site on 127.0.0.1:2080
+  inside its container, in both Caddyfiles, because `admin off` leaves it no status endpoint; no port maps to it
+  (F-013, check 127).
+- **pgAdmin runs with `no-new-privileges` and `cap_drop: ALL` on port 5050**, as the chart does, and **in server
+  mode under prod**, so getting past Caddy's basic auth no longer logs a visitor straight in to pgAdmin: it asks
+  for `MDB_PGADMIN_EMAIL` and the password in `secrets/pgadmin_password.txt`. Dev keeps desktop mode. Caddy and
+  the published port (`MDB_PGADMIN_HOST_PORT`, unchanged) follow it to 5050 (F-012, check 128).
+- **The HA images install exact, verified versions**: Patroni's packages come from a hash-locked
+  `images/patroni/requirements.txt` (`pip --require-hashes`, regenerated by `images/patroni/lock.sh`), where psycopg
+  and every dependency used to float; pgBouncer installs at its pinned `PGBOUNCER_VERSION` (1.26.1), which the
+  Dockerfile declared and never used; and the chart's CloudNativePG image is pinned by digest (F-011, check 129).
 - **Plaintext dumps written on the host are mode 0600**, and a backups directory `scripts/backup` creates is
   0700. Encrypted (`.age`) host dumps stay 0644, so the backup sidecar, which runs as the engine's user, can read
   and push them, and a backups directory a host run creates while encryption is on is 0755. A sidecar push now

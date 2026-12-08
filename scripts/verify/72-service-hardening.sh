@@ -63,15 +63,13 @@ ours = re.compile(re.escape(sys.argv[3]) + r"/dbpantry-([a-z0-9-]+):")
 # fails if one stops being a gap.
 EXEMPT = {
     "privileges": {
-        "pgadmin": "the image binds port 80 as an unprivileged user through a file "
-                   "capability on its python, which no-new-privileges disables; moving "
-                   "it to an unprivileged port needs the Caddy routes changed with it",
+        # pgadmin was here until 2026-12-07: it bound port 80 through a file
+        # capability on its python, which no-new-privileges disables. It now
+        # listens on 5050 (F-012, check 128).
     },
     "health": {
-        "adminer":        "upstream image; no client in it that a probe could use, unverified",
-        "phpmyadmin":     "upstream image; a probe is unverified without a daemon to try it",
-        "pgadmin":        "upstream image; a probe is unverified without a daemon to try it",
-        "caddy":          "prod disables the admin API and redirects :80 to TLS, so a probe needs design",
+        # adminer, phpmyadmin, pgadmin and caddy were here until 2026-12-07,
+        # when they gained healthchecks (F-013, check 127).
         "mysql-pooler":   "ProxySQL upstream image; a probe through its admin port is unverified",
         "mongodb":        "a mongosh ping probe kept the fixture's MongoDB unhealthy in CI on both "
                           "arches with no diagnostic (2026-11-07, check 64); upstream image",

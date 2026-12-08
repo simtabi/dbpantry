@@ -1,6 +1,8 @@
 # Dependabot: weekly, Monday 06:00 America/New_York (org convention).
 #
-# Actions are pinned by tag today; each merged bump is the moment to re-pin.
+# First-party actions (actions/*) float on their major tag by the org rule, and
+# Dependabot moves them to a new major; a third-party action is pinned to a
+# commit with its version in a comment, which Dependabot advances together.
 # Docker base images are pinned by DIGEST in images/bases.tsv, which Dependabot
 # does not read -- repinning those is a deliberate act, described in
 # docs/guides/release.md, because a moved base is a rebuild-and-reverify.

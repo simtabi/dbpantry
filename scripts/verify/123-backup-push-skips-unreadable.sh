@@ -68,3 +68,11 @@ grep -q 'the off-site push FAILED' scripts/backup || vfail "a failed push no lon
 grep -q 'skips plaintext host dumps' scripts/check-env \
     || vfail "check-env does not warn that plaintext host dumps are skipped by the sidecar's push"
 vinfo "scripts/backup pushes with the filter and names what it skipped; check-env warns"
+
+# The filter file is removed however the script ends: a die after the push,
+# an error, or Ctrl-C all leave through the EXIT trap (F-037).
+grep -qE "^trap '.*rm -f \"\\\$\{PUSH_FILTER:-\}\".*' EXIT" scripts/backup \
+    || vfail "the EXIT trap does not remove the push filter file, so a die or an interrupt leaves it in \$TMPDIR"
+# shellcheck disable=SC2016 # a literal $(mktemp, as written in scripts/backup
+grep -qF 'PUSH_FILTER="$(mktemp' scripts/backup || vfail "the push filter is not recorded in PUSH_FILTER for the EXIT trap"
+vinfo "the push filter file is removed by the EXIT trap"

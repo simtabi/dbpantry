@@ -275,8 +275,8 @@ kubectl -n <ns> port-forward svc/<release>-pgadmin 8082:80   # then http://127.0
 
 pgAdmin runs in server mode, with its own login: `MDB_PGADMIN_EMAIL` (default
 `admin@db.localhost`) and `secrets/pgadmin_password.txt`. Under Compose it is a
-desktop app behind the host's loopback; in a cluster any pod in the namespace
-can reach it. There is no Caddy: the cluster's ingress controller is the front
+desktop app behind the host's loopback in dev, and in server mode under prod; in
+a cluster any pod in the namespace can reach it. There is no Caddy: the cluster's ingress controller is the front
 door there (see [An Ingress for the UIs](#an-ingress-for-the-uis)).
 
 ## Poolers, exporters and Prometheus

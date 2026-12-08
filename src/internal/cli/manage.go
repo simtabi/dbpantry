@@ -28,6 +28,7 @@ type dashboardFlags struct {
 	allowDestroy bool
 	tlsCert      string
 	tlsKey       string
+	urlFile      string // where a background dashboard records its URL (dashboard_bg.go)
 }
 
 // managePaths are where the dashboard keeps its state in the instance home.

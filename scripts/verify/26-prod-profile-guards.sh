@@ -96,6 +96,22 @@ fi
 vinfo "check-env refuses prod with backup encryption off"
 mv "$tmp/.env.prod.bak" "$tmp/.env.prod"
 
+# The HA etcd quorum runs over TLS with certificate auth under prod (the
+# 2026-12-07 audit, F-014). init-prod turns it on; with the ha profile and
+# http, check-env refuses and names the setting. Judged by the message, so a
+# refusal for some other reason does not pass for this one.
+grep -qxE 'MDB_HA_ETCD_SCHEME=https' "$tmp/.env.prod" \
+    || vfail "init-prod did not set MDB_HA_ETCD_SCHEME=https"
+out="$(MDB_ENV_FILE="$tmp/.env.prod" COMPOSE_PROFILES=pooler,prod,ha scripts/check-env 2>&1 || true)"
+grep -qF 'MDB_HA_ETCD_SCHEME' <<< "$out" \
+    && vfail "check-env objects to MDB_HA_ETCD_SCHEME=https under prod with ha: $(grep -F MDB_HA_ETCD_SCHEME <<< "$out")"
+sed -i.bak 's/^MDB_HA_ETCD_SCHEME=.*/MDB_HA_ETCD_SCHEME=http/' "$tmp/.env.prod"
+out="$(MDB_ENV_FILE="$tmp/.env.prod" COMPOSE_PROFILES=pooler,prod,ha scripts/check-env 2>&1 || true)"
+grep -qF 'requires MDB_HA_ETCD_SCHEME=https' <<< "$out" \
+    || vfail "check-env allowed prod with the ha profile and etcd over plain http"
+vinfo "init-prod sets etcd to https, and check-env refuses prod HA over plain http"
+mv "$tmp/.env.prod.bak" "$tmp/.env.prod"
+
 # A prod env whose COMPOSE_FILE lacks the overlay -- every env file made before
 # design.md D-73 -- is refused, and the refusal names the fix.
 sed -i.bak 's/^COMPOSE_FILE=.*/COMPOSE_FILE=docker-compose.yml:compose.engines.yml:compose.proxy.yml:compose.ha.yml/' "$tmp/.env.prod"

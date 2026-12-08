@@ -24,9 +24,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      # Pinned by tag today, not yet by commit (see .github/dependabot.yml);
-      # a moved tag is how the tj-actions and trivy-action attacks spread, so
-      # re-pinning to a SHA is the open follow-up.
+      # First-party (actions/*): it floats on its major tag by the org rule,
+      # because a SHA pin on GitHub's own action, run on GitHub's own runner,
+      # buys nothing. Third-party actions are pinned to a commit, since a moved
+      # tag is how the tj-actions and trivy-action attacks spread.
       - uses: actions/checkout@v7
         with:
           # No job in this workflow pushes, so the token has no business
@@ -68,9 +69,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      # Pinned by tag today, not yet by commit (see .github/dependabot.yml);
-      # a moved tag is how the tj-actions and trivy-action attacks spread, so
-      # re-pinning to a SHA is the open follow-up.
+      # First-party (actions/*): it floats on its major tag by the org rule,
+      # because a SHA pin on GitHub's own action, run on GitHub's own runner,
+      # buys nothing. Third-party actions are pinned to a commit, since a moved
+      # tag is how the tj-actions and trivy-action attacks spread.
       - uses: actions/checkout@v7
         with:
           # No job in this workflow pushes, so the token has no business

@@ -1,6 +1,7 @@
 package dashboard
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/simtabi/dbpantry/src/internal/hooks"
 	"github.com/simtabi/dbpantry/src/internal/jobs"
@@ -536,18 +538,39 @@ type sseLines struct {
 	n   int
 }
 
+// sseMaxLine bounds the partial line sseLines holds: a service that writes
+// without a newline is sent in parts of this size, rather than kept in
+// memory until the stream ends (F-023).
+const sseMaxLine = 64 * 1024
+
 func (s *sseLines) Write(p []byte) (int, error) {
 	s.buf = append(s.buf, p...)
+	start := 0
 	for {
-		i := strings.IndexByte(string(s.buf), '\n')
+		rest := s.buf[start:]
+		i := bytes.IndexByte(rest, '\n')
 		if i < 0 {
-			break
+			if len(rest) <= sseMaxLine {
+				break
+			}
+			// Cut at a rune boundary, so a part ends on whole characters.
+			cut := sseMaxLine
+			for back := 0; back < utf8.UTFMax && cut > 0 && !utf8.RuneStart(rest[cut]); back++ {
+				cut--
+			}
+			if err := s.send(string(rest[:cut])); err != nil {
+				return 0, err
+			}
+			start += cut
+			continue
 		}
-		if err := s.send(string(s.buf[:i])); err != nil {
+		if err := s.send(string(rest[:i])); err != nil {
 			return 0, err
 		}
-		s.buf = s.buf[i+1:]
+		start += i + 1
 	}
+	// Keep only the partial line, at the front, so the array does not grow.
+	s.buf = s.buf[:copy(s.buf, s.buf[start:])]
 	return len(p), nil
 }
 

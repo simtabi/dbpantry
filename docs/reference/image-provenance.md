@@ -54,7 +54,19 @@ so nothing in this toolkit depends on a community rebuild.
 The vendor's own `pgbouncer/pgbouncer` is not used because it is amd64-only and
 stuck at 1.15.0 against a current 1.25.x — it would break the arm64 half of the
 matrix and ship a years-old pooler. Building from PGDG gets the current version
-on both architectures from the PostgreSQL project itself.
+on both architectures from the PostgreSQL project itself. The package is
+pinned (`PGBOUNCER_VERSION`, 1.26.1), so a rebuild cannot move it on its own.
+
+## Packages installed into an image
+
+| Image | What | Pinned in | Checked by |
+|---|---|---|---|
+| `dbpantry-patroni` | Patroni, psycopg and every package they pull in, from PyPI | [`images/patroni/requirements.txt`](../../images/patroni/requirements.txt): one version each, with the sha256 of every file PyPI serves, installed with `pip --require-hashes`. Regenerate with `images/patroni/lock.sh` after changing `PATRONI_VERSION` or `PSYCOPG_VERSION` | the build, check 129 |
+| `dbpantry-pgbouncer` | pgBouncer, from PGDG | `PGBOUNCER_VERSION` in its Dockerfile; the build fails if another version is installed | the build, check 129 |
+
+The chart's CloudNativePG operand, `ghcr.io/cloudnative-pg/postgresql:17`, is
+referenced by tag and digest (`values.yaml`, `pg.ha.cnpg.imageName`), so a moved
+tag cannot change what a cluster runs.
 
 ## Libraries replaced inside an image
 

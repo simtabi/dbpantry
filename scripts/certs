@@ -334,6 +334,35 @@ issue_client() {
     printf '  client %s: certificate issued (%s days)\n' "$name" "$CERT_DAYS"
 }
 
+# issue_etcd_member NAME -- the HA etcd member NAME's certificate, used for
+# both its client and its peer listener, so it carries serverAuth and
+# clientAuth (a peer presents it as a client to the other members), with the
+# CA beside it: certs/etcd/NAME/{server.crt,server.key,ca.crt}, mounted at
+# /etc/etcd/tls (compose.ha.yml; the 2026-12-07 audit, F-014, design.md D-136).
+issue_etcd_member() {
+    local name="$1" dir="$CERT_DIR/etcd/$1"
+    mkdir -p "$dir"
+    if [[ -s "$dir/server.crt" ]] && (( ! RENEW )); then
+        printf '  %s: certificate already present\n' "$name"
+        return 0
+    fi
+    openssl req -newkey rsa:2048 -nodes \
+        -subj "/O=Simtabi LLC/OU=dbpantry/CN=${name}" \
+        -keyout "$dir/server.key" \
+        -out "$dir/server.csr" 2>/dev/null
+    openssl x509 -req \
+        -in "$dir/server.csr" \
+        -CA "$CERT_DIR/ca.crt" -CAkey "$CERT_DIR/ca.key" -CAcreateserial \
+        -days "$CERT_DAYS" \
+        -extfile <(printf 'subjectAltName=DNS:%s,DNS:localhost,IP:127.0.0.1\nextendedKeyUsage=serverAuth,clientAuth\n' "$name") \
+        -out "$dir/server.crt" 2>/dev/null
+    rm -f "$dir/server.csr"
+    chmod 0600 "$dir/server.key"
+    chmod 0644 "$dir/server.crt"
+    cp "$CERT_DIR/ca.crt" "$dir/ca.crt"
+    printf '  %s: certificate issued (%s days)\n' "$name" "$CERT_DAYS"
+}
+
 if [[ -n "$CLIENT" ]]; then
     issue_client "$CLIENT" "${OUT:-$CERT_DIR/clients/$CLIENT}"
     exit 0
@@ -360,7 +389,8 @@ if (( HEAL )); then
         renew_days="${MDB_CERT_RENEW_DAYS:-$(get MDB_CERT_RENEW_DAYS)}"; renew_days="${renew_days:-30}"
         [[ "$renew_days" =~ ^[0-9]+$ ]] || { printf 'certs: MDB_CERT_RENEW_DAYS must be a number of days, not %s\n' "$renew_days" >&2; exit 2; }
         for c in "$CERT_DIR"/pg/server.crt "$CERT_DIR"/mysql/server.crt "$CERT_DIR"/mariadb/server.crt \
-                 "$CERT_DIR"/pooler/client.crt "$CERT_DIR"/clients/*/client.crt; do
+                 "$CERT_DIR"/pooler/client.crt "$CERT_DIR"/clients/*/client.crt \
+                 "$CERT_DIR"/etcd/*/server.crt "$CERT_DIR"/etcd/patroni/client.crt; do
             [[ -s "$c" ]] || continue
             if ! openssl x509 -in "$c" -noout -checkend $(( renew_days * 86400 )) >/dev/null 2>&1; then
                 stale="$stale  ${c#"$CERT_DIR"/}: expires $(openssl x509 -in "$c" -noout -enddate 2>/dev/null | cut -d= -f2), within ${renew_days} days\n"
@@ -375,6 +405,10 @@ if (( HEAL )); then
     missing=0
     for engine in pg mysql mariadb; do [[ -s "$CERT_DIR/$engine/server.crt" ]] || missing=1; done
     [[ -s "$CERT_DIR/pooler/client.crt" ]] || missing=1
+    # The HA etcd certificates (F-014): an install from before them gets
+    # them on its next `up`, before compose.ha.yml mounts them.
+    for m in etcd1 etcd2 etcd3; do [[ -s "$CERT_DIR/etcd/$m/server.crt" ]] || missing=1; done
+    [[ -s "$CERT_DIR/etcd/patroni/client.crt" ]] || missing=1
     (( missing )) || exit 0
 fi
 
@@ -384,6 +418,12 @@ done
 
 # The pooler's own client certificate, presented to PostgreSQL under mTLS.
 issue_client pgbouncer "$CERT_DIR/pooler"
+
+# The HA etcd quorum's (F-014): one per member, and Patroni's client
+# certificate. Issued whether or not HA is used, so turning it on later
+# needs no step; they are small and live only under certs/etcd.
+for m in etcd1 etcd2 etcd3; do issue_etcd_member "$m"; done
+issue_client patroni "$CERT_DIR/etcd/patroni"
 
 # Every role certificate issued before, on --renew.
 if (( RENEW )) && [[ -d "$CERT_DIR/clients" ]]; then

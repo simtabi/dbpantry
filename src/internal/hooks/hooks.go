@@ -243,18 +243,27 @@ func (b *Bus) CreateEndpoint(rawURL string, events []string) (Endpoint, error) {
 func (b *Bus) DeleteEndpoint(id string) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if _, ok := b.endpoints[id]; !ok {
+	st, ok := b.endpoints[id]
+	if !ok {
 		return ErrNotFound
 	}
+	prev := b.order
 	delete(b.endpoints, id)
-	next := b.order[:0]
+	next := make([]string, 0, len(b.order))
 	for _, x := range b.order {
 		if x != id {
 			next = append(next, x)
 		}
 	}
 	b.order = next
-	return b.saveLocked()
+	if err := b.saveLocked(); err != nil {
+		// Not saved, so not deleted: it would come back at the next start
+		// (F-036). prev is untouched because next is a new slice.
+		b.endpoints[id] = st
+		b.order = prev
+		return err
+	}
+	return nil
 }
 
 // SetEnabled toggles delivery for one endpoint.
@@ -265,12 +274,20 @@ func (b *Bus) SetEnabled(id string, on bool) (Endpoint, error) {
 	if !ok {
 		return Endpoint{}, ErrNotFound
 	}
+	was := st.Enabled
 	st.Enabled = on
-	_ = b.saveLocked()
+	if err := b.saveLocked(); err != nil {
+		st.Enabled = was // not saved, so not changed (F-036)
+		return Endpoint{}, err
+	}
 	e := st.Endpoint
 	e.Secret = ""
 	return e, nil
 }
+
+// ErrInvalidURL is a webhook URL the bus refuses: the caller's mistake, as
+// opposed to a store that cannot be saved.
+var ErrInvalidURL = errors.New("webhook URL refused")
 
 // ErrNotFound is an unknown webhook id.
 var ErrNotFound = errors.New("webhook not found")
@@ -368,7 +385,7 @@ func Verify(secret, timestamp, signature string, body []byte, now time.Time) boo
 func validateURL(raw string) error {
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" {
-		return fmt.Errorf("webhook URL is not valid")
+		return fmt.Errorf("%w: not a valid URL", ErrInvalidURL)
 	}
 	switch u.Scheme {
 	case "https":
@@ -381,9 +398,9 @@ func validateURL(raw string) error {
 		if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
 			return nil
 		}
-		return fmt.Errorf("webhook URL must be https (http allowed only for loopback)")
+		return fmt.Errorf("%w: it must be https (http is allowed only for loopback)", ErrInvalidURL)
 	default:
-		return fmt.Errorf("webhook URL scheme must be https")
+		return fmt.Errorf("%w: the scheme must be https", ErrInvalidURL)
 	}
 }
 
@@ -453,9 +470,16 @@ type fileEndpoint struct {
 	Enabled    bool      `json:"enabled"`
 	Created    time.Time `json:"created"`
 	SecretHash string    `json:"secret_hash"`
-	// SecretPlain is written only when the process cannot re-derive the
-	// plaintext (we keep it encrypted-at-rest via 0600 file ownership).
+	// SecretPlain is the signing secret in plain text: signing needs it and
+	// it cannot be re-derived from the hash. It is not encrypted; the file's
+	// 0600 mode (owner-only) is its only protection (F-019 corrected the
+	// comment that said "encrypted-at-rest").
 	SecretPlain string `json:"secret,omitempty"`
+	// The last delivery's outcome, so the Operations page and GET
+	// /api/v1/hooks still show it after a restart (F-019).
+	LastStatus int        `json:"last_status,omitempty"`
+	LastError  string     `json:"last_error,omitempty"`
+	LastAt     *time.Time `json:"last_at,omitempty"`
 }
 
 func (b *Bus) load() error {
@@ -472,9 +496,13 @@ func (b *Bus) load() error {
 		st := &stored{
 			Endpoint: Endpoint{
 				ID: row.ID, URL: row.URL, Events: row.Events, Enabled: row.Enabled, Created: row.Created,
+				LastStatus: row.LastStatus, LastError: row.LastError,
 			},
 			SecretHash: row.SecretHash,
 			secret:     row.SecretPlain,
+		}
+		if row.LastAt != nil {
+			st.LastAt = *row.LastAt
 		}
 		b.endpoints[row.ID] = st
 		b.order = append(b.order, row.ID)
@@ -495,10 +523,16 @@ func (b *Bus) saveLocked() error {
 	doc := fileShape{}
 	for _, id := range b.order {
 		st := b.endpoints[id]
-		doc.Endpoints = append(doc.Endpoints, fileEndpoint{
+		row := fileEndpoint{
 			ID: st.ID, URL: st.URL, Events: st.Events, Enabled: st.Enabled, Created: st.Created,
 			SecretHash: st.SecretHash, SecretPlain: st.secret,
-		})
+			LastStatus: st.LastStatus, LastError: st.LastError,
+		}
+		if !st.LastAt.IsZero() {
+			at := st.LastAt
+			row.LastAt = &at
+		}
+		doc.Endpoints = append(doc.Endpoints, row)
 	}
 	raw, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {

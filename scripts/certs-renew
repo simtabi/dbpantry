@@ -86,6 +86,13 @@ fi
 if running pg-pooler; then
     log "pg-pooler still serves the previous certificate; restart it when a brief reconnect is acceptable"
 fi
+# Patroni copies its certificates (certs/pg and, for etcd over TLS,
+# certs/etcd/patroni) when it starts, so it too keeps the previous pair until
+# restarted. etcd reads its own from the mounted directory. Restarting a
+# member one at a time, leader last, keeps the cluster writable.
+if running patroni1; then
+    log "patroni1-3 keep their previous certificates; restart them one at a time, the leader last, before the old ones expire"
+fi
 
 if (( reloaded == 0 )); then
     log "no engines are running; the new certificates will be used at next start"

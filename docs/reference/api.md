@@ -208,7 +208,8 @@ The Operations page manages the same list for an admin: New webhook shows the si
 Endpoints live in `$MDB_HOME/webhooks.json` (0600). If that file cannot be read
 when the dashboard starts, it is left as it is: events still flow, and creating
 a webhook answers `503` until the file is fixed or moved and the dashboard
-restarted.
+restarted. Create answers `422` for a URL it refuses and `500` when the file
+cannot be written; a create or delete that could not be saved is not made.
 
 ```json
 { "url": "https://app.example/hooks/dbpantry", "events": ["job.failed", "job.succeeded"] }

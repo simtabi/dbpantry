@@ -39,10 +39,10 @@ jobs:
     outputs:
       versions: ${{ steps.gen.outputs.versions }}
     steps:
-      # Pinned by tag today, not yet by commit (see .github/dependabot.yml).
-      # A tag can be moved: 75 of trivy-action's 76 tags were force-pushed in
-      # the 2026 supply-chain attack, which is why the trivy binary below is
-      # checksum-verified. Re-pinning this to a SHA is the open follow-up.
+      # First-party (actions/*): it floats on its major tag by the org rule,
+      # because a SHA pin on GitHub's own action, run on GitHub's own runner,
+      # buys nothing. Third-party code is held to a commit or a checksum (see
+      # the trivy step in the build job).
       - uses: actions/checkout@v7
         with:
           # No job in this workflow pushes, so the token has no business
@@ -96,10 +96,11 @@ jobs:
             runner: ubuntu-24.04-arm
 
     steps:
-      # Pinned by tag today, not yet by commit (see .github/dependabot.yml).
-      # A tag can be moved: 75 of trivy-action's 76 tags were force-pushed in
-      # the 2026 supply-chain attack, which is why the trivy binary below is
-      # checksum-verified. Re-pinning this to a SHA is the open follow-up.
+      # First-party (actions/*): it floats on its major tag by the org rule,
+      # because a SHA pin on GitHub's own action, run on GitHub's own runner,
+      # buys nothing. Third-party code is held to a commit or a checksum, as
+      # the trivy binary below is: 75 of trivy-action's 76 tags were
+      # force-pushed in the 2026 supply-chain attack.
       - uses: actions/checkout@v7
         with:
           # No job in this workflow pushes, so the token has no business
@@ -249,10 +250,10 @@ jobs:
             runner: ubuntu-24.04-arm
 
     steps:
-      # Pinned by tag today, not yet by commit (see .github/dependabot.yml).
-      # A tag can be moved: 75 of trivy-action's 76 tags were force-pushed in
-      # the 2026 supply-chain attack, which is why the trivy binary below is
-      # checksum-verified. Re-pinning this to a SHA is the open follow-up.
+      # First-party (actions/*): it floats on its major tag by the org rule,
+      # because a SHA pin on GitHub's own action, run on GitHub's own runner,
+      # buys nothing. Third-party code is held to a commit or a checksum (see
+      # the trivy step in the build job).
       - uses: actions/checkout@v7
         with:
           # No job in this workflow pushes, so the token has no business

@@ -20,6 +20,8 @@ certs/*
 /dashboard.json
 /envs.json
 /audit/
+# The background dashboard `up` leaves running: pid, log, sign-in URL.
+/run/
 
 # Local environment files.
 .env

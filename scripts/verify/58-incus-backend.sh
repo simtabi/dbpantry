@@ -101,6 +101,16 @@ grep -qx "incus-compose --env-file $tmp/home/.env --os-env -p homeproj -f $tmp/r
     || vfail "a separate home's env file and project do not reach incus-compose: $(cat "$log")"
 grep -qx "backupdir $tmp/home/backups" "$log" \
     || vfail "the dump directory is not handed to incus-compose absolute, in the home: $(cat "$log")"
+# Compose creates a missing bind source (create_host_path); incus-compose stats
+# it, so `status` (every profile) failed in a new home with no backups/ yet
+# ("stat .../backups: no such file or directory", live, incus-compose 1.4.2,
+# 2026-12-08). The backend creates the dump directory before it calls incus-compose.
+for verb in status up; do
+    rm -rf "${tmp:?}/home/backups"
+    inc "$P" "mdb_be_$verb" MDB_HOME="$tmp/home" >/dev/null
+    [[ -d "$tmp/home/backups" ]] \
+        || vfail "$verb in a new home does not create the dump directory before incus-compose stats it"
+done
 rm -rf "${tmp:?}/home"
 
 # The network needs a gateway on Incus: compose.incus.yml names it, last.
