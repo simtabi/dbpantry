@@ -44,3 +44,10 @@ grep -qE 'issue_etcd_member' scripts/certs || vfail "scripts/certs does not issu
 grep -qF 'issue_client patroni "$CERT_DIR/etcd/patroni"' scripts/certs || vfail "scripts/certs does not issue Patroni's etcd client certificate"
 grep -qE '^MDB_HA_ETCD_SCHEME=http$' .env.example || vfail ".env.example does not document MDB_HA_ETCD_SCHEME=http"
 vinfo "etcd: $n URL settings follow MDB_HA_ETCD_SCHEME; client and peer cert auth on all 3 members; Patroni and certs follow"
+
+# Patroni copies its etcd client certificate (and the pg pair) when it starts,
+# so a renewal reaches it only at its next restart; certs-renew must say so
+# when an HA member runs, as it does for pg-pooler (phase 5 review, pass 2).
+grep -qE 'running patroni1' scripts/certs-renew \
+    || vfail "certs-renew does not tell the operator that a running Patroni keeps its previous certificates until restarted"
+vinfo "certs-renew tells the operator a running Patroni needs a restart for renewed certificates"
