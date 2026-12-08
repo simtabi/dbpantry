@@ -96,6 +96,7 @@ incus config get pg-1 user.healthcheck.status --project mdb
 |---|---|
 | up | `incus-compose up -d`, then wait for every service's `user.healthcheck.status` to be `healthy` (written by the ic-healthd sidecar) |
 | down, status, logs | `incus-compose down`, `ps`, `logs`; `logs` takes only `-f` and service names, so Compose's `--tail`, `--since` and the like are dropped with a note |
+| restart, start, stop | `incus-compose restart`, `start`, `stop` with the service names; the data stays |
 | exec `[-u USER]` | `incus-compose exec -T [-u UID] SERVICE ...`; a user name is resolved to its uid inside the instance first |
 | cp | `incus-compose cp SERVICE:PATH DEST` |
 | running, health | `incus list --project P` (RUNNING `<service>-<n>`) and `user.healthcheck.status` |
@@ -112,6 +113,7 @@ Measured on the 2026-11-04 run. Each one is pinned by check 58.
 | `exec -u` takes a numeric uid only | a name is resolved with `id -u` inside the instance; an unknown name is refused before anything runs |
 | A secret's bare `target` lands at `/<name>`, not `/run/secrets/<name>` | secret targets in the Compose files are absolute paths, the same file on both backends |
 | Volumes are named `vol-<name>` (`vol-pg-data`, `vol-pg-pitr`) | `make destroy` treats `*-pitr` as a recovery volume, as it does `*_pitr` on Compose |
+| incus-compose loads only the profiles it is given, where Compose enables a named service's own | exec, cp, restart, start and stop pass every profile, so a service outside `MDB_PROFILES` is found |
 | Changing a published port on a running stack is not applied to an existing instance | `make down` then `make up` |
 | Ports are proxy devices, not the build runtime's | check-env's rootless low-port rule applies on Compose only; collisions are still checked on every backend |
 | A new storage volume's owner comes from the image's `USER`, and a native Incus image cannot resolve a name ("no such user or group in the image") | the engine images set `USER 0`, never `USER root` (check 113) |

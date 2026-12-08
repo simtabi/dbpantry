@@ -483,6 +483,9 @@ waiving them.
   or `backup` refused. Provisioning now writes `/run/mdb/provisioned` once the credential works over CQL,
   boot clears it, and both the image's healthcheck and the Helm chart's probe require it. Found live on Incus;
   check 133.
+- **`restart`, `start` and `stop` work on Incus.** The Incus backend had none of them, so `dbpantry restart pg`
+  answered "the incus backend does not support 'restart'". They are now incus-compose's own `restart`, `start`
+  and `stop`, over every profile; the data stays. Check 58.
 - **`rotate-secrets` keeps a new password the database may already hold.** Interrupted after an ALTER and
   before the rename, it now leaves that file in `secrets/` and names it, rather than removing the only copy
   (check 126).

@@ -95,6 +95,11 @@ _mdb_incus_instance() { printf '%s-1\n' "$1"; }
 
 _mdb_be_incus_down()   { _mdb_incus_compose --profile '*' "$@" down; }
 _mdb_be_incus_status() { _mdb_incus_compose --profile '*' "$@" ps; }
+# Restart, start and stop keep a service's data, as on Compose. Every profile, as
+# exec does: the service may sit in one MDB_PROFILES leaves out.
+_mdb_be_incus_restart() { _mdb_incus_compose --profile '*' restart "$@"; }
+_mdb_be_incus_start()   { _mdb_incus_compose --profile '*' start "$@"; }
+_mdb_be_incus_stop()    { _mdb_incus_compose --profile '*' stop "$@"; }
 
 # incus-compose logs takes -f/--follow and service names, nothing else (1.3.5,
 # cmd/incus-compose/logs.go): `make logs` passes Compose's --tail=100, which it
