@@ -12,8 +12,10 @@ do on Compose.
 > `make logs`, a query through the backend's exec, `make backup ENGINE=pg`,
 > and a row surviving `make down` and `make up`. On 2026-11-16 the same run was
 > repeated on the same OS and versions, from `main` at `00726f1`: every step passed
-> except `make logs`, which incus-compose refused over `--tail` (fixed since). The
-> other engines, HA and PITR have not been run on Incus. Verify check 58 pins the mapping against stub
+> except `make logs`, which incus-compose refused over `--tail` (fixed since). On
+> 2026-12-08 MySQL, MongoDB, Cassandra, PITR and the HA topology ran on Ubuntu 26.04
+> arm64 with incus-compose 1.4.2, each in a separate home, through restart, rebuild
+> and down/up (design.md D-137). Verify check 58 pins the mapping against stub
 > binaries.
 >
 > **With a separate home (`MDB_HOME` apart from the kit), run once.** On 2026-11-24, on the same OS and
@@ -136,10 +138,6 @@ podman rmi localhost/dbpantry-mysql:8.4            # or docker rmi
 - Whether the Compose hardening keys (`cap_drop`, `security_opt`, `ulimits`,
   `shm_size`) are all honoured; incus-compose's compatibility matrix is the
   reference. Incus-specific limits go in `x-incus` blocks.
-- MySQL, MongoDB, Cassandra, the HA topology and PITR on Incus. MySQL's
-  entrypoint loops on `chown` under `/dev`; MongoDB stops with "Permission
-  denied" on its password file, which the upstream image reads as uid 999
-  ([follow-ups](../reference/follow-ups.md)).
 - incus-compose waits at most two minutes for a service's health check, a
   limit it does not let a caller raise.
 - `make status` asks for every profile, so incus-compose warns about the
