@@ -18,6 +18,9 @@ stage "fixing ownership and permissions"
 install -d -o postgres -g postgres -m 0775 /var/run/postgresql
 install -d -o postgres -g postgres -m 0700 "$MDB_CERT_DIR"
 install -d -m 0755 "$MDB_CONF_DIR"
+# /run survives a container restart: this start's convergence writes it again
+# once it has finished (50-converge.sh, check 134).
+rm -f /run/mdb/converged
 install -d -m 0755 "$MDB_INITDB_DIR"
 
 # The data directory itself is created and chmodded by the official entrypoint

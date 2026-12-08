@@ -28,6 +28,9 @@ source /usr/local/lib/mdb/mdb-lib.sh
 # failed convergence kept the healthcheck refusing for good, even after a later
 # start converged. This start writes it again only if it fails too.
 rm -f /run/mdb/converge-failed
+# Healthy only once this has finished (check 134): written on the two ways it
+# finishes well, below.
+rm -f /run/mdb/converged
 
 secret=/run/secrets/pgbouncer_password.txt
 
@@ -49,6 +52,7 @@ converge_pgbouncer=0
 # against a server that is never going to exist.
 if (( ! converge_pgbouncer )) && ! is_true "${MDB_PG_PITR:-false}"; then
     stage "no pooler secret and PITR off; nothing to converge"
+    mkdir -p /run/mdb && : > /run/mdb/converged
     exit 0
 fi
 
@@ -119,3 +123,6 @@ if is_true "${MDB_PG_PITR:-false}"; then
         stage "WARNING: pgBackRest check failed; archiving may not be working"
     fi
 fi
+
+# Done: the pooler objects and PITR's stanza and first backup are in place.
+mkdir -p /run/mdb && : > /run/mdb/converged

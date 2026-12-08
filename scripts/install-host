@@ -94,14 +94,26 @@ install_systemd() {
         printf 'removed the %s units from %s\n' "$name" "$dir"
         return
     fi
-    while IFS=$'\t' read -r -d '' file body; do
+    # The units are read in full before anything is written, not through a
+    # process substitution. With one, the producer could exit while --print was
+    # writing, and on bash 3.2 (macOS's /bin/bash) its SIGCHLD broke the write:
+    # "printf: write error: Interrupted system call" (check 97). A command
+    # substitution waits for it to exit. NUL cannot live in a variable, so the
+    # separator becomes RS (\036), which no unit contains; no temporary file.
+    local units rec
+    units="$(systemd_units | tr '\0' '\036')"
+    while [[ -n "$units" ]]; do
+        rec="${units%%$'\036'*}"
+        units="${units#*$'\036'}"
+        file="${rec%%$'\t'*}"
+        body="${rec#*$'\t'}"
         if (( PRINT )); then
             printf '# %s/%s\n%s\n' "$dir" "$file" "$body"
         else
             ${as[@]+"${as[@]}"} mkdir -p "$dir"
             printf '%s' "$body" | ${as[@]+"${as[@]}"} tee "$dir/$file" >/dev/null
         fi
-    done < <(systemd_units)
+    done
     (( PRINT )) && return
     ${as[@]+"${as[@]}"} "${ctl[@]}" daemon-reload
     ${as[@]+"${as[@]}"} "${ctl[@]}" enable "$name.service"

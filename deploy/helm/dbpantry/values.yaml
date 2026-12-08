@@ -94,7 +94,7 @@ engines:
     env:
       MDB_PG_EMBED_EXPORTER: "false"
       MDB_PG_EMBED_BACKUP: "false"
-    probe: ['sh', '-c', 'test ! -f /run/mdb/converge-failed && pg_isready -U "${POSTGRES_USER:-postgres}" -h /var/run/postgresql']
+    probe: ['sh', '-c', 'test -f /run/mdb/converged && test ! -f /run/mdb/converge-failed && pg_isready -U "${POSTGRES_USER:-postgres}" -h /var/run/postgresql']
     startupSeconds: 300
     resources: {}
     # High availability (design.md D-65): the `ha` profile in MDB_PROFILES
