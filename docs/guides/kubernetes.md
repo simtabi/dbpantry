@@ -67,7 +67,11 @@ development database to production.
    `certs/ca.crt` as `dbpantry-certs-<engine>` (the CA key never leaves the
    checkout), and `overrides/<engine>/` as the ConfigMap
    `dbpantry-overrides-<engine>`. It uses `kubectl apply`, so running it again
-   after `make rotate-secrets` updates them.
+   after `make rotate-secrets` updates them. Engine TLS follows
+   `MDB_TLS_ENFORCE` (`global.tls.enforce`). Installed without `make up`, the
+   chart enforces it by default: each engine then requires its
+   `dbpantry-certs-<engine>` Secret and refuses plaintext clients. Set
+   `global.tls.enforce=false` to run without certificates.
 3. On a kind context, `kind load docker-image` for each locally built engine
    image, under the same prefix the chart runs (`global.imageRegistry`, from
    `MDB_IMAGE_PREFIX`). OrbStack and Docker Desktop share Docker's image store

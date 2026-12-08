@@ -150,6 +150,11 @@ dump_or_fail() {
         out="$out.age"
     fi
     finish_artifact "$out"
+    # Ciphertext is readable to the backup sidecar, which pushes this
+    # directory as the engine's uid; only plaintext stays 0600 (umask below).
+    if [[ "$IN_CONTAINER" != "1" && "$out" == *.age ]]; then
+        chmod 0644 "$out" "$out.sha256"
+    fi
 }
 
 # Where the engine lives. In the sidecar it is a remote host on the compose
@@ -256,13 +261,30 @@ push_s3() {
 
     log "pushing to S3 bucket $bucket"
 
+    # A dump this user cannot read is skipped and named, not a failure of the
+    # whole push: a host `make backup` writes plaintext dumps 0600, and the
+    # sidecar pushes this directory as the engine's uid (F-007). The host's own
+    # push, which runs whenever the bucket is set on the host, copies them.
+    local filter skipped rule
+    filter="$(mktemp "${TMPDIR:-/tmp}/mdb-push-filter.XXXXXX")" \
+        || die "could not create a temporary file for the push filter"
+    mdb_backup_unreadable "$BACKUP_DIR" > "$filter"
+    skipped="$(grep -c . "$filter" || true)"
+    if (( skipped )); then
+        while IFS= read -r rule; do
+            log "skipping ${rule#- /}: not readable by uid $(id -u) here; the host's own push copies it"
+        done < "$filter"
+    fi
+
     # NOT tolerated on failure. `backup-all` used to report success after the
     # push failed, which is the precise shape of a backup strategy that is
     # discovered to be missing at the worst moment.
-    if ! rclone copy "$BACKUP_DIR" ":s3:${bucket}/$(hostname)" --no-traverse 2>&1 \
+    if ! rclone copy "$BACKUP_DIR" ":s3:${bucket}/$(hostname)" --no-traverse --filter-from "$filter" 2>&1 \
             | sed 's/^/[backup]   /'; then
+        rm -f "$filter"
         die "the off-site push FAILED; backups exist only on this machine"
     fi
+    rm -f "$filter"
     log "off-site copy complete"
 }
 
@@ -331,6 +353,22 @@ EOF_DBS
     backup_globals
 }
 
+# On the host, plaintext dumps are private to the operator who ran the
+# command: a dump holds every row, and the shipped backups/ directory is
+# world-readable. umask 077 makes new files 0600 (the plaintext before
+# encryption too) and a directory this run creates 0700; an existing directory
+# keeps its mode, because the sidecar (engine uid) may write into it, and one
+# created while encryption is on is 0755. An encrypted dump is made 0644 in
+# dump_or_fail, so the sidecar's push can read it; prod requires encryption
+# (check-env). The sidecar itself is unchanged.
+if [[ "$IN_CONTAINER" != "1" ]]; then
+    # With encryption on, a directory this run creates is 0755, so the
+    # sidecar can list it and push the 0644 ciphertext (phase 5 review).
+    if [[ ! -d "$BACKUP_DIR" ]] && mdb_age_enabled "$ENV_FILE"; then
+        (umask 022; mkdir -p "$BACKUP_DIR")
+    fi
+    umask 077
+fi
 mkdir -p "$BACKUP_DIR"
 
 # The sidecar starts alongside its engine, not after it, so the first run would

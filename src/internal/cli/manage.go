@@ -252,7 +252,12 @@ func (a *app) newRunner(root string) *jobs.Runner {
 func (a *app) hooksBus(home string) *hooks.Bus {
 	b, err := hooks.New(filepath.Join(home, "webhooks.json"), 200)
 	if err != nil {
-		_, _ = fmt.Fprintf(a.stderr, "dbpantry: webhooks store: %v\n", err)
+		// New still returns a bus: events work, and creating or deleting a
+		// webhook is refused rather than kept only in memory (the
+		// 2026-12-07 audit, F-021).
+		_, _ = fmt.Fprintf(a.stderr, "dbpantry: webhooks store unreadable, webhooks cannot be changed until it is fixed or moved: %v\n", err)
+	}
+	if b == nil {
 		b, _ = hooks.New("", 200)
 	}
 	return b

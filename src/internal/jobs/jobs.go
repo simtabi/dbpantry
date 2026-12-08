@@ -115,12 +115,14 @@ type job struct {
 	Job
 	cancel    context.CancelFunc
 	exclusive bool
-	aborted   bool     // Abort was requested; Exec may return a plain exit status
-	runArgs   []string // unredacted exec argv; never exposed in JSON
-	hide      []string // values redacted in Args, blanked in output lines too
+	aborted   bool              // Abort was requested; Exec may return a plain exit status
+	runArgs   []string          // unredacted exec argv; never exposed in JSON
+	params    map[string]string // the parameters the caller validated; never exposed in JSON
+	hide      []string          // values redacted in Args, blanked in output lines too
 	changed   chan struct{}
 	unpause   chan struct{} // closed to wake a paused writer; replaced on Pause
 	times     []time.Time   // when each line of Lines was written
+	dropped   int           // lines dropped from the front of Lines (absolute index of Lines[0])
 }
 
 // addLine appends one output line, stamped with when it arrived. Called
@@ -131,6 +133,17 @@ func (j *job) addLine(text string, at time.Time) {
 	}
 	j.Lines = append(j.Lines, text)
 	j.times = append(j.times, at)
+	if len(j.Lines) > maxJobLines {
+		over := len(j.Lines) - (maxJobLines - trimLines)
+		j.Lines = append([]string(nil), j.Lines[over:]...)
+		j.times = append([]time.Time(nil), j.times[over:]...)
+		j.dropped += over
+	}
+}
+
+// droppedMarker is the line that stands for output no longer kept.
+func droppedMarker(n int) string {
+	return fmt.Sprintf("[dbpantry: %d earlier lines dropped; a job keeps its last %d]", n, maxJobLines)
 }
 
 // New returns a runner. audit is the JSON-lines audit log, created with its
@@ -153,6 +166,30 @@ func (r *Runner) OnEnd(f func(Job)) {
 	r.mu.Unlock()
 }
 
+// Output limits (the 2026-12-07 audit, P10). A job keeps its last
+// maxJobLines lines, with a marker for the ones dropped, so up to keep jobs of
+// endless output cannot grow without bound; a line longer than maxLineBytes is
+// cut there and marked, instead of ending the capture.
+const (
+	maxJobLines  = 10000
+	maxLineBytes = 1 << 20
+	trimLines    = 1000 // dropped at once, so trimming is not per line
+)
+
+// Shutdown lets running jobs finish until ctx is done, then aborts what is
+// still running and waits for it to end (the 2026-12-07 audit, P8). It is
+// what the dashboard calls on Ctrl-C: a restore or backup in flight is not
+// cut off unless it outlasts the caller's limit or the caller gives up.
+func (r *Runner) Shutdown(ctx context.Context) {
+	done := make(chan struct{})
+	go func() { r.wg.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-ctx.Done():
+	}
+	r.Close()
+}
+
 // Close cancels a running job and waits for it to end.
 func (r *Runner) Close() {
 	r.cancel()
@@ -164,6 +201,12 @@ func (r *Runner) Close() {
 // one runs, Start refuses another exclusive job with ErrBusy. A job that only
 // reads is never refused and never blocks one.
 func (r *Runner) Start(action, actor string, exclusive bool, args, shown []string) (Job, error) {
+	return r.StartParams(action, actor, exclusive, args, shown, nil)
+}
+
+// StartParams is Start, keeping the parameters the caller validated to build
+// args, so a restart can validate them again (Params).
+func (r *Runner) StartParams(action, actor string, exclusive bool, args, shown []string, params map[string]string) (Job, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if exclusive && r.running != "" {
@@ -179,6 +222,7 @@ func (r *Runner) Start(action, actor string, exclusive bool, args, shown []strin
 		cancel:    jcancel,
 		exclusive: exclusive,
 		runArgs:   append([]string(nil), args...),
+		params:    copyParams(params),
 		hide:      hidden(args, shown),
 		changed:   make(chan struct{}),
 		unpause:   make(chan struct{}),
@@ -193,6 +237,45 @@ func (r *Runner) Start(action, actor string, exclusive bool, args, shown []strin
 	r.wg.Add(1)
 	go r.run(jctx, j, args, exclusive)
 	return j.snapshot(), nil
+}
+
+// readLine reads one line without its newline. A line over maxLineBytes is
+// cut there, marked, and the rest of it skipped. more is false at the end of
+// the output; err reports a last line that had no newline (io.EOF), which is
+// still returned when it holds text.
+func readLine(br *bufio.Reader) (text string, more bool, err error) {
+	var b []byte
+	cut := false
+	for {
+		frag, ferr := br.ReadSlice('\n')
+		if !cut {
+			if room := maxLineBytes - len(b); len(frag) > room {
+				b = append(b, frag[:room]...)
+				cut = true
+			} else {
+				b = append(b, frag...)
+			}
+		}
+		switch {
+		case ferr == nil:
+			text = strings.TrimSuffix(strings.TrimSuffix(string(b), "\n"), "\r")
+			if cut {
+				text += fmt.Sprintf(" [dbpantry: line truncated at %d bytes]", maxLineBytes)
+			}
+			return text, true, nil
+		case errors.Is(ferr, bufio.ErrBufferFull):
+			continue
+		default:
+			text = string(b)
+			if cut {
+				text += fmt.Sprintf(" [dbpantry: line truncated at %d bytes]", maxLineBytes)
+			}
+			if text == "" {
+				return "", false, ferr
+			}
+			return text, false, ferr
+		}
+	}
 }
 
 // hidden lists the values the caller redacted: each argument whose shown
@@ -223,13 +306,18 @@ func (r *Runner) run(ctx context.Context, j *job, args []string, exclusive bool)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		sc := bufio.NewScanner(pr)
-		sc.Buffer(make([]byte, 64*1024), 1024*1024)
-		for sc.Scan() {
-			r.mu.Lock()
-			j.addLine(sc.Text(), r.now())
-			j.notify()
-			r.mu.Unlock()
+		br := bufio.NewReaderSize(pr, 64*1024)
+		for {
+			text, more, err := readLine(br)
+			if text != "" || err == nil {
+				r.mu.Lock()
+				j.addLine(text, r.now())
+				j.notify()
+				r.mu.Unlock()
+			}
+			if !more {
+				break
+			}
 		}
 		_, _ = io.Copy(io.Discard, pr)
 	}()
@@ -361,9 +449,33 @@ func (r *Runner) Continue(id string) (Job, error) {
 	return j.snapshot(), nil
 }
 
-// Restart starts the same action again. If the job is still active it is
-// aborted first; the new job is returned.
-func (r *Runner) Restart(id, actor string) (Job, error) {
+// Params returns a copy of the parameters a job was started with
+// (StartParams); nil for a job started without them.
+func (r *Runner) Params(id string) (map[string]string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	j, ok := r.jobs[id]
+	if !ok {
+		return nil, ErrNoJob
+	}
+	return copyParams(j.params), nil
+}
+
+func copyParams(in map[string]string) map[string]string {
+	if in == nil {
+		return nil
+	}
+	out := make(map[string]string, len(in))
+	for k, v := range in {
+		out[k] = v
+	}
+	return out
+}
+
+// Restart starts the job's action again with args, shown and params, which
+// the caller has built and validated afresh; nil args replays the job's own.
+// If the job is still active it is aborted first; the new job is returned.
+func (r *Runner) Restart(id, actor string, args, shown []string, params map[string]string) (Job, error) {
 	r.mu.Lock()
 	j, ok := r.jobs[id]
 	if !ok {
@@ -372,8 +484,11 @@ func (r *Runner) Restart(id, actor string) (Job, error) {
 	}
 	action, exclusive := j.Action, j.exclusive
 	prevActor := j.Actor
-	args := append([]string(nil), j.runArgs...)
-	shown := append([]string(nil), j.Args...)
+	if args == nil {
+		args = append([]string(nil), j.runArgs...)
+		shown = append([]string(nil), j.Args...)
+		params = copyParams(j.params)
+	}
 	active := j.Active()
 	cancel := j.cancel
 	if active && j.State == Paused {
@@ -391,7 +506,7 @@ func (r *Runner) Restart(id, actor string) (Job, error) {
 	if actor == "" {
 		actor = prevActor
 	}
-	return r.Start(action, actor, exclusive, args, shown)
+	return r.StartParams(action, actor, exclusive, args, shown, params)
 }
 
 // notify wakes every Watch of the job. Called with r.mu held.
@@ -402,7 +517,11 @@ func (j *job) notify() {
 
 func (j *job) snapshot() Job {
 	c := j.Job
-	c.Lines = append([]string(nil), j.Lines...)
+	c.Lines = make([]string, 0, len(j.Lines)+1)
+	if j.dropped > 0 {
+		c.Lines = append(c.Lines, droppedMarker(j.dropped))
+	}
+	c.Lines = append(c.Lines, j.Lines...)
 	return c
 }
 
@@ -466,8 +585,20 @@ func (r *Runner) Watch(ctx context.Context, id string, from int, line func(n int
 			r.mu.Unlock()
 			return ErrNoJob
 		}
-		lines := append([]string(nil), j.Lines[min(from, len(j.Lines)):]...)
-		times := append([]time.Time(nil), j.times[min(from, len(j.times)):]...)
+		// from is an absolute line number; Lines starts at j.dropped. A
+		// stream that asks for dropped lines gets one marker in their place.
+		if from < j.dropped {
+			marker, at, n := droppedMarker(j.dropped), j.Started, j.dropped-1
+			r.mu.Unlock()
+			if err := line(n, marker, at); err != nil {
+				return err
+			}
+			from = n + 1
+			continue
+		}
+		rel := from - j.dropped
+		lines := append([]string(nil), j.Lines[min(rel, len(j.Lines)):]...)
+		times := append([]time.Time(nil), j.times[min(rel, len(j.times)):]...)
 		active := j.Active()
 		final := j.snapshot()
 		changed := j.changed

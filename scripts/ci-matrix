@@ -10,6 +10,7 @@
 # Usage:
 #   scripts/ci-matrix versions   every (engine, version) pair we build
 #   scripts/ci-matrix engines    one entry per buildable engine
+#   scripts/ci-matrix support    every other image under images/ (caddy, cli, ...)
 #
 # Output is a single line of JSON for GITHUB_OUTPUT.
 
@@ -29,6 +30,32 @@ mode="${1:-versions}"
 buildable() {
     [ "${MDB_ENGINE_PUBLISH:-derive}" = "derive" ] && engine_implemented
 }
+
+# The images that are not engines, so CI and a release scan them too (the
+# 2026-12-07 audit, P2: they were never scanned). Derived from
+# images/*/Dockerfile, not listed: an image added there is scanned without
+# anyone remembering this file. One FROM one of our engine images takes that
+# engine's default version, the tag scripts/build gives it; the rest are `dev`.
+if [ "$mode" = support ]; then
+    names=" $(engine_list | tr '\n' ' ') "
+    first=1
+    printf '['
+    for f in images/*/Dockerfile; do
+        name="${f#images/}"; name="${name%/Dockerfile}"
+        case "$names" in *" $name "*) continue ;; esac
+        version=dev
+        base="$(sed -n 's/^FROM .*dbpantry-\([a-z0-9-]*\):.*/\1/p' "$f" | head -1)"
+        if [ -n "$base" ]; then
+            engine_load "$base" || { printf ']\n'; printf 'ci-matrix: %s is FROM dbpantry-%s, which has no descriptor\n' "$f" "$base" >&2; exit 1; }
+            version="$MDB_ENGINE_DEFAULT_VERSION"
+        fi
+        [ "$first" -eq 1 ] || printf ','
+        printf '{"engine":"%s","version":"%s"}' "$name" "$version"
+        first=0
+    done
+    printf ']\n'
+    exit 0
+fi
 
 first=1
 printf '['
@@ -57,7 +84,7 @@ for engine in $(engine_list); do
             ;;
         *)
             printf ']\n'
-            printf 'ci-matrix: unknown mode "%s" (want: versions|engines)\n' "$mode" >&2
+            printf 'ci-matrix: unknown mode "%s" (want: versions|engines|support)\n' "$mode" >&2
             exit 1
             ;;
     esac

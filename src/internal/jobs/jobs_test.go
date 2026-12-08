@@ -2,6 +2,8 @@ package jobs
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -32,6 +34,16 @@ func gated(release <-chan struct{}, code int) Exec {
 		}
 		return nil
 	}
+}
+
+// testSecret is a value generated per run, never a literal (testing.md).
+func testSecret(t *testing.T) string {
+	t.Helper()
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		t.Fatal(err)
+	}
+	return hex.EncodeToString(b)
 }
 
 func waitEnd(t *testing.T, r *Runner, id string) Job {
@@ -134,7 +146,8 @@ func TestAuditRecordsEveryJob(t *testing.T) {
 	close(open)
 	r := New(gated(open, 0), audit, 10)
 	defer r.Close()
-	shown := Redact([]string{"restore", "--confirm", "app", "--password=hunter2"}, "--confirm", "--password")
+	pw := testSecret(t)
+	shown := Redact([]string{"restore", "--confirm", "app", fmt.Sprintf("%s=%s", "--password", pw)}, "--confirm", "--password")
 	a, err := r.Start("backup.restore", "token:ci", true, []string{"restore"}, shown)
 	if err != nil {
 		t.Fatal(err)
@@ -162,7 +175,7 @@ func TestAuditRecordsEveryJob(t *testing.T) {
 		t.Errorf("older entry = %+v", got[1])
 	}
 	for _, e := range got {
-		if strings.Contains(strings.Join(e.Args, " "), "hunter2") {
+		if strings.Contains(strings.Join(e.Args, " "), pw) {
 			t.Errorf("a secret reached the audit log: %v", e.Args)
 		}
 	}
@@ -194,4 +207,127 @@ func TestAnAbortedJobCannotBePaused(t *testing.T) {
 	}
 	close(release)
 	waitEnd(t, r, j.ID)
+}
+
+// The 2026-12-07 audit (P8): Ctrl-C on the dashboard cancelled a running job
+// through Close, so a restore could be cut off while the message said the
+// dashboard was waiting. Shutdown lets a running job finish within a limit and
+// aborts it only after that.
+func TestShutdownLetsARunningJobFinish(t *testing.T) {
+	release := make(chan struct{})
+	r := New(gated(release, 0), "", 10)
+	j, err := r.Start("backup", "admin", true, []string{"backup"}, []string{"backup"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { time.Sleep(200 * time.Millisecond); close(release) }()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	r.Shutdown(ctx)
+	got, err := r.Get(j.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.State != Succeeded {
+		t.Fatalf("a job that finishes within the limit ended %s, want %s", got.State, Succeeded)
+	}
+}
+
+func TestShutdownAbortsAfterTheLimit(t *testing.T) {
+	r := New(gated(make(chan struct{}), 0), "", 10)
+	j, err := r.Start("restore", "admin", true, []string{"restore"}, []string{"restore"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
+	defer cancel()
+	r.Shutdown(ctx)
+	if d := time.Since(start); d > 3*time.Second {
+		t.Fatalf("Shutdown took %s with a 150ms limit", d)
+	}
+	got, _ := r.Get(j.ID)
+	if got.State != Cancelled {
+		t.Fatalf("a job past the limit ended %s, want %s", got.State, Cancelled)
+	}
+}
+
+// P10: output was kept without a cap, and a line over the scanner's 1 MiB
+// buffer silently ended the capture. A job keeps its last maxJobLines lines
+// with a marker for what was dropped, and a long line is cut, not fatal.
+func TestOutputKeepsTheLastLines(t *testing.T) {
+	total := maxJobLines + 2500
+	r := New(func(_ context.Context, _ []string, out io.Writer) error {
+		for i := 0; i < total; i++ {
+			_, _ = fmt.Fprintf(out, "line %d\n", i)
+		}
+		return nil
+	}, "", 10)
+	defer r.Close()
+	j, err := r.Start("logs", "admin", false, []string{"logs"}, []string{"logs"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitEnd(t, r, j.ID)
+	got, _ := r.Get(j.ID)
+	if len(got.Lines) > maxJobLines+1 {
+		t.Fatalf("job kept %d lines, cap is %d plus a marker", len(got.Lines), maxJobLines)
+	}
+	if !strings.Contains(got.Lines[0], "earlier lines dropped") {
+		t.Fatalf("first kept line is %q, want a marker for the dropped lines", got.Lines[0])
+	}
+	if last := got.Lines[len(got.Lines)-1]; last != fmt.Sprintf("line %d", total-1) {
+		t.Fatalf("last line is %q", last)
+	}
+	// Watch keeps absolute numbering, so a stream resumes where it left off.
+	var lastN int
+	var first string
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_ = r.Watch(ctx, j.ID, 0, func(n int, text string, _ time.Time) error {
+		if first == "" {
+			first = text
+		}
+		lastN = n
+		return nil
+	}, func(Job) error { return nil })
+	if !strings.Contains(first, "earlier lines dropped") || lastN != total-1 {
+		t.Fatalf("watch from 0: first %q, last n %d, want a marker and n %d", first, lastN, total-1)
+	}
+}
+
+func TestALongLineDoesNotEndTheCapture(t *testing.T) {
+	r := New(func(_ context.Context, _ []string, out io.Writer) error {
+		_, _ = fmt.Fprintln(out, "before")
+		_, _ = fmt.Fprintln(out, strings.Repeat("x", 2*maxLineBytes))
+		_, _ = fmt.Fprintln(out, "after")
+		return nil
+	}, "", 10)
+	defer r.Close()
+	j, err := r.Start("logs", "admin", false, []string{"logs"}, []string{"logs"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitEnd(t, r, j.ID)
+	got, _ := r.Get(j.ID)
+	if len(got.Lines) != 3 || got.Lines[0] != "before" || got.Lines[2] != "after" {
+		t.Fatalf("lines around a 2 MiB line: %d kept, first %q, last %q", len(got.Lines), first(got.Lines), last(got.Lines))
+	}
+	if len(got.Lines[1]) > maxLineBytes+64 || !strings.Contains(got.Lines[1], "truncated") {
+		t.Fatalf("the long line was kept at %d bytes without a truncation mark", len(got.Lines[1]))
+	}
+}
+
+func first(s []string) string {
+	if len(s) == 0 {
+		return ""
+	}
+	return s[0]
+}
+
+func last(s []string) string {
+	if len(s) == 0 {
+		return ""
+	}
+	return s[len(s)-1]
 }

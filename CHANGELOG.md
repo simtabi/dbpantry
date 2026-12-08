@@ -32,8 +32,21 @@ waiving them.
 - **Certificates:** the next `make up` re-issues certificates that lack the `pg-pooler` SAN or the
   names in `MDB_EXTRA_SANS`, from the same CA; restart `pg-pooler` afterwards. `make certs-renew` does it
   at once.
+- **The chart enforces engine TLS by default.** `global.tls.enforce` is `true`: the certificate Secret must
+  exist and every engine runs with `MDB_TLS_ENFORCE=true`. Set `global.tls.enforce=false` to keep the old
+  behaviour (design.md D-134).
+- **A prod env needs `MDB_BACKUP_ENCRYPT=true`.** `check-env` refuses the prod profile with backup encryption off;
+  `make init-prod` already sets it. For an older prod env, run `make backup-key` and set the variable.
+- **Webhooks refuse private, link-local, shared (100.64.0.0/10), reserved (192.0.0.0/24, 198.18.0.0/15) and
+  multicast addresses, and redirects.** A hook pointed at another host on such a network stops delivering;
+  loopback still works (docs/reference/api.md).
+- **Checks 34 and 107 fail when no container runtime is reachable**, where they passed after their
+  structural half. Run them where `scripts/runtime info` finds an engine (check 125).
 
 ### Added
+- **CI and a release now scan every image, not only the engines.** caddy, cli, pgbouncer and patroni join the
+  Trivy gate in both workflows, through `scripts/ci-matrix support` and `scripts/ci-build-image`; check 121
+  holds it (design.md D-133).
 - **An opt-in self-hosted CI run.** `.github/workflows/self-hosted.yml` runs the full harness on a
   self-hosted arm64 runner started by simtabi/ci-vm once the `RUNS_ON` variable names its labels, never for a fork's pull
   request; check 117 holds its guard (design.md D-132).
@@ -436,6 +449,35 @@ waiving them.
   maintained menu. Each still runs through `MDB_<ENGINE>_BASE_IMAGE`, unsupported.
 
 ### Fixed
+- **Rotated passwords with a quote or backslash now work, and a failed rotation no longer locks you out.**
+  `rotate-secrets` escapes the value for each engine, validates PostgreSQL role names, and stops psql on the
+  first error, where before it wrote the new password file for a password the server had refused (D-134).
+- **`pitr` writes the MySQL replay to a private temporary file** instead of a predictable `/tmp` name.
+- **Plaintext dumps written on the host are mode 0600**, and a backups directory `scripts/backup` creates is
+  0700. Encrypted (`.age`) host dumps stay 0644, so the backup sidecar, which runs as the engine's user, can read
+  and push them, and a backups directory a host run creates while encryption is on is 0755. A sidecar push now
+  skips, and names, any file it cannot read and any directory it cannot enter, instead of failing the whole push,
+  and `check-env` warns when an S3 bucket is set with encryption off (D-135, check 123).
+- **The dashboard lets a running job finish on Ctrl-C** (up to 10 minutes; Ctrl-C again aborts it), caps a job's
+  output at 10,000 lines, cuts a line at 1 MiB instead of stopping the capture, and limits sign-in to 10 attempts
+  a minute shared across requests, answering 429 with `Retry-After`; a successful sign-in does not refund the
+  budget, so any ten attempts a minute, right or wrong, from anyone lock the owner out for that minute (D-135).
+- **A job restart is checked as a new job is** (D-135): its parameters are validated again against the stack as
+  it is now (422 when a service, volume or dump it names is gone), and a restart while another change runs answers
+  409 instead of 500.
+- **The dashboard server bounds a request's read time (30 s) and an idle connection (2 min)**; event streams are
+  unaffected.
+- **An unreadable `webhooks.json` is left alone**: creating a webhook answers 503 until the file is fixed or moved,
+  where it was answered 201 and lost at the next restart.
+- **The WSL hand-off exits 1 when the WSL child is killed by a signal**, instead of -1.
+- **Check 120 recovers MariaDB to a binary-log coordinate too**, through `scripts/pitr`.
+- **Pull-request workflows cancel superseded runs**; check 124 holds it.
+- **The 40 fixable HIGH findings of 2026-12-07 are gone from every image.** Caddy is built with xcaddy on the
+  pinned Go 1.27.4 at Caddy 2.11.9 and caddy-l4 v0.1.3; go-jose v4.1.6 is a floor for every rebuilt Go tool; the
+  patroni venv no longer carries pip or setuptools. Rebuild with `make build` (design.md D-133).
+- **`pitr` and `rotate-secrets` no longer put the MySQL-family root password on a command line.** They read it
+  inside the container, as `upgrade` already did; check 87 now catches `-p"$(…)"`, and check 120 runs `pitr`'s
+  MySQL path end to end. `dbpantry.exe --home <dir> version` now runs natively instead of going to WSL.
 - **`dbpantry.exe` finds dbpantry in `~/.local/bin` on any WSL distribution**, not only where the login
   profile adds it (Alpine's does not), and refuses a script command under `DBPANTRY_NO_WSL=1` with what to
   do instead of failing on the kit's file modes. Both found live under WSL 1 on 2026-12-02.

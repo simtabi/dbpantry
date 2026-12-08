@@ -87,6 +87,15 @@ fi
 vinfo "check-env refuses prod without UI basic auth"
 mv "$tmp/.env.prod.bak" "$tmp/.env.prod"
 
+# Backups are encrypted under prod (the 2026-12-07 audit, P6): a plaintext dump
+# of every database in a world-readable backups/ is the easiest copy to lose.
+sed -i.bak 's/^MDB_BACKUP_ENCRYPT=.*/MDB_BACKUP_ENCRYPT=false/' "$tmp/.env.prod"
+if MDB_ENV_FILE="$tmp/.env.prod" scripts/check-env >/dev/null 2>&1; then
+    vfail "check-env allowed a prod boot with backup encryption off"
+fi
+vinfo "check-env refuses prod with backup encryption off"
+mv "$tmp/.env.prod.bak" "$tmp/.env.prod"
+
 # A prod env whose COMPOSE_FILE lacks the overlay -- every env file made before
 # design.md D-73 -- is refused, and the refusal names the fix.
 sed -i.bak 's/^COMPOSE_FILE=.*/COMPOSE_FILE=docker-compose.yml:compose.engines.yml:compose.proxy.yml:compose.ha.yml/' "$tmp/.env.prod"

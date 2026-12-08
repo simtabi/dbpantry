@@ -205,10 +205,9 @@ type jobRequest struct {
 }
 
 // startJob is POST /api/v1/jobs. In order: the action exists, the principal's
-// scope covers it, destroy is enabled when it deletes volumes, its
-// parameters validate against the stack, and a destructive action carries
-// its typed confirmation. Only then does it start, and the CLI checks the
-// confirmation again.
+// scope covers it, and prepareJob's gates pass (destroy enabled, parameters
+// valid against the stack, the typed confirmation). Only then does it start,
+// and the CLI checks the confirmation again.
 func startJob(o Options) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		p := principal(r)
@@ -228,46 +227,12 @@ func startJob(o Options) http.HandlerFunc {
 			apiError(w, http.StatusForbidden, a.Name+" needs the "+a.Scope.String()+" scope; this request has "+p.Scope.String())
 			return
 		}
-		if a.Destroy && !o.Settings.AllowDestroy {
-			apiError(w, http.StatusForbidden, "deleting data volumes is off: set allow_destroy in dashboard.json (or MDB_DASHBOARD_ALLOW_DESTROY=true) to enable it")
+		args, shown, code, msg := prepareJob(r.Context(), o, a, req.Params, req.Confirm)
+		if code != 0 {
+			apiError(w, code, msg)
 			return
 		}
-		var c Choices
-		if o.Choices != nil {
-			var err error
-			if c, err = o.Choices(r.Context()); err != nil {
-				apiError(w, http.StatusServiceUnavailable, "the stack could not be read: "+err.Error())
-				return
-			}
-		}
-		v, err := a.validate(req.Params, c)
-		if errors.Is(err, ErrServicesUnavailable) {
-			apiError(w, http.StatusServiceUnavailable, err.Error())
-			return
-		}
-		if err != nil {
-			apiError(w, http.StatusUnprocessableEntity, err.Error())
-			return
-		}
-		for _, prm := range a.Params {
-			if prm.Kind == KindDump && v[prm.Name] != "" {
-				v[prm.Name] = filepath.Join(o.BackupDir, v[prm.Name])
-			}
-		}
-		args := a.Command(v)
-		if a.Destructive {
-			want := a.ConfirmValue(v, o.Env)
-			if req.Confirm != want {
-				apiError(w, http.StatusUnprocessableEntity, a.Name+" needs its typed confirmation: "+a.ConfirmHint)
-				return
-			}
-			args = append(args, "--confirm", want)
-		}
-		shown := jobs.Redact(args, a.Secret...)
-		if a.Mask != nil {
-			shown = a.Mask(shown, v)
-		}
-		j, err := o.Runner.Start(a.Name, p.Actor, a.Scope > ScopeRead, args, shown) //nolint:contextcheck // a job outlives the request that starts it
+		j, err := o.Runner.StartParams(a.Name, p.Actor, a.Scope > ScopeRead, args, shown, req.Params) //nolint:contextcheck // a job outlives the request that starts it
 
 		var busy jobs.ErrBusy
 		if errors.As(err, &busy) {
@@ -282,6 +247,50 @@ func startJob(o Options) http.HandlerFunc {
 		w.Header().Set("Location", "/api/v1/jobs/"+j.ID)
 		writeJSON(w, http.StatusAccepted, j)
 	}
+}
+
+// prepareJob applies an action's gates that do not depend on who asks:
+// destroy is enabled when it deletes volumes, its parameters validate against
+// the stack as it is now, and a destructive action carries its typed
+// confirmation. It returns the command's argv and the argv as shown, or the
+// status and why it is refused. startJob runs it for a new job and
+// controlJob for a restart, so a restart is checked as a new run is.
+func prepareJob(ctx context.Context, o Options, a Action, params map[string]string, confirm string) (args, shown []string, code int, msg string) {
+	if a.Destroy && !o.Settings.AllowDestroy {
+		return nil, nil, http.StatusForbidden, "deleting data volumes is off: set allow_destroy in dashboard.json (or MDB_DASHBOARD_ALLOW_DESTROY=true) to enable it"
+	}
+	var c Choices
+	if o.Choices != nil {
+		var err error
+		if c, err = o.Choices(ctx); err != nil {
+			return nil, nil, http.StatusServiceUnavailable, "the stack could not be read: " + err.Error()
+		}
+	}
+	v, err := a.validate(params, c)
+	if errors.Is(err, ErrServicesUnavailable) {
+		return nil, nil, http.StatusServiceUnavailable, err.Error()
+	}
+	if err != nil {
+		return nil, nil, http.StatusUnprocessableEntity, err.Error()
+	}
+	for _, prm := range a.Params {
+		if prm.Kind == KindDump && v[prm.Name] != "" {
+			v[prm.Name] = filepath.Join(o.BackupDir, v[prm.Name])
+		}
+	}
+	args = a.Command(v)
+	if a.Destructive {
+		want := a.ConfirmValue(v, o.Env)
+		if confirm != want {
+			return nil, nil, http.StatusUnprocessableEntity, a.Name + " needs its typed confirmation: " + a.ConfirmHint
+		}
+		args = append(args, "--confirm", want)
+	}
+	shown = jobs.Redact(args, a.Secret...)
+	if a.Mask != nil {
+		shown = a.Mask(shown, v)
+	}
+	return args, shown, 0, ""
 }
 
 // events is GET /api/v1/jobs/{id}/events: the job as server-sent events,
@@ -580,6 +589,11 @@ func login(o Options) http.HandlerFunc {
 				return
 			}
 			r.Body = http.MaxBytesReader(w, r.Body, 4096)
+			if ok, wait := a.allowLogin(); !ok {
+				w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
+				http.Error(w, "too many sign-in attempts; try again in a minute", http.StatusTooManyRequests)
+				return
+			}
 			if a.checkPassword(r.PostFormValue("password")) {
 				if _, err := a.newSession(w, o.TLS); err != nil {
 					http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -589,7 +603,6 @@ func login(o Options) http.HandlerFunc {
 				return
 			}
 			failed = true
-			time.Sleep(500 * time.Millisecond) // a guessing script pays for each try
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		if failed {

@@ -28,6 +28,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -89,6 +90,9 @@ type Bus struct {
 	endpoints map[string]*stored
 	order     []string
 	watchers  map[chan Event]struct{}
+	// unreadable is why the store could not be read at start. Changes are
+	// then refused (ErrNotSaved): saving would overwrite the file.
+	unreadable error
 }
 
 // New opens (or creates) the endpoint store at path. keep is how many
@@ -99,7 +103,7 @@ func New(path string, keep int) (*Bus, error) {
 	}
 	b := &Bus{
 		path:      path,
-		client:    &http.Client{Timeout: 15 * time.Second},
+		client:    newClient(),
 		now:       time.Now,
 		keep:      keep,
 		endpoints: map[string]*stored{},
@@ -107,7 +111,11 @@ func New(path string, keep int) (*Bus, error) {
 	}
 	if path != "" {
 		if err := b.load(); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return nil, err
+			// The bus still works for events and their stream; changes to
+			// the webhooks are refused until the file is fixed or moved.
+			b.endpoints, b.order = map[string]*stored{}, nil
+			b.unreadable = err
+			return b, fmt.Errorf("%s: %w", path, err)
 		}
 	}
 	return b, nil
@@ -218,12 +226,17 @@ func (b *Bus) CreateEndpoint(rawURL string, events []string) (Endpoint, error) {
 		secret:     secret,
 	}
 	b.mu.Lock()
+	defer b.mu.Unlock()
 	b.endpoints[id] = st
 	b.order = append(b.order, id)
-	err = b.saveLocked()
-	out := st.Endpoint
-	b.mu.Unlock()
-	return out, err
+	if err := b.saveLocked(); err != nil {
+		// Not saved, so not created: a webhook that works until the next
+		// restart and then vanishes is worse than a refusal.
+		delete(b.endpoints, id)
+		b.order = b.order[:len(b.order)-1]
+		return Endpoint{}, err
+	}
+	return st.Endpoint, nil
 }
 
 // DeleteEndpoint removes a subscription.
@@ -261,6 +274,10 @@ func (b *Bus) SetEnabled(id string, on bool) (Endpoint, error) {
 
 // ErrNotFound is an unknown webhook id.
 var ErrNotFound = errors.New("webhook not found")
+
+// ErrNotSaved is returned by a change to the webhooks when the store could
+// not be read at start: saving would overwrite what is in it.
+var ErrNotSaved = errors.New("webhooks cannot be changed: the store could not be read")
 
 func (b *Bus) matchLocked(typ string) []*stored {
 	var out []*stored
@@ -469,6 +486,9 @@ func (b *Bus) saveLocked() error {
 	if b.path == "" {
 		return nil
 	}
+	if b.unreadable != nil {
+		return fmt.Errorf("%w (%s: %w); fix or move the file and restart", ErrNotSaved, b.path, b.unreadable)
+	}
 	if err := os.MkdirAll(filepath.Dir(b.path), 0o700); err != nil {
 		return err
 	}
@@ -489,4 +509,84 @@ func (b *Bus) saveLocked() error {
 		return err
 	}
 	return os.Rename(tmp, b.path)
+}
+
+// newClient is the delivery client (the 2026-12-07 audit, P7). Only admins set
+// webhook URLs, but a URL is checked when it is saved, not where it leads, so:
+//   - redirects are not followed: a 3xx is the delivery's result, recorded as
+//     its status, never a second request somewhere the URL check never saw;
+//   - every connection is checked after the name resolves, in the dialer, so
+//     a name that resolves (or later re-resolves) to cloud metadata or a
+//     private network is refused. Loopback stays allowed, because http to
+//     loopback is how a local receiver is meant to be used (validateURL).
+func newClient() *http.Client {
+	dialer := &net.Dialer{
+		Timeout: 10 * time.Second,
+		Control: func(_, address string, _ syscall.RawConn) error {
+			host, _, err := net.SplitHostPort(address)
+			if err != nil {
+				return err
+			}
+			return dialAllowed(net.ParseIP(host))
+		},
+	}
+	// Its own transport, not a clone of the process-wide default (policy N10):
+	// no Proxy, because a proxy would dial on our behalf, past the check.
+	transport := &http.Transport{
+		DialContext:           dialer.DialContext,
+		ForceAttemptHTTP2:     true,
+		MaxIdleConns:          10,
+		IdleConnTimeout:       90 * time.Second,
+		TLSHandshakeTimeout:   10 * time.Second,
+		ExpectContinueTimeout: time.Second,
+	}
+	return &http.Client{
+		Timeout:   15 * time.Second,
+		Transport: transport,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+}
+
+// reservedNets are non-public ranges that net.IP's predicates do not cover.
+// 100.64.0.0/10 is shared address space (RFC 6598), carrier-grade NAT and,
+// at 100.100.100.200, Alibaba Cloud's instance metadata; 192.0.0.0/24 is IETF
+// protocol assignments and 198.18.0.0/15 benchmarking (RFC 6890).
+var reservedNets = func() []*net.IPNet {
+	var nets []*net.IPNet
+	for _, cidr := range []string{"100.64.0.0/10", "192.0.0.0/24", "198.18.0.0/15"} {
+		_, n, err := net.ParseCIDR(cidr)
+		if err != nil {
+			panic(err)
+		}
+		nets = append(nets, n)
+	}
+	return nets
+}()
+
+func inReserved(ip net.IP) bool {
+	for _, n := range reservedNets {
+		if n.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+// dialAllowed reports whether a webhook delivery may connect to ip: not to a
+// link-local (cloud metadata), private, unique-local, unspecified, multicast,
+// shared (RFC 6598) or reserved (RFC 6890) address. Loopback and public
+// addresses are allowed.
+func dialAllowed(ip net.IP) error {
+	switch {
+	case ip == nil:
+		return fmt.Errorf("webhook address is not an IP")
+	case ip.IsLoopback():
+		return nil
+	case ip.IsLinkLocalUnicast(), ip.IsLinkLocalMulticast(), ip.IsInterfaceLocalMulticast(),
+		ip.IsPrivate(), ip.IsUnspecified(), ip.IsMulticast(), inReserved(ip):
+		return fmt.Errorf("webhook address %s is not allowed: link-local, private, shared, reserved, unspecified and multicast addresses are refused", ip)
+	}
+	return nil
 }

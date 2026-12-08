@@ -104,6 +104,8 @@ type Auth struct {
 	mu      sync.Mutex
 	launch  string // AuthToken: the one-time launch token, until exchanged
 	session map[string]session
+	// attempts holds when each password attempt in the current window was made.
+	attempts []time.Time
 }
 
 // NewAuth sets up a mode. password is the dashboard password for
@@ -239,6 +241,42 @@ func (a *Auth) checkPassword(pw string) bool {
 	}
 	h := sha256.Sum256([]byte(pw))
 	return subtle.ConstantTimeCompare(h[:], a.password) == 1
+}
+
+// Sign-in budget (the 2026-12-07 audit, P9). Every password attempt, from
+// any client, spends from one budget of loginAttempts per loginWindow; past
+// it, attempts are refused without checking the password until the oldest
+// one leaves the window. One budget rather than one per address, because the
+// dashboard listens on localhost by default: every client has the same address.
+// A successful sign-in does not refund the budget (F-004): a refund would give
+// someone guessing beside a user who signs in often a fresh budget each time.
+// The cost is the one a shared budget always has: any ten attempts in a
+// window, right or wrong, since each is counted before the password is
+// checked, lock every client out, the owner included, until the oldest leaves
+// it (F-005);
+// with --listen on another address, anyone who can reach it can do that.
+const (
+	loginAttempts = 10
+	loginWindow   = time.Minute
+)
+
+// allowLogin spends one attempt, or reports how long until one is free.
+func (a *Auth) allowLogin() (bool, time.Duration) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	now := a.now()
+	kept := a.attempts[:0]
+	for _, t := range a.attempts {
+		if now.Sub(t) < loginWindow {
+			kept = append(kept, t)
+		}
+	}
+	a.attempts = kept
+	if len(a.attempts) >= loginAttempts {
+		return false, loginWindow - now.Sub(a.attempts[0])
+	}
+	a.attempts = append(a.attempts, now)
+	return true, 0
 }
 
 // logout ends the request's session.

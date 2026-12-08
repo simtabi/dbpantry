@@ -209,8 +209,10 @@ read by nothing yet.
 
 Dumps are compressed and checksummed, and with `MDB_BACKUP_ENCRYPT=true` encrypted with
 [age](https://github.com/FiloSottile/age) before they are kept or pushed to S3 (design.md D-113).
-`init --prod` turns it on. Each dump becomes `<name>.age`, no plaintext is left beside it, and the
-`.sha256` is of the ciphertext.
+`init --prod` turns it on, and `check-env` refuses the prod profile without it. Each dump becomes
+`<name>.age`, no plaintext is left beside it, and the `.sha256` is of the ciphertext. A dump written
+from the host is mode 0600 whether or not it is encrypted, and a backups directory `make backup`
+creates is 0700; an existing directory keeps its mode, because the backup sidecar writes there too.
 
 - **The public key** is `MDB_BACKUP_AGE_RECIPIENT` in `.env`. It is not secret, so the backup
   sidecars hold it. You can put your own public key there and keep the private key off the

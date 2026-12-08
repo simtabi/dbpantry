@@ -7,6 +7,11 @@ on:
 permissions:
   contents: read
 
+# A new push to the pull request supersedes the running checks (ci.md).
+concurrency:
+  group: lint-${{ github.ref }}
+  cancel-in-progress: true
+
 # Our own Go module is fetched from git, never through proxy.golang.org or
 # sum.golang.org, so a CI build never feeds a version into the public cache.
 env:

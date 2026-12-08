@@ -68,7 +68,15 @@ func controlJob(o Options) http.HandlerFunc {
 			j, err = o.Runner.Continue(id)
 			typ = hooks.JobContinued
 		case "restart":
-			j, err = o.Runner.Restart(id, p.Actor) //nolint:contextcheck // a job outlives the request that starts it
+			// A restart is a new run: its parameters are validated against
+			// the stack as it is now, as startJob does, before the old job is
+			// touched.
+			args, shown, params, code, msg := restartArgs(r.Context(), o, cur, req.Confirm)
+			if code != 0 {
+				apiError(w, code, msg)
+				return
+			}
+			j, err = o.Runner.Restart(id, p.Actor, args, shown, params) //nolint:contextcheck // a job outlives the request that starts it
 			typ = hooks.JobStarted
 		default:
 			apiError(w, http.StatusUnprocessableEntity, "op must be abort, pause, continue or restart")
@@ -76,6 +84,11 @@ func controlJob(o Options) http.HandlerFunc {
 		}
 		if errors.Is(err, jobs.ErrNoJob) {
 			apiError(w, http.StatusNotFound, err.Error())
+			return
+		}
+		var busy jobs.ErrBusy
+		if errors.As(err, &busy) {
+			writeJSON(w, http.StatusConflict, map[string]any{"error": busy.Error(), "job": busy.Job})
 			return
 		}
 		if errors.Is(err, jobs.ErrNotActive) || errors.Is(err, jobs.ErrNotPaused) {
@@ -96,6 +109,25 @@ func controlJob(o Options) http.HandlerFunc {
 		}
 		writeJSON(w, http.StatusOK, j)
 	}
+}
+
+// restartArgs rebuilds a job's command from the parameters it was started
+// with, through prepareJob. A job with no stored parameters (none today: every
+// dashboard job keeps them) replays its own argv, nil here.
+func restartArgs(ctx context.Context, o Options, cur jobs.Job, confirm string) (args, shown []string, params map[string]string, code int, msg string) {
+	a, ok := actionByName(cur.Action)
+	if !ok {
+		return nil, nil, nil, 0, ""
+	}
+	params, err := o.Runner.Params(cur.ID)
+	if err != nil {
+		return nil, nil, nil, http.StatusNotFound, err.Error()
+	}
+	if params == nil {
+		params = map[string]string{}
+	}
+	args, shown, code, msg = prepareJob(ctx, o, a, params, confirm)
+	return args, shown, params, code, msg
 }
 
 // controlAllowed applies the job's action's gates to a control operation:
@@ -208,6 +240,10 @@ func hookRoutes(mux *http.ServeMux, o Options) {
 			return
 		}
 		ep, err := o.Hooks.CreateEndpoint(req.URL, req.Events)
+		if errors.Is(err, hooks.ErrNotSaved) {
+			apiError(w, http.StatusServiceUnavailable, err.Error())
+			return
+		}
 		if err != nil {
 			apiError(w, http.StatusUnprocessableEntity, err.Error())
 			return

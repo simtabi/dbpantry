@@ -29,7 +29,14 @@ Browser mutations (any method but GET/HEAD) also need, in every mode:
 Signing in uses `GET /login` (the form) and `POST /login` (password mode;
 same-origin only, since there is no session yet), and `POST /logout` ends the
 session. After signing in the browser returns to `?next=`, a path on this site
-only.
+only. Password attempts share one budget of 10 a minute, whatever the client;
+past it `POST /login` answers `429` with `Retry-After`, without checking the
+password. A successful sign-in does not refund the attempts already made. The
+budget is shared because the dashboard listens on localhost by default, where
+every client has the same address; the price is that any ten sign-in attempts
+in a minute, right or wrong, lock everyone out, the owner included, until the
+oldest leaves the window, and with `--listen` on another address anyone who can
+reach it can do that.
 
 API tokens: `dbpantry api token create NAME --scope read|operate|admin`. Shown once,
 stored as SHA-256, expiry required. Scopes nest: `admin` ⊃ `operate` ⊃ `read`.
@@ -160,8 +167,14 @@ Scope: read.
 
 Pause, continue, abort or restart a job (design.md D-98). Scope: the job's
 action's (an operate token cannot control an admin job). A restart is a new run
-of the action: for a destructive one it needs the typed confirmation again, and
-it is refused for a volume delete while `allow_destroy` is off.
+of the action, checked as `POST /api/v1/jobs` checks one: its parameters are
+validated again against the stack as it is now (`422` when a service, volume
+or dump it names is gone), a destructive one needs the typed confirmation
+again, it is refused for a volume delete while `allow_destroy` is off, and it
+answers `409` with the running job while another change holds the lock. A
+restart of an active job aborts it first; if the abort has not finished within
+30 seconds, or another change starts in between, the restart answers `409` and
+the job it named has still been aborted.
 
 ```json
 { "op": "abort" }
@@ -192,7 +205,10 @@ of the same. Event types include `job.started`, `job.succeeded`, `job.failed`,
 
 Admin-only webhook subscriptions. Create returns the signing secret **once**.
 The Operations page manages the same list for an admin: New webhook shows the signing secret once, and each row has Delete.
-Endpoints live in `$MDB_HOME/webhooks.json` (0600).
+Endpoints live in `$MDB_HOME/webhooks.json` (0600). If that file cannot be read
+when the dashboard starts, it is left as it is: events still flow, and creating
+a webhook answers `503` until the file is fixed or moved and the dashboard
+restarted.
 
 ```json
 { "url": "https://app.example/hooks/dbpantry", "events": ["job.failed", "job.succeeded"] }
@@ -207,8 +223,16 @@ Empty `events` means all. Delivery is `POST` JSON with:
 | `X-Dbpantry-Timestamp` | unix seconds |
 | `X-Dbpantry-Signature` | `sha256=` + hex HMAC-SHA256(secret, `timestamp + "." + body`) |
 
-HTTPS only (plain `http://` allowed solely for loopback). Verify with a
-five-minute timestamp skew. Secrets never appear in list responses.
+HTTPS only (plain `http://` allowed solely for loopback). Delivery does not
+follow redirects: a 3xx is recorded as the delivery's status. It connects only
+to public or loopback addresses, checked after the name resolves, so a URL
+that leads to a link-local (cloud metadata), private, unique-local,
+unspecified or multicast address, or to shared address space (100.64.0.0/10,
+which holds Alibaba Cloud's metadata at 100.100.100.200), 192.0.0.0/24 or
+198.18.0.0/15, fails with `not allowed` in `last_error`, and no proxy is used.
+The check covers the address dialled; a receiver that forwards the request
+onward is outside it. Verify with a five-minute timestamp skew. Secrets never
+appear in list responses.
 
 ## Logs
 

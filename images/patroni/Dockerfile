@@ -25,19 +25,28 @@ USER 0
 # A venv, not a system pip install. Debian marks its Python as externally
 # managed (PEP 668), so a system install needs --break-system-packages, which
 # is exactly the kind of override that works until a base image bump.
+#
+# Installed by a pip that lives only for this step (pip --python), so the
+# image's venv holds neither pip nor setuptools: Patroni needs neither at run
+# time, and the 2026-12-07 audit found both carrying setuptools CVEs (the
+# venv's own 66.1.1, and 70.3.0 vendored inside every current pip).
 RUN set -eux; \
     apt-get update; \
     apt-get install -y --no-install-recommends python3 python3-venv; \
-    python3 -m venv /opt/patroni; \
-    /opt/patroni/bin/pip install --no-cache-dir --upgrade pip; \
-    /opt/patroni/bin/pip install --no-cache-dir \
+    python3 -m venv --without-pip /opt/patroni; \
+    python3 -m venv /tmp/pip-tool; \
+    /tmp/pip-tool/bin/pip install --no-cache-dir --upgrade pip; \
+    /tmp/pip-tool/bin/pip --python /opt/patroni/bin/python install --no-cache-dir \
         "patroni[etcd3]==${PATRONI_VERSION}" \
         "psycopg[binary]"; \
+    rm -rf /tmp/pip-tool; \
+    ! /opt/patroni/bin/python -c 'import setuptools' 2>/dev/null; \
     ln -sf /opt/patroni/bin/patroni     /usr/local/bin/patroni; \
     ln -sf /opt/patroni/bin/patronictl  /usr/local/bin/patronictl; \
     apt-get purge -y --auto-remove python3-venv; \
     rm -rf /var/lib/apt/lists/*; \
-    patroni --version
+    patroni --version; \
+    patronictl version >/dev/null 2>&1 || patronictl --help >/dev/null
 
 COPY patroni/scripts/ /usr/local/lib/mdb/
 COPY patroni/s6/ /etc/s6-overlay/s6-rc.d/

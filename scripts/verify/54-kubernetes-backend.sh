@@ -250,3 +250,21 @@ c="$(grep -c '^        name: pitr$' "$tmp/all.yaml")"  # the volumeClaimTemplate
 [[ "$c" == 3 ]] || vfail "pitr volumes on $c engines, expected 3 (pg, mysql, mariadb)"
 grep -q 'automountServiceAccountToken: true' "$tmp/all.yaml" && vfail "the engines mount a Kubernetes API token"
 vinfo "the chart lints; every engine renders with no privilege escalation, RuntimeDefault seccomp and retained volumes"
+
+# Engine TLS (the 2026-12-07 audit, P5). Compose prod enforces TLS; the chart
+# left it to MDB_TLS_ENFORCE, which a direct `helm install` never sets, so its
+# engines ran without TLS and an absent certs Secret went unnoticed. With
+# global.tls.enforce (the default) every engine requires its certs Secret and
+# gets MDB_TLS_ENFORCE=true; scripts/helm-values sets it from .env.
+c="$(grep -c 'optional: false' "$tmp/all.yaml" || true)"
+[[ "$c" -ge 5 ]] || vfail "with the chart's defaults $c engines require their certs Secret, expected 5"
+c="$(grep -A1 'name: MDB_TLS_ENFORCE$' "$tmp/all.yaml" | grep -c 'value: "true"' || true)"
+[[ "$c" == 5 ]] || vfail "with the chart's defaults MDB_TLS_ENFORCE=true reaches $c of 5 engines"
+helm template t "$chart" "${all[@]}" --set global.tls.enforce=false >"$tmp/notls.yaml" 2>"$tmp/err" \
+    || vfail "helm template with global.tls.enforce=false: $(cat "$tmp/err")"
+grep -q 'optional: false' "$tmp/notls.yaml" && vfail "global.tls.enforce=false still requires a certs Secret"
+grep -A1 'name: MDB_TLS_ENFORCE$' "$tmp/notls.yaml" | grep -q 'value: "true"' \
+    && vfail "global.tls.enforce=false still sets MDB_TLS_ENFORCE=true"
+grep -qE '^  tls:$' <<<"$(bash scripts/helm-values 2>/dev/null)" \
+    || vfail "scripts/helm-values does not set global.tls from MDB_TLS_ENFORCE"
+vinfo "the chart enforces engine TLS by default, requires each certs Secret, and helm-values follows .env"

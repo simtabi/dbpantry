@@ -142,6 +142,28 @@ mdb_backup_dir() {
     printf '%s' "$dir"
 }
 
+# mdb_backup_unreadable DIR -- an rclone exclude rule ("- /name") for each file
+# under DIR that this user cannot read, glob characters escaped. The off-site
+# push skips those files rather than failing on them: a host `make backup`
+# writes plaintext dumps 0600 into the directory the backup sidecar pushes as
+# the engine's uid (the 2026-12-07 audit, F-007), and the host's own push
+# copies them instead.
+mdb_backup_unreadable() {
+    local dir="$1" f rel
+    # A directory this user cannot list or enter is excluded whole (dir/**):
+    # find cannot descend into it, and rclone would fail on it. find still
+    # prints such a directory, so it is caught here before its contents are.
+    while IFS= read -r -d '' f; do
+        [[ "$f" == "$dir" ]] && continue
+        rel="$(printf '%s' "${f#"$dir"/}" | sed -e 's/[][\\*?{}]/\\&/g')"
+        if [[ -d "$f" ]]; then
+            [[ -r "$f" && -x "$f" ]] || printf -- '- /%s/**\n' "$rel"
+        elif [[ ! -r "$f" ]]; then
+            printf -- '- /%s\n' "$rel"
+        fi
+    done < <(find "$dir" \( -type d -o -type f \) -print0 2>/dev/null)
+}
+
 # Bare values may use only the characters a dotenv parser can never misread:
 # letters, digits and _ . / : @ % + = -. Anything else (whitespace, a comma
 # list such as pg,ui, quotes, $, #, ;) is quoted. The same allow-list as the

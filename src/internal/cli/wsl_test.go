@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"github.com/spf13/pflag"
 	"strings"
 	"testing"
 )
@@ -103,5 +104,47 @@ func TestNativeWindowsRefusesScriptCommands(t *testing.T) {
 	}
 	if nativeScriptRefused("linux", []string{"status"}, noWSL) != nil || nativeScriptRefused("darwin", []string{"up"}, noWSL) != nil {
 		t.Error("a script command was refused off Windows")
+	}
+}
+
+// A global flag's value is not the command: `--home C:\x version` runs
+// version, natively, and must neither go to WSL nor be refused under
+// DBPANTRY_NO_WSL (found in the 2026-12-07 audit).
+func TestScriptCommandSkipsGlobalFlagValues(t *testing.T) {
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--home", `C:\x`, "version"}, ""},
+		{[]string{"--root", `C:\k`, "help"}, ""},
+		{[]string{"--home", `C:\x`, "status"}, "status"},
+		{[]string{"--home=C:\\x", "up"}, "up"},
+		{[]string{"--dry-run", "up"}, "up"},
+	} {
+		if got := scriptCommand(c.args); got != c.want {
+			t.Errorf("scriptCommand(%q) = %q, want %q", c.args, got, c.want)
+		}
+	}
+	if err := nativeScriptRefused("windows", []string{"--home", `C:\x`, "version"}, []string{"DBPANTRY_NO_WSL=1"}); err != nil {
+		t.Errorf("--home C:\\x version was refused natively: %v", err)
+	}
+}
+
+// scriptCommand's list of value-taking global flags is checked against the
+// real command tree, so a new one cannot be read as the command unnoticed.
+func TestScriptCommandKnowsEveryValueTakingGlobalFlag(t *testing.T) {
+	root := (&app{}).rootCmd()
+	n := 0
+	root.PersistentFlags().VisitAll(func(f *pflag.Flag) {
+		if f.NoOptDefVal != "" || f.Value.Type() == "bool" || f.Value.Type() == "count" {
+			return
+		}
+		n++
+		if got := scriptCommand([]string{"--" + f.Name, "x", "version"}); got != "" {
+			t.Errorf("--%s takes a value, but scriptCommand read its value as the command (%q)", f.Name, got)
+		}
+	})
+	if n < 2 {
+		t.Fatalf("found %d value-taking global flags; expected at least --home and --root", n)
 	}
 }

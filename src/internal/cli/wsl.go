@@ -52,10 +52,16 @@ func noWSL(environ []string) bool {
 // flag anywhere).
 func scriptCommand(args []string) string {
 	cmd := ""
-	for _, a := range args {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
 		switch a {
 		case "-h", "--help", "--version":
 			return ""
+		case "--home", "--root":
+			// The global flags that take a value as the next word: that word is
+			// the value, not the command (root.go's PersistentFlags).
+			i++
+			continue
 		}
 		if cmd == "" && !strings.HasPrefix(a, "-") {
 			cmd = a
@@ -119,8 +125,18 @@ func runInWSL(ctx context.Context, args []string, stdin io.Reader, stdout, stder
 	case err == nil:
 		return ExitOK
 	case errors.As(err, &ee):
-		return ee.ExitCode()
+		return childExit(ee)
 	default:
 		return writeError(stderr, fmt.Errorf("wsl.exe: %w", err), false)
 	}
+}
+
+// childExit is the exit status to pass on for a child that failed. A child
+// ended by a signal has no status (ExitCode is -1), which a shell would read
+// as 255; it is a failure, 1 (the 2026-12-07 audit, F-022).
+func childExit(ee *exec.ExitError) int {
+	if code := ee.ExitCode(); code >= 0 {
+		return code
+	}
+	return ExitError
 }

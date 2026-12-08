@@ -89,10 +89,7 @@ vinfo "new-project refuses --creator on mysql and with --show, and writes no fil
 # -----------------------------------------------------------------------------
 # Against a running pg
 # -----------------------------------------------------------------------------
-if ! mdb_runtime_ready; then
-    vinfo "no container runtime reachable; skipped the live half"
-    exit 0
-fi
+need_runtime
 if ! mdb_be_running 2>/dev/null | grep -qx pg; then
     vinfo "pg is not running; skipped the live half"
     exit 0

@@ -44,6 +44,11 @@ the browser (not a rewritten host). `LISTEN=0.0.0.0:8484` still prints
 `scripts/demo-dashboard` (`start_new_session`) so an agent/make SIGHUP does
 not take it down.
 
+Ctrl-C stops the server at once but lets a running job (a restore, a backup)
+finish, for up to 10 minutes; a second Ctrl-C aborts it now. Each job keeps
+its last 10,000 output lines, with a marker for the ones dropped, and a line
+over 1 MiB is cut and marked.
+
 ## Navigation
 
 The menu is five groups, not a flat list of every page:
