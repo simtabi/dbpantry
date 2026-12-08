@@ -281,6 +281,9 @@ waiving them.
   exist and is not a known generated file.
 
 ### Changed
+- **`compose.prod.yml` no longer repeats the engine ports and `MDB_TLS_ENFORCE` for pg, mysql and mariadb.**
+  The generated `compose.prod.engines.yml` sets both for every engine and wins, so the copies did nothing;
+  the rendered prod stack is unchanged (check 71). Change them in `scripts/gen-compose`.
 - **The Makefile is a wrapper** (D-128). Each target runs one dbpantry command or one script, and forwards a
   variable only when it is set; build and Go tooling live in `scripts/dev/`, and the Makefile no longer computes the
   home, env file, project name, profiles or image prefix. `dbpantry verify` reads `VERIFY_TAGS` and `VERIFY_CHECKS`.

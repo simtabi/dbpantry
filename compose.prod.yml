@@ -35,20 +35,14 @@ x-pg-limits: &pg-limits
         memory: ${MDB_PG_MEM_LIMIT:-4g}
 
 services:
-  # pg, mysql and mariadb: `ports` and MDB_TLS_ENFORCE below are SHADOWED.
-  # gen-compose writes the same two keys for every engine into
-  # compose.prod.engines.yml, which COMPOSE_FILE applies after this file, so
-  # its values are the ones that take effect (including the direct-mode port
-  # it puts back under MDB_PUBLISH_ENGINES=true). Change them in
-  # scripts/gen-compose, not here. They stay as a second copy of the safe
-  # value; check 71 asserts the rendered result (the 2026-12-07 audit, F-026).
-  # The slow-query settings and limits here are not generated and do apply.
+  # Engine ports and MDB_TLS_ENFORCE come from compose.prod.engines.yml, which
+  # gen-compose writes for every engine and COMPOSE_FILE applies after this
+  # file (check-env refuses prod without it). Change them in scripts/gen-compose.
+  # Copies here were shadowed, so editing one did nothing; they were removed
+  # (the 2026-12-07 audit, F-026) and check 71 fails if one comes back. The
+  # slow-query settings and limits below are not generated.
   pg:
-    # !override empties the published-ports list from the base file rather than
-    # merging with it. A merge would keep the dev binding.
-    ports: !override []
     environment:
-      MDB_TLS_ENFORCE: "true"
       # Slow-query logging is dev-on / prod-off (SPEC section 12).
       MDB_PG_SLOW_MS: "0"
     deploy:
@@ -58,9 +52,7 @@ services:
           memory: ${MDB_PG_MEM_LIMIT:-4g}
 
   mysql:
-    ports: !override []
     environment:
-      MDB_TLS_ENFORCE: "true"
       MDB_MYSQL_SLOW_SECONDS: "0"
     deploy:
       resources:
@@ -69,9 +61,7 @@ services:
           memory: ${MDB_MYSQL_MEM_LIMIT:-2g}
 
   mariadb:
-    ports: !override []
     environment:
-      MDB_TLS_ENFORCE: "true"
       MDB_MARIADB_SLOW_SECONDS: "0"
     deploy:
       resources:
