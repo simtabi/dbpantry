@@ -464,6 +464,8 @@ waiving them.
   code comment that called this "encrypted at rest" is corrected.
 - **The dashboard's log stream sends a line with no newline in 64 KiB parts** instead of holding it in memory
   until the stream ends (F-023).
+- **Aborting a dashboard job sends SIGKILL to its process group 5 seconds after SIGTERM**, so a child that ignores
+  SIGTERM no longer runs on after the job ends (F-018).
 - **Plaintext dumps written on the host are mode 0600**, and a backups directory `scripts/backup` creates is
   0700. Encrypted (`.age`) host dumps stay 0644, so the backup sidecar, which runs as the engine's user, can read
   and push them, and a backups directory a host run creates while encryption is on is 0755. A sidecar push now
