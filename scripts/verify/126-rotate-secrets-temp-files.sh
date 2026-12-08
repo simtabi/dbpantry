@@ -60,7 +60,7 @@ out="$(MDB_HOME="$d" bash -c '
     new_secret_tmp; spare="$tmp"
     new_secret_tmp; rotate_altering "$tmp"; kept="$tmp"
     printf "PATHS %s %s\n" "$spare" "$kept"
-    exit 3' bash "$f" 2>&1)"
+    exit 3' bash "$f" 2>&1 || true)"
 spare="$(printf '%s\n' "$out" | sed -n 's/^PATHS //p' | awk '{print $1}')"
 kept="$(printf '%s\n' "$out" | sed -n 's/^PATHS //p' | awk '{print $2}')"
 [[ -n "$spare" && -n "$kept" ]] || vfail "could not run new_secret_tmp and rotate_altering on their own: $out"
