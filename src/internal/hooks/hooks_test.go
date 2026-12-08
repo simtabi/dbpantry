@@ -281,3 +281,26 @@ func TestFailedSaveLeavesEndpointsUnchanged(t *testing.T) {
 		t.Fatalf("create with a plain-http URL = %v, want ErrInvalidURL", err)
 	}
 }
+
+// F-019: a delivery's outcome survives a restart. mark saved the store, but
+// the file had no fields for it, so the status reset to nothing on reload.
+func TestDeliveryStatusSurvivesRestart(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "hooks.json")
+	b, err := New(path, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ep, err := b.CreateEndpoint("https://hooks.example.com/x", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.mark(ep.ID, http.StatusBadGateway, "HTTP 502 Bad Gateway")
+	again, err := New(path, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := again.ListEndpoints()
+	if len(l) != 1 || l[0].LastStatus != http.StatusBadGateway || l[0].LastError != "HTTP 502 Bad Gateway" || l[0].LastAt.IsZero() {
+		t.Fatalf("after a restart the endpoint is %+v, want last_status 502, its error and a time", l)
+	}
+}
