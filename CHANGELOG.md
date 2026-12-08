@@ -463,6 +463,10 @@ waiving them.
   maintained menu. Each still runs through `MDB_<ENGINE>_BASE_IMAGE`, unsupported.
 
 ### Fixed
+- **`status` works on Incus in a new home before the first backup.** incus-compose checks that every backup
+  sidecar's bind source exists, which Compose creates by itself, so `status` failed with "stat .../backups:
+  no such file or directory" until a backup had run. The Incus backend now creates the dump directory before it
+  calls incus-compose. Found live on Ubuntu 26.04 with incus-compose 1.4.2; check 58.
 - **`rotate-secrets` keeps a new password the database may already hold.** Interrupted after an ALTER and
   before the rename, it now leaves that file in `secrets/` and names it, rather than removing the only copy
   (check 126).

@@ -54,9 +54,15 @@ _mdb_incus_compose() {
     local -a glob=()
     [[ -f "$envf" ]] && glob+=(--env-file "$envf")
     glob+=(--os-env -p "$(_mdb_incus_project)")
+    # The backup sidecars bind-mount the dump directory. Compose creates a
+    # missing bind source (create_host_path); incus-compose stats it, so `status`
+    # in a new home, before the first backup, failed with "stat .../backups: no
+    # such file or directory" (incus-compose 1.4.2, 2026-12-08). Create it first.
+    local bdir; bdir="$(mdb_backup_dir "$MDB_HOME" "$envf")"
+    [[ -n "$bdir" ]] && mkdir -p "$bdir"
     (cd "$MDB_RT_ROOT" && COMPOSE_PROJECT_NAME="$(_mdb_incus_project)" \
         MDB_NETWORK_GATEWAY="$(_mdb_incus_gateway)" \
-        MDB_BACKUP_DIR="$(mdb_backup_dir "$MDB_HOME" "$envf")" \
+        MDB_BACKUP_DIR="$bdir" \
         "${ic[@]}" "${glob[@]}" ${pre[@]+"${pre[@]}"} "$@")
 }
 
