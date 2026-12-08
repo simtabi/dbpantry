@@ -472,6 +472,11 @@ waiving them.
   sidecar's bind source exists, which Compose creates by itself, so `status` failed with "stat .../backups:
   no such file or directory" until a backup had run. The Incus backend now creates the dump directory before it
   calls incus-compose. Found live on Ubuntu 26.04 with incus-compose 1.4.2; check 58.
+- **Shell, queries, projects and backups reach every engine on Incus.** With a stack started by
+  `up --profiles mongodb` on a home whose `MDB_PROFILES` is `pg,ui`, each of them failed with "No service
+  ... service=mongodb": incus-compose loads only the profiles it is given, where Compose enables a targeted
+  service's own. The Incus backend's `exec` and `cp` now load every profile, as `status` does. Found live
+  with incus-compose 1.4.2; check 58.
 - **`rotate-secrets` keeps a new password the database may already hold.** Interrupted after an ALTER and
   before the rename, it now leaves that file in `secrets/` and names it, rather than removing the only copy
   (check 126).

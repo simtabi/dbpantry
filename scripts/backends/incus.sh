@@ -181,7 +181,11 @@ _mdb_incus_exec() {
         uid="$(_mdb_incus_uid "$_MDB_SVC" "$_MDB_SVC_USER")" || return
         flags+=(-u "$uid")
     fi
-    _mdb_incus_compose exec ${flags[@]+"${flags[@]}"} "$_MDB_SVC" "$@"
+    # Every profile: the service may sit in one MDB_PROFILES leaves out (a stack
+    # started with up --profiles mongodb). Compose enables a targeted service's
+    # profile; incus-compose loads only those it is given ("No service ...",
+    # incus-compose 1.4.2, 2026-12-08).
+    _mdb_incus_compose --profile '*' exec ${flags[@]+"${flags[@]}"} "$_MDB_SVC" "$@"
 }
 
 # incus-compose exec -u takes a numeric uid only ("invalid argument "postgres"
@@ -197,7 +201,7 @@ _mdb_incus_uid() {
 _mdb_be_incus_exec()     { _mdb_incus_exec 0 "$@"; }
 _mdb_be_incus_exec_tty() { _mdb_incus_exec 1 "$@"; }
 
-_mdb_be_incus_cp() { _mdb_incus_compose cp "$1" "$2"; }
+_mdb_be_incus_cp() { _mdb_incus_compose --profile '*' cp "$1" "$2"; }
 
 # Custom storage volumes of the project, in MDB_INCUS_POOL (default: default).
 _mdb_be_incus_volumes() {
