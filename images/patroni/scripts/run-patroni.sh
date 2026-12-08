@@ -45,6 +45,18 @@ case "$dcs" in
         dcs_yaml="etcd3:
   hosts:
 ${etcd_hosts_yaml}"
+        # TLS with a client certificate (the 2026-12-07 audit, F-014;
+        # design.md D-136): etcd under MDB_HA_ETCD_SCHEME=https refuses any
+        # client without one from the toolkit CA. The files are staged below.
+        case "${MDB_HA_ETCD_SCHEME:-http}" in
+            https) dcs_yaml="${dcs_yaml}
+  protocol: https
+  cacert: /etc/patroni/certs/etcd-ca.crt
+  cert: /etc/patroni/certs/etcd-client.crt
+  key: /etc/patroni/certs/etcd-client.key" ;;
+            http) ;;
+            *) die "MDB_HA_ETCD_SCHEME must be http or https, not ${MDB_HA_ETCD_SCHEME}" ;;
+        esac
         # The old product name stays: a new namespace orphans an existing
         # cluster (D-54).
         global_ns="namespace: /multidb-server/"
@@ -122,6 +134,15 @@ install -d -o postgres -g postgres -m 0700 "$pg_certs"
 install -o postgres -g postgres -m 0600 /certs/pg/server.key "$pg_certs/server.key"
 install -o postgres -g postgres -m 0644 /certs/pg/server.crt "$pg_certs/server.crt"
 install -o postgres -g postgres -m 0644 /certs/ca.crt        "$pg_certs/ca.crt"
+# Patroni's etcd client certificate, under MDB_HA_ETCD_SCHEME=https (F-014),
+# staged for the same reason: Patroni runs as postgres.
+if [[ "$dcs" == etcd3 && "${MDB_HA_ETCD_SCHEME:-http}" == https ]]; then
+    [[ -r /certs/etcd/patroni/client.key ]] \
+        || die "MDB_HA_ETCD_SCHEME=https but /certs/etcd/patroni/client.key is missing: run dbpantry certs"
+    install -o postgres -g postgres -m 0600 /certs/etcd/patroni/client.key "$pg_certs/etcd-client.key"
+    install -o postgres -g postgres -m 0644 /certs/etcd/patroni/client.crt "$pg_certs/etcd-client.crt"
+    install -o postgres -g postgres -m 0644 /certs/ca.crt                  "$pg_certs/etcd-ca.crt"
+fi
 
 # The pooler's password, for the callback that converges its auth objects on
 # the leader (pooler-callback.sh, design.md D-72). Staged here, as root, for the

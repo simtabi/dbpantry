@@ -462,6 +462,27 @@ be honest about the recovery time.
 HAProxy routes by Patroni's REST health check: the write port follows the
 primary, the read port the replicas.
 
+### etcd over TLS
+
+etcd holds Patroni's leader lock, so a client that can write to it chooses
+the primary. With `MDB_HA_ETCD_SCHEME=https` every etcd URL, client and peer,
+is TLS, and each member demands a certificate from the toolkit CA of every
+client and every other member: Patroni presents `certs/etcd/patroni`, and the
+members present their own, `certs/etcd/etcd1` to `etcd3`. `dbpantry certs`
+(and `up`) issues them. `init-prod` sets https, and `check-env` refuses prod
+with the `ha` profile over http. Dev keeps http, the default, and the same
+certificate settings are present but unused. Check 131 boots it.
+
+An etcd cluster keeps the peer URLs it was created with, so switching an
+existing one between http and https needs its volumes removed first. They hold
+only Patroni's state, which Patroni writes again on the next start:
+
+```bash
+make down
+docker volume rm mdb_etcd1_data mdb_etcd2_data mdb_etcd3_data   # mdb = COMPOSE_PROJECT_NAME
+make up PROFILES=ha
+```
+
 **Pooling under HA.** `make up PROFILES=ha,pooler` adds `pgbouncer`, a pooler in
 front of HAProxy's write port, so pooled connections follow the leader through a
 failover. It publishes on `MDB_BIND_ADDR:MDB_HA_POOLER_HOST_PORT` (6432) and

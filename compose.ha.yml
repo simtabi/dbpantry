@@ -15,13 +15,24 @@ x-etcd: &etcd
   profiles: [ha]
   restart: unless-stopped
   networks: [mdb]
-  # etcd writes only its own data volume and binds unprivileged ports, so it
-  # needs no capability at all (design.md D-75).
+  # etcd writes only its own data volume and binds unprivileged ports. The
+  # one capability is DAC_READ_SEARCH: etcd runs as root, and on a Linux host
+  # its private key (certs/etcd/etcdN/server.key, 0600) belongs to the
+  # operator, which root without capabilities cannot read (design.md D-75,
+  # D-136).
   security_opt:
     - no-new-privileges:true
   cap_drop: [ALL]
+  cap_add: [DAC_READ_SEARCH]
+  # TLS (the 2026-12-07 audit, F-014; design.md D-136). MDB_HA_ETCD_SCHEME
+  # switches every URL below, client and peer, between http (dev, the
+  # default) and https, which check-env requires under prod. The certificate
+  # settings are always present: etcd ignores them on an http URL, and on
+  # https they require a certificate from the toolkit CA of every client
+  # (Patroni's) and every peer, so a container that merely reaches the
+  # network can no longer read or rewrite Patroni's leader lock.
   environment: &etcd_env
-    ETCD_INITIAL_CLUSTER: etcd1=http://etcd1:2380,etcd2=http://etcd2:2380,etcd3=http://etcd3:2380
+    ETCD_INITIAL_CLUSTER: etcd1=${MDB_HA_ETCD_SCHEME:-http}://etcd1:2380,etcd2=${MDB_HA_ETCD_SCHEME:-http}://etcd2:2380,etcd3=${MDB_HA_ETCD_SCHEME:-http}://etcd3:2380
     ETCD_INITIAL_CLUSTER_STATE: new
     ETCD_INITIAL_CLUSTER_TOKEN: mdb-etcd
     ETCD_ENABLE_V2: "false"
@@ -30,6 +41,20 @@ x-etcd: &etcd
     # wedge on something unrelated to the database.
     ETCD_AUTO_COMPACTION_RETENTION: "1"
     ETCD_QUOTA_BACKEND_BYTES: "536870912"
+    ETCD_CERT_FILE: /etc/etcd/tls/server.crt
+    ETCD_KEY_FILE: /etc/etcd/tls/server.key
+    ETCD_TRUSTED_CA_FILE: /etc/etcd/tls/ca.crt
+    ETCD_CLIENT_CERT_AUTH: "true"
+    ETCD_PEER_CERT_FILE: /etc/etcd/tls/server.crt
+    ETCD_PEER_KEY_FILE: /etc/etcd/tls/server.key
+    ETCD_PEER_TRUSTED_CA_FILE: /etc/etcd/tls/ca.crt
+    ETCD_PEER_CLIENT_CERT_AUTH: "true"
+    # For the healthcheck's etcdctl, which reads these. A member's certificate
+    # is issued for clientAuth too, so it can vouch for itself.
+    ETCDCTL_ENDPOINTS: ${MDB_HA_ETCD_SCHEME:-http}://127.0.0.1:2379
+    ETCDCTL_CACERT: /etc/etcd/tls/ca.crt
+    ETCDCTL_CERT: /etc/etcd/tls/server.crt
+    ETCDCTL_KEY: /etc/etcd/tls/server.key
   healthcheck:
     test: ["CMD", "etcdctl", "endpoint", "health"]
     interval: 5s
@@ -64,6 +89,9 @@ x-patroni: &patroni
     PGDATA: /var/lib/postgresql/patroni/pgdata
     PATRONI_SCOPE: ${MDB_HA_CLUSTER_NAME:-mdb-pg}
     PATRONI_ETCD3_HOSTS: "'etcd1:2379','etcd2:2379','etcd3:2379'"
+    # https: Patroni talks to etcd with its own client certificate,
+    # certs/etcd/patroni (run-patroni.sh).
+    MDB_HA_ETCD_SCHEME: ${MDB_HA_ETCD_SCHEME:-http}
     MDB_PG_SYNC_MODE: ${MDB_PG_SYNC_MODE:-false}
     MDB_TZ: ${MDB_TZ:-UTC}
   volumes:
@@ -100,11 +128,14 @@ services:
     environment:
       <<: *etcd_env
       ETCD_NAME: etcd1
-      ETCD_LISTEN_PEER_URLS: http://0.0.0.0:2380
-      ETCD_LISTEN_CLIENT_URLS: http://0.0.0.0:2379
-      ETCD_INITIAL_ADVERTISE_PEER_URLS: http://etcd1:2380
-      ETCD_ADVERTISE_CLIENT_URLS: http://etcd1:2379
-    volumes: [etcd1_data:/etcd-data]
+      ETCD_LISTEN_PEER_URLS: ${MDB_HA_ETCD_SCHEME:-http}://0.0.0.0:2380
+      ETCD_LISTEN_CLIENT_URLS: ${MDB_HA_ETCD_SCHEME:-http}://0.0.0.0:2379
+      ETCD_INITIAL_ADVERTISE_PEER_URLS: ${MDB_HA_ETCD_SCHEME:-http}://etcd1:2380
+      ETCD_ADVERTISE_CLIENT_URLS: ${MDB_HA_ETCD_SCHEME:-http}://etcd1:2379
+    volumes:
+      - etcd1_data:/etcd-data
+      # Its own certificate and key, with the CA beside them (scripts/certs).
+      - ${MDB_HOME:-.}/certs/etcd/etcd1:/etc/etcd/tls:ro
 
   etcd2:
     <<: *etcd
@@ -112,11 +143,14 @@ services:
     environment:
       <<: *etcd_env
       ETCD_NAME: etcd2
-      ETCD_LISTEN_PEER_URLS: http://0.0.0.0:2380
-      ETCD_LISTEN_CLIENT_URLS: http://0.0.0.0:2379
-      ETCD_INITIAL_ADVERTISE_PEER_URLS: http://etcd2:2380
-      ETCD_ADVERTISE_CLIENT_URLS: http://etcd2:2379
-    volumes: [etcd2_data:/etcd-data]
+      ETCD_LISTEN_PEER_URLS: ${MDB_HA_ETCD_SCHEME:-http}://0.0.0.0:2380
+      ETCD_LISTEN_CLIENT_URLS: ${MDB_HA_ETCD_SCHEME:-http}://0.0.0.0:2379
+      ETCD_INITIAL_ADVERTISE_PEER_URLS: ${MDB_HA_ETCD_SCHEME:-http}://etcd2:2380
+      ETCD_ADVERTISE_CLIENT_URLS: ${MDB_HA_ETCD_SCHEME:-http}://etcd2:2379
+    volumes:
+      - etcd2_data:/etcd-data
+      # Its own certificate and key, with the CA beside them (scripts/certs).
+      - ${MDB_HOME:-.}/certs/etcd/etcd2:/etc/etcd/tls:ro
 
   # Three, not two. A two-member etcd cannot form a majority after losing one,
   # so it is strictly LESS available than a single node -- SPEC section 21.2,
@@ -127,11 +161,14 @@ services:
     environment:
       <<: *etcd_env
       ETCD_NAME: etcd3
-      ETCD_LISTEN_PEER_URLS: http://0.0.0.0:2380
-      ETCD_LISTEN_CLIENT_URLS: http://0.0.0.0:2379
-      ETCD_INITIAL_ADVERTISE_PEER_URLS: http://etcd3:2380
-      ETCD_ADVERTISE_CLIENT_URLS: http://etcd3:2379
-    volumes: [etcd3_data:/etcd-data]
+      ETCD_LISTEN_PEER_URLS: ${MDB_HA_ETCD_SCHEME:-http}://0.0.0.0:2380
+      ETCD_LISTEN_CLIENT_URLS: ${MDB_HA_ETCD_SCHEME:-http}://0.0.0.0:2379
+      ETCD_INITIAL_ADVERTISE_PEER_URLS: ${MDB_HA_ETCD_SCHEME:-http}://etcd3:2380
+      ETCD_ADVERTISE_CLIENT_URLS: ${MDB_HA_ETCD_SCHEME:-http}://etcd3:2379
+    volumes:
+      - etcd3_data:/etcd-data
+      # Its own certificate and key, with the CA beside them (scripts/certs).
+      - ${MDB_HOME:-.}/certs/etcd/etcd3:/etc/etcd/tls:ro
 
   patroni1:
     <<: *patroni

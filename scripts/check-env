@@ -502,6 +502,14 @@ if [[ ",${profiles},${COMPOSE_PROFILES:-}," == *",prod,"* ]]; then
         || err "the prod profile requires MDB_BACKUP_ENCRYPT=true (backups encrypted with age);
        run make backup-key to create the key pair"
 
+    # etcd holds Patroni's leader lock: over plain http any container on the
+    # network can rewrite it (the 2026-12-07 audit, F-014). Only with the ha
+    # profile, which is what starts etcd; init-prod sets https.
+    if [[ ",${profiles},${COMPOSE_PROFILES:-}," == *",ha,"* && "$(get MDB_HA_ETCD_SCHEME)" != "https" ]]; then
+        err "the prod profile with ha requires MDB_HA_ETCD_SCHEME=https (etcd with client and peer certificates).
+       An etcd cluster created over http keeps its peer URLs: remove its volumes first (docs/runbooks/operations.md#etcd-over-tls)"
+    fi
+
     # SPEC section 18, criterion 7c: the fresh VPS path ends with PITR active.
     # A nightly dump means losing up to a day; WAL archiving means losing up to
     # a transaction, and that is the difference this guard exists to enforce.

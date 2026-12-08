@@ -42,6 +42,12 @@ waiving them.
   loopback still works (docs/reference/api.md).
 - **Checks 34 and 107 fail when no container runtime is reachable**, where they passed after their
   structural half. Run them where `scripts/runtime info` finds an engine (check 125).
+- **Prod HA runs etcd over TLS, with client certificates.** `make init-prod` sets `MDB_HA_ETCD_SCHEME=https`,
+  and `check-env` refuses the prod profile with `ha` over plain http. etcd then serves peers and clients only
+  over TLS and accepts only certificates from the toolkit CA; Patroni presents its own. An existing HA
+  cluster keeps its http member URLs in its data, so switching it means `make certs-renew`, then removing the
+  three etcd volumes before the next `make up` (docs/runbooks/operations.md, "etcd over TLS"; checks 130
+  and 131).
 
 ### Added
 - **CI and a release now scan every image, not only the engines.** caddy, cli, pgbouncer and patroni join the
