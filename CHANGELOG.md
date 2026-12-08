@@ -57,7 +57,7 @@ waiving them.
   self-hosted arm64 runner started by simtabi/ci-vm once the `RUNS_ON` variable names its labels, never for a fork's pull
   request; check 117 holds its guard (design.md D-132).
 - **Cassandra's metrics on Kubernetes**: a `cassandra-metrics` ClusterIP Service over its JMX agent, scraped by
-  the chart's Prometheus (design.md D-131, check 111).
+  the chart's Prometheus (design.md D-131, check 111; check 132 runs it on a local cluster).
 - **Poolers, exporters, Prometheus and an optional Ingress on Kubernetes** (design.md D-130). The `pooler`,
   `metrics` and `monitoring` profiles now deploy pgBouncer and ProxySQL (`pg-pooler`, `mysql-pooler`,
   `mariadb-pooler`), the Prometheus exporters and Prometheus, configured from the engine descriptors and on the
