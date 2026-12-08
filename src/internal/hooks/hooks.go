@@ -470,9 +470,16 @@ type fileEndpoint struct {
 	Enabled    bool      `json:"enabled"`
 	Created    time.Time `json:"created"`
 	SecretHash string    `json:"secret_hash"`
-	// SecretPlain is written only when the process cannot re-derive the
-	// plaintext (we keep it encrypted-at-rest via 0600 file ownership).
+	// SecretPlain is the signing secret in plain text: signing needs it and
+	// it cannot be re-derived from the hash. It is not encrypted; the file's
+	// 0600 mode (owner-only) is its only protection (F-019 corrected the
+	// comment that said "encrypted-at-rest").
 	SecretPlain string `json:"secret,omitempty"`
+	// The last delivery's outcome, so the Operations page and GET
+	// /api/v1/hooks still show it after a restart (F-019).
+	LastStatus int        `json:"last_status,omitempty"`
+	LastError  string     `json:"last_error,omitempty"`
+	LastAt     *time.Time `json:"last_at,omitempty"`
 }
 
 func (b *Bus) load() error {
@@ -489,9 +496,13 @@ func (b *Bus) load() error {
 		st := &stored{
 			Endpoint: Endpoint{
 				ID: row.ID, URL: row.URL, Events: row.Events, Enabled: row.Enabled, Created: row.Created,
+				LastStatus: row.LastStatus, LastError: row.LastError,
 			},
 			SecretHash: row.SecretHash,
 			secret:     row.SecretPlain,
+		}
+		if row.LastAt != nil {
+			st.LastAt = *row.LastAt
 		}
 		b.endpoints[row.ID] = st
 		b.order = append(b.order, row.ID)
@@ -512,10 +523,16 @@ func (b *Bus) saveLocked() error {
 	doc := fileShape{}
 	for _, id := range b.order {
 		st := b.endpoints[id]
-		doc.Endpoints = append(doc.Endpoints, fileEndpoint{
+		row := fileEndpoint{
 			ID: st.ID, URL: st.URL, Events: st.Events, Enabled: st.Enabled, Created: st.Created,
 			SecretHash: st.SecretHash, SecretPlain: st.secret,
-		})
+			LastStatus: st.LastStatus, LastError: st.LastError,
+		}
+		if !st.LastAt.IsZero() {
+			at := st.LastAt
+			row.LastAt = &at
+		}
+		doc.Endpoints = append(doc.Endpoints, row)
 	}
 	raw, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {
