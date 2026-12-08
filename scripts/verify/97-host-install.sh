@@ -64,6 +64,20 @@ out="$(run Linux --print)" || vfail "install-host --print failed: $out"
 [[ "$out" == *"[Unit]"* && "$out" == *"[Timer]"* ]] || vfail "--print shows no units"
 vinfo "--print shows the units and writes nothing"
 
+# Escaped bug (2026-12-08, about 1 run in 38 on macOS's /bin/bash 3.2):
+# --print wrote each unit inside the loop that reads systemd_units through a
+# process substitution. When that child exited mid-write, its SIGCHLD broke the
+# write: "printf: write error: Interrupted system call", exit 1. It needs a
+# pipe that can block, as a $(...) capture is (/dev/null never blocks), and one
+# run rarely shows it, so --print runs 300 times here, under the host's bash.
+fails=0
+for _ in $(seq 1 300); do
+    printed="$(run Linux --print)" || fails=$(( fails + 1 ))
+    [[ "$printed" == *"[Timer]"* ]] || fails=$(( fails + 1 ))
+done
+(( fails == 0 )) || vfail "install-host --print failed $fails of 300 runs (an interrupted write)"
+vinfo "--print succeeded 300 times in a row"
+
 # 2. Linux, system units: five files named for the project, each naming the
 # binary, home and kit by absolute path, and none holding a secret.
 printf 'keep me\n' > "$unitdir/other.service"
