@@ -144,6 +144,14 @@ grep -q -- '--profile pg ' "$log" && vfail "exec still passes the instance's pro
 inc "$P" 'mdb_svc_cp mongodb:/tmp/x /tmp/y' >/dev/null
 grep -qF -- "--profile * cp mongodb:/tmp/x /tmp/y" "$log" \
     || vfail "cp on a service outside MDB_PROFILES does not load every profile: $(cat "$log")"
+# restart, start and stop keep a service's data, as on Compose. incus-compose has
+# all three (1.4.2), but the backend had none, so `dbpantry restart pg` answered
+# "the incus backend does not support 'restart'" (live, 2026-12-08).
+for verb in restart start stop; do
+    inc "$P" "mdb_be_$verb mongodb pg" >/dev/null
+    grep -qF -- "--profile * $verb mongodb pg" "$log" \
+        || vfail "$verb is not incus-compose $verb over every profile: $(cat "$log")"
+done
 
 # Volume names as incus-compose 1.3.5 creates them on a live host: vol-<name>.
 got="$(inc "$P" 'mdb_be_volumes')"
