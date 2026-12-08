@@ -175,6 +175,15 @@ _mdb_be_incus_up() {
     if _mdb_incus_compose "$@" config --services 2>/dev/null | grep -qE '^patroni[0-9]*$'; then
         "$MDB_RT_ROOT/scripts/build" pg || return
     fi
+    # DNS runs in the project, on the stack's network (compose.incus.yml), so
+    # lookups never cross a bridge that Docker's FORWARD DROP policy cuts. A
+    # scope the project already carries wins over the file, so a project an
+    # earlier up opted into the shared sidecar is moved first.
+    local scope
+    scope="$(_mdb_incus project get "$(_mdb_incus_project)" user.label.dns.scope 2>/dev/null || true)"
+    if [[ -n "$scope" && "$scope" != project ]]; then
+        _mdb_incus project set "$(_mdb_incus_project)" user.label.dns.scope=project || return
+    fi
     _mdb_incus_compose "$@" up -d || return
     local budget="${MDB_WAIT_TIMEOUT:-300}" i svcs s pending
     for (( i = 0; i < budget; i += 2 )); do

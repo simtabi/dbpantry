@@ -11,3 +11,15 @@ networks:
       config:
         - subnet: ${MDB_NETWORK_SUBNET:-172.28.0.0/16}
           gateway: ${MDB_NETWORK_GATEWAY:-172.28.0.1}
+
+# DNS from a sidecar of the project's own, on the stack's network. incus-compose
+# defaults to one shared sidecar on its own bridge, and Docker, when it is the
+# image builder, sets the host's FORWARD policy to DROP, which drops traffic
+# between bridges: the HA topology's etcd nodes could not resolve each other and
+# never became healthy. On one network, lookups never cross a bridge, whatever
+# the host's firewall does. The backend moves a project an earlier up opted into
+# the shared sidecar, since a label the project carries wins over this file.
+x-incus-compose:
+  dns:
+    scope: project
+    network: mdb

@@ -489,15 +489,27 @@ waiving them.
 - **The HA topology starts on Incus.** Its Patroni image is built `FROM dbpantry-pg`, and incus-compose builds
   every image under a throwaway tag that it deletes once imported, so the base was never in the builder's store
   and `up --profiles ha` failed with "failed to resolve source metadata for localhost/dbpantry-pg:17". The Incus
-  backend now builds the pg base first when a Patroni node is among the services. The
-  [Incus guide](docs/guides/incus.md) also names the host setting HA needs when Docker is the builder: Docker
-  sets the `FORWARD` policy to DROP, which cuts the etcd nodes off from incus-compose's DNS. Found live with
-  incus-compose 1.4.2; check 58.
+  backend now builds the pg base first when a Patroni node is among the services. Its etcd nodes also could not
+  resolve each other where Docker builds the images: Docker sets the host's `FORWARD` policy to DROP, which
+  drops traffic between Incus bridges, and incus-compose's shared DNS sidecar sits on a bridge of its own.
+  `compose.incus.yml` now runs a DNS sidecar of the project's own on the stack's network, and `up` moves a
+  project an earlier `up` put on the shared one; no host firewall change is needed. Found live with Docker
+  29.1.3 and incus-compose 1.4.2; check 58.
 - **`up` on Incus returns once the HA topology is healthy.** incus-compose 1.4.2 names an instance after
   its service's `container_name` when it has one (`mdb-etcd1`), and the backend looked for `<service>-1`, so
   every HA service read as absent and `up` waited out `MDB_WAIT_TIMEOUT` with all of them healthy. Running
   services, health and `exec -u` now find an instance by the service label incus-compose sets on it. Found
   live; check 58.
+- **PostgreSQL is healthy only once it has converged.** Its health signal was `pg_isready`, which turns true
+  before the background convergence creates the pooler's role, the PITR stanza and the first full backup, so
+  `up` could return and the next `pitr backup` failed with "unable to acquire lock ... is another pgBackRest
+  process running?". Convergence now writes `/run/mdb/converged` when it has finished, boot clears it, and the
+  image's healthcheck and the Helm chart's probe require it. The Patroni image, which has no convergence, has a
+  healthcheck of its own. Found live on Incus; check 134.
+- **`dbpantry install --print` no longer fails now and then on macOS.** It printed each unit while a background
+  producer could exit, and on macOS's bash 3.2 that signal broke the write ("printf: write error: Interrupted
+  system call") about once in 40 runs. The units are now read in full before anything is printed. Check 97
+  runs it 300 times.
 - **`rotate-secrets` keeps a new password the database may already hold.** Interrupted after an ALTER and
   before the rename, it now leaves that file in `secrets/` and names it, rather than removing the only copy
   (check 126).
