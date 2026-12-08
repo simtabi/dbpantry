@@ -138,7 +138,7 @@ ENV S6_CMD_WAIT_FOR_SERVICES_MAXTIME=0 \
 # to warm and a gossip round to complete. The start period reflects reality
 # rather than optimism.
 HEALTHCHECK --interval=15s --timeout=10s --start-period=180s --retries=6 \
-    CMD nodetool status | grep -q '^UN' || exit 1
+    CMD test -f /run/mdb/provisioned && nodetool status | grep -q '^UN' || exit 1
 
 EXPOSE 9042
 

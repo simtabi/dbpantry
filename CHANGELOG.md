@@ -477,6 +477,12 @@ waiving them.
   ... service=mongodb": incus-compose loads only the profiles it is given, where Compose enables a targeted
   service's own. The Incus backend's `exec` and `cp` now load every profile, as `status` does. Found live
   with incus-compose 1.4.2; check 58.
+- **Cassandra is healthy only once it takes queries with its own password.** Its health signal was
+  `nodetool status` reporting the node up, which happens before CQL opens 9042 and before the default
+  superuser password is rotated, so `up` could return with Cassandra healthy and the next query, `project new`
+  or `backup` refused. Provisioning now writes `/run/mdb/provisioned` once the credential works over CQL,
+  boot clears it, and both the image's healthcheck and the Helm chart's probe require it. Found live on Incus;
+  check 133.
 - **`rotate-secrets` keeps a new password the database may already hold.** Interrupted after an ALTER and
   before the rename, it now leaves that file in `secrets/` and names it, rather than removing the only copy
   (check 126).

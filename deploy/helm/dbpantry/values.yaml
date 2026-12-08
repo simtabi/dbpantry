@@ -212,7 +212,7 @@ engines:
       MAX_HEAP_SIZE: 1G
       HEAP_NEWSIZE: 200M
       CASSANDRA_CLUSTER_NAME: mdb
-    probe: ['sh', '-c', "nodetool status | grep -q '^UN'"]
+    probe: ['sh', '-c', "test -f /run/mdb/provisioned && nodetool status | grep -q '^UN'"]
     startupSeconds: 600
     resources: {}
 
