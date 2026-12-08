@@ -30,8 +30,10 @@ $sub"
 # shellcheck disable=SC2016 # literals, as written in the script
 grep -qF 'mktemp "$MDB_HOME/secrets/.rotate.XXXXXX"' "$f" \
     || vfail "new_secret_tmp does not make its file inside secrets/"
-grep -qE "^trap '.*ROTATE_TMPS.*' EXIT" "$f" \
-    || vfail "rotate-secrets has no EXIT trap removing the new-password files it made"
+# The trap is a function (rotate_cleanup, below) so it can spare one file.
+if ! grep -qE "^trap rotate_cleanup EXIT$" "$f" || ! sed -n '/^rotate_cleanup()/,/^}/p' "$f" | grep -q 'ROTATE_TMPS'; then
+    vfail "rotate-secrets has no EXIT trap removing the new-password files it made"
+fi
 vinfo "new passwords are made in secrets/ by new_secret_tmp ($n call sites) and an EXIT trap removes leftovers"
 
 # Once an ALTER has been sent, the server may hold the new password even if
