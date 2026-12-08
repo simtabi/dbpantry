@@ -488,6 +488,11 @@ members present their own, `certs/etcd/etcd1` to `etcd3`. `dbpantry certs`
 with the `ha` profile over http. Dev keeps http, the default, and the same
 certificate settings are present but unused. Check 131 boots it.
 
+etcd reads its certificate files again for each new connection, so a renewal
+reaches it at once. Patroni copies its own when it starts: after
+`make certs-renew`, restart `patroni1` to `patroni3` one at a time, the leader
+last (`certs-renew` says so).
+
 An etcd cluster keeps the peer URLs it was created with, so switching an
 existing one between http and https needs its volumes removed first. They hold
 only Patroni's state, which Patroni writes again on the next start:
