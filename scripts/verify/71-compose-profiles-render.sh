@@ -153,6 +153,47 @@ PY
 [[ -n "$(published prod-optout pg)" ]] || vfail "MDB_PUBLISH_ENGINES=true did not restore pg's port under prod"
 vinfo "prod publishes pg-pooler and not pg; MongoDB and Cassandra too; the opt-out restores pg"
 
+# TLS is forced on every engine the prod render runs, from the generated
+# overlay alone: compose.prod.yml keeps no second copy of what gen-compose
+# writes (F-026; the copies there were shadowed, so a change to one of them
+# did nothing).
+tls_off="$(python3 - "$s/out/prod-all.json" <<'PY'
+import json, sys
+svcs = json.load(open(sys.argv[1]))["services"]
+for name in ("pg", "mysql", "mariadb", "mongodb", "cassandra"):
+    if name in svcs and (svcs[name].get("environment") or {}).get("MDB_TLS_ENFORCE") != "true":
+        print(name)
+PY
+)"
+[[ -z "$tls_off" ]] || vfail "prod renders without MDB_TLS_ENFORCE=true on: $tls_off"
+gen="$(grep -E '^  [a-z0-9-]+:$' "$s/compose.prod.engines.yml" | tr -d ' :' | sort -u)"
+ngen="$(printf '%s\n' "$gen" | grep -c . || true)"
+(( ngen >= 8 )) || vfail "compose.prod.engines.yml names $ngen services; expected at least 8 (engines, poolers, haproxy)"
+dup="$(python3 - "$MDB_ROOT/compose.prod.yml" "$gen" <<'PY'
+import sys
+gen = set(sys.argv[2].split())
+svc = None
+in_services = False
+for n, line in enumerate(open(sys.argv[1]), 1):
+    s = line.rstrip("\n")
+    if s == "services:":
+        in_services = True
+        continue
+    if in_services and s and not s.startswith(" ") and not s.startswith("#"):
+        in_services = False
+    if not in_services:
+        continue
+    if s.startswith("  ") and not s.startswith("   ") and s.strip().endswith(":") and not s.strip().startswith("#"):
+        svc = s.strip()[:-1]
+        continue
+    if svc in gen and (s.startswith("    ports:") or s.strip().startswith("MDB_TLS_ENFORCE:")):
+        print(f"{n}: {svc}: {s.strip()}")
+PY
+)"
+[[ -z "$dup" ]] || vfail "compose.prod.yml repeats keys gen-compose writes into compose.prod.engines.yml (shadowed, so editing them does nothing):
+$dup"
+vinfo "prod forces TLS on every engine from the generated overlay, and compose.prod.yml repeats none of its $ngen services' ports or TLS keys"
+
 # The HA pooler mirrors pg-pooler (rendered together in pg-and-ha).
 drift="$(python3 - "$s/out/pg-and-ha.json" <<'PY'
 import json, sys
