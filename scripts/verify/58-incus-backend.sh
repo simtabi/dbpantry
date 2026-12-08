@@ -36,6 +36,7 @@ case "\$*" in
     "config get pg-1 user.healthcheck.enabled "*) echo true ;;
     "storage volume list "*) printf 'custom,vol-pg-data\nimage,abc\ncustom,vol-pg-pitr\n' ;;
     *" config --services") printf '%s\n' \${STUB_SERVICES:-pg} ;;
+    "project get proj user.label.dns.scope --project proj") printf '%s\n' "\${STUB_DNS_SCOPE-}" ;;
 esac
 exit 0
 STUB
@@ -229,6 +230,28 @@ got="$(inc "$P" 'mdb_be_up; echo rc=$?' MDB_WAIT_TIMEOUT=4 STUB_SERVICES=patroni
 [[ "$got" != *rc=0* ]] || vfail "up went on after the pg base failed to build: [$got]"
 grep -q 'up -d$' "$log" && vfail "incus-compose up ran although the pg base failed to build: $(cat "$log")"
 rm -rf "${tmp:?}/root/scripts"
+
+# Docker sets the host's FORWARD policy to DROP, which drops traffic between
+# Incus bridges, and incus-compose's shared DNS sidecar sits on its own bridge.
+# The HA topology's etcd nodes then logged "lookup etcd2: i/o timeout" and never
+# became healthy (live, Docker 29.1.3 + incus-compose 1.4.2, 2026-12-08).
+# compose.incus.yml runs a sidecar of the project's own on the stack's network,
+# so lookups never cross a bridge. A project an earlier up opted into the shared
+# one keeps that label, which wins over the file, so up moves it first.
+dns="$(sed -n '/^x-incus-compose:/,/^[^ ]/p' "$MDB_ROOT/compose.incus.yml")"
+for want in '^  dns:$' '^    scope: project$' '^    network: mdb$'; do
+    grep -qE "$want" <<< "$dns" \
+        || vfail "compose.incus.yml does not run the DNS sidecar in the project, on the stack's network ($want): [$dns]"
+done
+inc "$P" 'mdb_be_up' MDB_WAIT_TIMEOUT=4 STUB_DNS_SCOPE=global >/dev/null
+grep -qx 'incus project set proj user.label.dns.scope=project --project proj' "$log" \
+    || vfail "up does not move a project off the shared DNS sidecar: $(cat "$log")"
+[[ "$(grep -n 'user.label.dns.scope=project' "$log" | cut -d: -f1)" -lt "$(grep -n 'up -d$' "$log" | cut -d: -f1)" ]] \
+    || vfail "the DNS scope is moved after incus-compose up: $(cat "$log")"
+for scope in project ''; do
+    inc "$P" 'mdb_be_up' MDB_WAIT_TIMEOUT=4 STUB_DNS_SCOPE="$scope" >/dev/null
+    grep -q 'project set' "$log" && vfail "up changes a project whose DNS scope is '$scope': $(cat "$log")"
+done
 
 # A secret's target is absolute: Compose reads a bare name as /run/secrets/<name>,
 # incus-compose 1.3.5 as /<name>, so pgAdmin found no password and exited.
