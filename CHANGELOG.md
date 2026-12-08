@@ -455,6 +455,9 @@ waiving them.
   maintained menu. Each still runs through `MDB_<ENGINE>_BASE_IMAGE`, unsupported.
 
 ### Fixed
+- **`rotate-secrets` keeps a new password the database may already hold.** Interrupted after an ALTER and
+  before the rename, it now leaves that file in `secrets/` and names it, rather than removing the only copy
+  (check 126).
 - **Rotated passwords with a quote or backslash now work, and a failed rotation no longer locks you out.**
   `rotate-secrets` escapes the value for each engine, validates PostgreSQL role names, and stops psql on the
   first error, where before it wrote the new password file for a password the server had refused (D-134).
