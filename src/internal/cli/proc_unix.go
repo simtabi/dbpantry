@@ -38,6 +38,10 @@ func killGroupOnCancel(cmd *exec.Cmd) {
 		}
 		time.AfterFunc(groupKillGrace, func() {
 			// ESRCH: the whole group has already gone, as it should.
+			// While any member lives the kernel will not hand pgid out as
+			// a new pid, so this can reach another group only if the whole
+			// group ended and the pid space wrapped within the grace; that
+			// risk is accepted (design.md D-136).
 			_ = syscall.Kill(pgid, syscall.SIGKILL)
 		})
 		return err
