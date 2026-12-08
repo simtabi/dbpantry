@@ -92,7 +92,7 @@ pma.${MDB_UI_DOMAIN:-db.localhost} {
 
 pgadmin.${MDB_UI_DOMAIN:-db.localhost} {
 	import mdb_ui
-	reverse_proxy pgadmin:80
+	reverse_proxy pgadmin:5050
 }
 
 # The monitoring profile's Prometheus (design.md D-115); 502 when it is off.

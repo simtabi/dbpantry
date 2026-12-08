@@ -470,6 +470,10 @@ waiving them.
   `dbpantry status` can tell a crash-looping UI from a working one. Caddy's probe is a site on 127.0.0.1:2080
   inside its container, in both Caddyfiles, because `admin off` leaves it no status endpoint; no port maps to it
   (F-013, check 127).
+- **pgAdmin runs with `no-new-privileges` and `cap_drop: ALL` on port 5050**, as the chart does, and **in server
+  mode under prod**, so getting past Caddy's basic auth no longer logs a visitor straight in to pgAdmin: it asks
+  for `MDB_PGADMIN_EMAIL` and the password in `secrets/pgadmin_password.txt`. Dev keeps desktop mode. Caddy and
+  the published port (`MDB_PGADMIN_HOST_PORT`, unchanged) follow it to 5050 (F-012, check 128).
 - **Plaintext dumps written on the host are mode 0600**, and a backups directory `scripts/backup` creates is
   0700. Encrypted (`.age`) host dumps stay 0644, so the backup sidecar, which runs as the engine's user, can read
   and push them, and a backups directory a host run creates while encryption is on is 0755. A sidecar push now

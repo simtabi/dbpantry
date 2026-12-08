@@ -90,6 +90,12 @@ services:
   pgadmin:
     <<: *aux-limits
     ports: !override []
+    # Server mode: pgAdmin's own login, with the email and the password from
+    # secrets/pgadmin_password.txt, behind Caddy's basic auth. In desktop mode
+    # anyone past basic auth was logged in to pgAdmin (F-012). The chart has
+    # run it this way since D-120.
+    environment:
+      PGADMIN_CONFIG_SERVER_MODE: "True"
 
   # Caddy binds the host, and is the only service that does. In prod it serves
   # real certificates and requires basic auth on every UI route.
