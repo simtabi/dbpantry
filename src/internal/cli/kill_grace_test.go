@@ -50,7 +50,9 @@ func TestAbortKillsAGroupThatIgnoresSIGTERM(t *testing.T) {
 	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
 	cancel()
 	select {
-	case <-done:
+	case err := <-done:
+		// The job was aborted, so it ends with an error; only its ending matters.
+		_ = err
 	case <-time.After(15 * time.Second):
 		t.Fatal("the job did not end within 15s of the abort")
 	}
