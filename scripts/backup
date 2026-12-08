@@ -266,8 +266,10 @@ push_s3() {
     # sidecar pushes this directory as the engine's uid (F-007). The host's own
     # push, which runs whenever the bucket is set on the host, copies them.
     local filter skipped rule
-    filter="$(mktemp "${TMPDIR:-/tmp}/mdb-push-filter.XXXXXX")" \
+    # Recorded for the EXIT trap, which removes it however the script ends.
+    PUSH_FILTER="$(mktemp "${TMPDIR:-/tmp}/mdb-push-filter.XXXXXX")" \
         || die "could not create a temporary file for the push filter"
+    filter="$PUSH_FILTER"
     mdb_backup_unreadable "$BACKUP_DIR" > "$filter"
     skipped="$(grep -c . "$filter" || true)"
     if (( skipped )); then
@@ -309,8 +311,10 @@ disk_check() {
             "$(df -Ph "$BACKUP_DIR" 2>/dev/null | tail -1)" || true
     fi
 }
+# The push filter (push_s3) goes too, after a die or Ctrl-C as well (F-037).
+PUSH_FILTER=""
 # shellcheck disable=SC2154  # rc is assigned inside the trap body itself
-trap 'rc=$?; (( rc )) && notify_failure; exit $rc' EXIT
+trap 'rc=$?; rm -f "${PUSH_FILTER:-}"; (( rc )) && notify_failure; exit $rc' EXIT
 
 # -----------------------------------------------------------------------------
 # Drivers
