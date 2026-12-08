@@ -32,6 +32,15 @@
 	}
 }
 
+# The container's own healthcheck (docker-compose.yml, the 2026-12-07 audit,
+# F-013): `admin off` leaves Caddy no status endpoint, so this site answers
+# one. It binds loopback inside the container and no port maps to it, so
+# nothing outside the container can reach it.
+http://127.0.0.1:2080 {
+	bind 127.0.0.1
+	respond "ok" 200
+}
+
 adminer.${MDB_UI_DOMAIN} {
 	import mdb_ui
 	reverse_proxy adminer:8080

@@ -466,6 +466,10 @@ waiving them.
   until the stream ends (F-023).
 - **Aborting a dashboard job sends SIGKILL to its process group 5 seconds after SIGTERM**, so a child that ignores
   SIGTERM no longer runs on after the job ends (F-018).
+- **phpMyAdmin, Adminer, pgAdmin and Caddy have healthchecks**, so `make up` waits until they serve and
+  `dbpantry status` can tell a crash-looping UI from a working one. Caddy's probe is a site on 127.0.0.1:2080
+  inside its container, in both Caddyfiles, because `admin off` leaves it no status endpoint; no port maps to it
+  (F-013, check 127).
 - **Plaintext dumps written on the host are mode 0600**, and a backups directory `scripts/backup` creates is
   0700. Encrypted (`.age`) host dumps stay 0644, so the backup sidecar, which runs as the engine's user, can read
   and push them, and a backups directory a host run creates while encryption is on is 0755. A sidecar push now
