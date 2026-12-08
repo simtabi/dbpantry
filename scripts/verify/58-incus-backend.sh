@@ -72,6 +72,7 @@ got="$(inc /usr/bin:/bin 'mdb_svc_exec pg true; echo rc=$?')"
 
 got="$(inc "$P" 'mdb_be_running' | tr '\n' ' ')"
 [[ "$got" == "etcd1 pg " ]] || vfail "running is not the RUNNING services without the healthd sidecar: [$got]"
+grep '^incus ' "$log" | grep -qv -- '--project proj$' && vfail "an incus call is not pinned to the project: $(grep '^incus ' "$log" | grep -v -- '--project proj$' | head -1)"
 # incus-compose 1.4.2 names an instance after the service's container_name when
 # it has one (the HA nodes: mdb-etcd1), else <service>-<n>. Read by name alone,
 # every HA service was "absent", so `up` waited out its budget with the whole
@@ -81,7 +82,6 @@ got="$(inc "$P" 'mdb_be_running' | tr '\n' ' ')"
 inc "$P" 'mdb_svc_exec -u etcd etcd1 true' >/dev/null
 grep -qx "incus exec mdb-etcd1 --project proj -- id -u etcd" "$log" \
     || vfail "exec -u does not resolve the user in an instance named by container_name: $(cat "$log")"
-grep '^incus ' "$log" | grep -qv -- '--project proj$' && vfail "an incus call is not pinned to the project: $(grep '^incus ' "$log" | grep -v -- '--project proj$' | head -1)"
 
 [[ "$(inc "$P" 'mdb_svc_health pg')" == healthy ]] || vfail "health does not read user.healthcheck.status"
 [[ "$(inc "$P" 'mdb_svc_health pg' STUB_PG_HEALTH=starting)" == starting ]] || vfail "a starting instance is not starting"

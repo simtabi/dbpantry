@@ -91,7 +91,19 @@ _mdb_incus() {
     incus "${own[@]}" --project "$(_mdb_incus_project)" "$@"
 }
 
-_mdb_incus_instance() { printf '%s-1\n' "$1"; }
+# Instances with the service each runs, from the label incus-compose sets on
+# every one: "name,state,service". The name is not enough: incus-compose 1.4.2
+# names an instance after the service's container_name when it has one (the HA
+# nodes: mdb-etcd1), else <service>-<n>. Its sidecars carry no service label.
+_mdb_incus_instances() {
+    _mdb_incus list -f csv -c ns,config:user.label.incus-compose.service 2>/dev/null
+}
+
+_mdb_incus_instance() {
+    local name
+    name="$(_mdb_incus_instances | awk -F, -v s="$1" '$3 == s {print $1; exit}')"
+    printf '%s\n' "${name:-$1-1}"
+}
 
 _mdb_be_incus_down()   { _mdb_incus_compose --profile '*' "$@" down; }
 _mdb_be_incus_status() { _mdb_incus_compose --profile '*' "$@" ps; }
@@ -123,12 +135,10 @@ _mdb_be_incus_logs() {
     _mdb_incus_compose --profile '*' logs "${keep[@]}"
 }
 
-# Running services: RUNNING instances named <service>-<n>, minus the healthd
-# sidecar and one-off helpers incus-compose may add.
+# Running services: the service labels of RUNNING instances. The healthd
+# sidecar and one-off helpers incus-compose may add carry none.
 _mdb_be_incus_running() {
-    _mdb_incus list -f csv -c ns 2>/dev/null \
-        | awk -F, '$2=="RUNNING" {print $1}' \
-        | sed -E 's/-[0-9]+$//' | grep -vE '^(ic-healthd|healthd)' | sort -u || true
+    _mdb_incus_instances | awk -F, '$2 == "RUNNING" && $3 != "" {print $3}' | sort -u || true
 }
 
 _mdb_be_incus_health() {
@@ -157,6 +167,14 @@ _mdb_be_incus_health() {
 # running without a healthcheck), until MDB_WAIT_TIMEOUT.
 _mdb_be_incus_up() {
     mdb_export_caddy_config_hash
+    # Patroni is built FROM dbpantry-pg. incus-compose builds each image under a
+    # throwaway tag and deletes it once imported, so the pg base never stays in
+    # the builder's store ("failed to resolve source metadata for
+    # localhost/dbpantry-pg:17", incus-compose 1.4.2, 2026-12-08). Compose keeps
+    # it, so only this backend builds it first.
+    if _mdb_incus_compose "$@" config --services 2>/dev/null | grep -qE '^patroni[0-9]*$'; then
+        "$MDB_RT_ROOT/scripts/build" pg || return
+    fi
     _mdb_incus_compose "$@" up -d || return
     local budget="${MDB_WAIT_TIMEOUT:-300}" i svcs s pending
     for (( i = 0; i < budget; i += 2 )); do

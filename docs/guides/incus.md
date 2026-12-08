@@ -62,6 +62,15 @@ do on Compose.
   ignores a Compose `build.network`, but takes its builder from
   `INCUS_COMPOSE_UP_BUILDER`, so a wrapper that runs `docker build --network
   host` fixes the build without changing Docker's daemon configuration.
+- **With Docker as the builder, keep the `FORWARD` policy open.** Docker sets
+  the host's `FORWARD` policy to DROP, which drops traffic between Incus
+  bridges. The instances on the stack's network then cannot reach
+  incus-compose's DNS server on its own bridge, so services that find each
+  other by name never become healthy: the HA topology's etcd nodes log
+  `lookup etcd2: i/o timeout`. A single engine needs no lookups and starts
+  anyway. Docker 28 and later leave the policy alone with
+  `"ip-forward-no-drop": true` in `/etc/docker/daemon.json`; restart Docker,
+  then run `iptables -P FORWARD ACCEPT` once, or reboot.
 - On macOS, Incus runs in a VM: `brew install colima incus` then
   `colima start --runtime incus`. Remove it with `colima delete`.
 
@@ -114,6 +123,8 @@ Measured on the 2026-11-04 run. Each one is pinned by check 58.
 | A secret's bare `target` lands at `/<name>`, not `/run/secrets/<name>` | secret targets in the Compose files are absolute paths, the same file on both backends |
 | Volumes are named `vol-<name>` (`vol-pg-data`, `vol-pg-pitr`) | `make destroy` treats `*-pitr` as a recovery volume, as it does `*_pitr` on Compose |
 | incus-compose loads only the profiles it is given, where Compose enables a named service's own | exec, cp, restart, start and stop pass every profile, so a service outside `MDB_PROFILES` is found |
+| incus-compose builds each image under a throwaway tag and deletes it once imported, so an image built `FROM` another of ours finds no base | `up` builds the pg base first when a Patroni node is among the services |
+| An instance is named after its service's `container_name` when it has one (the HA nodes: `mdb-etcd1`), else `<service>-<n>` | running services, health and `exec -u` find an instance by its `user.label.incus-compose.service` label, not its name |
 | Changing a published port on a running stack is not applied to an existing instance | `make down` then `make up` |
 | Ports are proxy devices, not the build runtime's | check-env's rootless low-port rule applies on Compose only; collisions are still checked on every backend |
 | A new storage volume's owner comes from the image's `USER`, and a native Incus image cannot resolve a name ("no such user or group in the image") | the engine images set `USER 0`, never `USER root` (check 113) |

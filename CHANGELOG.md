@@ -486,6 +486,18 @@ waiving them.
 - **`restart`, `start` and `stop` work on Incus.** The Incus backend had none of them, so `dbpantry restart pg`
   answered "the incus backend does not support 'restart'". They are now incus-compose's own `restart`, `start`
   and `stop`, over every profile; the data stays. Check 58.
+- **The HA topology starts on Incus.** Its Patroni image is built `FROM dbpantry-pg`, and incus-compose builds
+  every image under a throwaway tag that it deletes once imported, so the base was never in the builder's store
+  and `up --profiles ha` failed with "failed to resolve source metadata for localhost/dbpantry-pg:17". The Incus
+  backend now builds the pg base first when a Patroni node is among the services. The
+  [Incus guide](docs/guides/incus.md) also names the host setting HA needs when Docker is the builder: Docker
+  sets the `FORWARD` policy to DROP, which cuts the etcd nodes off from incus-compose's DNS. Found live with
+  incus-compose 1.4.2; check 58.
+- **`up` on Incus returns once the HA topology is healthy.** incus-compose 1.4.2 names an instance after
+  its service's `container_name` when it has one (`mdb-etcd1`), and the backend looked for `<service>-1`, so
+  every HA service read as absent and `up` waited out `MDB_WAIT_TIMEOUT` with all of them healthy. Running
+  services, health and `exec -u` now find an instance by the service label incus-compose sets on it. Found
+  live; check 58.
 - **`rotate-secrets` keeps a new password the database may already hold.** Interrupted after an ALTER and
   before the rename, it now leaves that file in `secrets/` and names it, rather than removing the only copy
   (check 126).
