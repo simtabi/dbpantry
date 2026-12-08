@@ -20,14 +20,19 @@ f=scripts/rotate-secrets
 bare="$(grep -nE '\$\(mktemp\)' "$f" || true)"
 [[ -z "$bare" ]] || vfail "rotate-secrets still makes a password file with a bare mktemp (system temp dir):
 $bare"
-n="$(grep -c 'new_secret_tmp' "$f" || true)"
-(( n >= 5 )) || vfail "rotate-secrets calls new_secret_tmp $n time(s) (defined once, used at 4 sites); expected at least 5"
+n="$(grep -cE '^[[:space:]]*new_secret_tmp(;|$)' "$f" || true)"
+(( n >= 4 )) || vfail "rotate-secrets calls new_secret_tmp at $n site(s); expected the 4 (pg and mysql-family, superuser and projects)"
+# In a $( ) the helper runs in a subshell and the trap never learns the name.
+# shellcheck disable=SC2016 # a literal, as written in the script
+sub="$(grep -nF '$(new_secret_tmp)' "$f" | grep -v '^[0-9]*:[[:space:]]*#' || true)"
+[[ -z "$sub" ]] || vfail "new_secret_tmp is called in a command substitution, so the EXIT trap cannot see its file:
+$sub"
 # shellcheck disable=SC2016 # literals, as written in the script
 grep -qF 'mktemp "$MDB_HOME/secrets/.rotate.XXXXXX"' "$f" \
     || vfail "new_secret_tmp does not make its file inside secrets/"
 grep -qE "^trap '.*ROTATE_TMPS.*' EXIT" "$f" \
     || vfail "rotate-secrets has no EXIT trap removing the new-password files it made"
-vinfo "new passwords are made in secrets/ by new_secret_tmp ($((n - 1)) call sites) and an EXIT trap removes leftovers"
+vinfo "new passwords are made in secrets/ by new_secret_tmp ($n call sites) and an EXIT trap removes leftovers"
 
 # The project scan reads secrets/ by suffix, so the temporary name is never
 # taken for a project's password file.
