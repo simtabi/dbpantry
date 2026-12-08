@@ -27,6 +27,9 @@ _mdb_incus_compose() {
         || { _mdb_rt_err "MDB_BACKEND=incus needs incus-compose on PATH (docs/guides/incus.md)"; return 127; }
     local a has_f=0 has_p=0 f p
     for a in "$@"; do
+        # After --, the words belong to the command run in a service, whose own
+        # -f (`patronictl list -f tsv`) is not incus-compose's --file.
+        [[ "$a" == -- ]] && break
         case "$a" in
             -f|--file|--file=*) has_f=1 ;;
             --profile|--profile=*) has_p=1 ;;
@@ -217,7 +220,8 @@ _mdb_incus_exec() {
     # started with up --profiles mongodb). Compose enables a targeted service's
     # profile; incus-compose loads only those it is given ("No service ...",
     # incus-compose 1.4.2, 2026-12-08).
-    _mdb_incus_compose --profile '*' exec ${flags[@]+"${flags[@]}"} "$_MDB_SVC" "$@"
+    # -- ends incus-compose's flags, so the command's own reach it unread.
+    _mdb_incus_compose --profile '*' exec ${flags[@]+"${flags[@]}"} "$_MDB_SVC" -- "$@"
 }
 
 # incus-compose exec -u takes a numeric uid only ("invalid argument "postgres"

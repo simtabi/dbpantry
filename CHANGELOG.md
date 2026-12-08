@@ -500,6 +500,10 @@ waiving them.
   every HA service read as absent and `up` waited out `MDB_WAIT_TIMEOUT` with all of them healthy. Running
   services, health and `exec -u` now find an instance by the service label incus-compose sets on it. Found
   live; check 58.
+- **`exec` on Incus keeps the stack's files when the command takes `-f`.** The backend read any `-f` as
+  incus-compose's `--file`, including one meant for the command run in the service, so `patronictl list -f tsv`
+  ran without the stack's files, incus-compose refused the network ("ipam gateway cannot be empty") and
+  `scripts/ha leader` found no leader. `exec` now ends incus-compose's flags with `--`. Found live; check 58.
 - **PostgreSQL is healthy only once it has converged.** Its health signal was `pg_isready`, which turns true
   before the background convergence creates the pooler's role, the PITR stanza and the first full backup, so
   `up` could return and the next `pitr backup` failed with "unable to acquire lock ... is another pgBackRest
