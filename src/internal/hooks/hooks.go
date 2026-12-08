@@ -272,6 +272,10 @@ func (b *Bus) SetEnabled(id string, on bool) (Endpoint, error) {
 	return e, nil
 }
 
+// ErrInvalidURL is a webhook URL the bus refuses: the caller's mistake, as
+// opposed to a store that cannot be saved.
+var ErrInvalidURL = errors.New("webhook URL refused")
+
 // ErrNotFound is an unknown webhook id.
 var ErrNotFound = errors.New("webhook not found")
 

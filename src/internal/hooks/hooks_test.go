@@ -240,3 +240,44 @@ func TestUnreadableStoreRefusesChanges(t *testing.T) {
 		t.Fatalf("the unreadable store was overwritten: %q", got)
 	}
 }
+
+// F-036: a change the store refuses to save is not made. Delete and enable
+// used to change the bus first, so a failed save left the running dashboard
+// disagreeing with the file it reloads at the next start.
+func TestFailedSaveLeavesEndpointsUnchanged(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "store")
+	b, err := New(filepath.Join(dir, "hooks.json"), 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ep, err := b.CreateEndpoint("https://hooks.example.com/x", []string{JobSucceeded})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o500); err != nil { // #nosec G302 -- read-only on purpose, so the save fails
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) }) // #nosec G302 -- restore for TempDir's cleanup
+	if probe := filepath.Join(dir, "probe"); os.WriteFile(probe, nil, 0o600) == nil {
+		t.Skip("the directory is still writable (running as root?), so no save can fail")
+	}
+	if err := b.DeleteEndpoint(ep.ID); err == nil {
+		t.Fatal("delete reported success though the store could not be saved")
+	}
+	if l := b.ListEndpoints(); len(l) != 1 || l[0].ID != ep.ID {
+		t.Fatalf("a delete that was not saved still removed the endpoint: %+v", l)
+	}
+	if _, err := b.SetEnabled(ep.ID, false); err == nil {
+		t.Fatal("disabling reported success though the store could not be saved")
+	}
+	if l := b.ListEndpoints(); len(l) != 1 || !l[0].Enabled {
+		t.Fatalf("a disable that was not saved still took effect: %+v", l)
+	}
+	_, err = b.CreateEndpoint("https://hooks.example.com/y", nil)
+	if err == nil || errors.Is(err, ErrInvalidURL) {
+		t.Fatalf("create on an unwritable store = %v, want a storage error that is not ErrInvalidURL", err)
+	}
+	if _, err := b.CreateEndpoint("http://hooks.example.com/y", nil); !errors.Is(err, ErrInvalidURL) {
+		t.Fatalf("create with a plain-http URL = %v, want ErrInvalidURL", err)
+	}
+}

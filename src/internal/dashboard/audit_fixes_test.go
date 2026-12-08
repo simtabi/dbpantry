@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -327,5 +329,52 @@ func TestEventStreamOutlivesTheReadTimeout(t *testing.T) {
 	body, _ := io.ReadAll(res.Body)
 	if !strings.Contains(string(body), "event: end") {
 		t.Errorf("the stream ended before the job did, after the read timeout: %q", body)
+	}
+}
+
+// F-036: a store that cannot be written is the server's problem, not the
+// request's, so create answers 500 rather than 422, and a delete that was
+// not saved leaves the webhook listed.
+func TestWebhookStorageErrorsAreNotTheCallersFault(t *testing.T) {
+	m := newMgmt(t, AuthToken, Settings{Auth: AuthToken, Listen: "127.0.0.1:0", Confirm: ConfirmAll, SessionHours: 1}, false)
+	dir := filepath.Join(t.TempDir(), "store")
+	bus, err := hooks.New(filepath.Join(dir, "hooks.json"), 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := Handler(Sources{Snapshot: fixture, Project: showFixture}, Options{Auth: m.auth, Runner: m.runner, Settings: Settings{Auth: AuthToken, Listen: "127.0.0.1:0", Confirm: ConfirmAll, SessionHours: 1}, Audit: m.audit, Hooks: bus})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.h = h
+	admin, _, err := m.tokens.Create("hookadmin", ScopeAdmin, time.Hour, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	hdr := map[string]string{"Authorization": "Bearer " + admin}
+	r := m.do(call{method: http.MethodPost, path: "/api/v1/hooks", body: `{"url":"https://hooks.example.com/a","events":[]}`, header: hdr})
+	if r.Code != http.StatusCreated {
+		t.Fatalf("create = %d %s", r.Code, r.Body)
+	}
+	var ep hooks.Endpoint
+	_ = json.Unmarshal(r.Body.Bytes(), &ep)
+	if err := os.Chmod(dir, 0o500); err != nil { // #nosec G302 -- read-only on purpose, so the save fails
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) }) // #nosec G302 -- restore for TempDir's cleanup
+	if os.WriteFile(filepath.Join(dir, "probe"), nil, 0o600) == nil {
+		t.Skip("the directory is still writable (running as root?), so no save can fail")
+	}
+	if r := m.do(call{method: http.MethodPost, path: "/api/v1/hooks", body: `{"url":"https://hooks.example.com/b","events":[]}`, header: hdr}); r.Code != http.StatusInternalServerError {
+		t.Errorf("create on an unwritable store = %d, want 500: %s", r.Code, r.Body)
+	}
+	if r := m.do(call{method: http.MethodPost, path: "/api/v1/hooks", body: `{"url":"http://hooks.example.com/b","events":[]}`, header: hdr}); r.Code != http.StatusUnprocessableEntity {
+		t.Errorf("create with a plain-http URL = %d, want 422", r.Code)
+	}
+	if r := m.do(call{method: http.MethodDelete, path: "/api/v1/hooks/" + ep.ID, header: hdr}); r.Code != http.StatusInternalServerError {
+		t.Errorf("delete on an unwritable store = %d, want 500", r.Code)
+	}
+	if l := bus.ListEndpoints(); len(l) != 1 {
+		t.Errorf("a delete that was not saved still removed the webhook: %+v", l)
 	}
 }
