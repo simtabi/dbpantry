@@ -240,12 +240,16 @@ func hookRoutes(mux *http.ServeMux, o Options) {
 			return
 		}
 		ep, err := o.Hooks.CreateEndpoint(req.URL, req.Events)
-		if errors.Is(err, hooks.ErrNotSaved) {
+		switch {
+		case err == nil:
+		case errors.Is(err, hooks.ErrInvalidURL):
+			apiError(w, http.StatusUnprocessableEntity, err.Error())
+			return
+		case errors.Is(err, hooks.ErrNotSaved):
 			apiError(w, http.StatusServiceUnavailable, err.Error())
 			return
-		}
-		if err != nil {
-			apiError(w, http.StatusUnprocessableEntity, err.Error())
+		default: // the store could not be written: the server's fault, not the request's (F-036)
+			apiError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
 		auditHook(o, r, "hook.create", ep.ID, ep.URL)
@@ -265,6 +269,9 @@ func hookRoutes(mux *http.ServeMux, o Options) {
 		}
 		if err := o.Hooks.DeleteEndpoint(id); errors.Is(err, hooks.ErrNotFound) {
 			apiError(w, http.StatusNotFound, err.Error())
+			return
+		} else if errors.Is(err, hooks.ErrNotSaved) {
+			apiError(w, http.StatusServiceUnavailable, err.Error())
 			return
 		} else if err != nil {
 			apiError(w, http.StatusInternalServerError, err.Error())

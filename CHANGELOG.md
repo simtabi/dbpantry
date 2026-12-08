@@ -456,6 +456,9 @@ waiving them.
 - **`rotate-secrets` makes each new password in `secrets/`** (mode 0600, renamed into place) instead of the
   system temporary directory, and removes any it did not use when it exits, after an error or Ctrl-C too (F-016).
 - **The off-site push's filter file is removed when `scripts/backup` exits**, after an error or Ctrl-C too (F-037).
+- **A webhook delete or enable that could not be saved is not made**, so the dashboard no longer drops a webhook that
+  comes back at the next start. Creating a webhook answers `500`, not `422`, when `webhooks.json` cannot be
+  written; `422` is kept for a URL it refuses (F-036).
 - **Plaintext dumps written on the host are mode 0600**, and a backups directory `scripts/backup` creates is
   0700. Encrypted (`.age`) host dumps stay 0644, so the backup sidecar, which runs as the engine's user, can read
   and push them, and a backups directory a host run creates while encryption is on is 0755. A sidecar push now

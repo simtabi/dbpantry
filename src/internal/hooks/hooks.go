@@ -243,18 +243,27 @@ func (b *Bus) CreateEndpoint(rawURL string, events []string) (Endpoint, error) {
 func (b *Bus) DeleteEndpoint(id string) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if _, ok := b.endpoints[id]; !ok {
+	st, ok := b.endpoints[id]
+	if !ok {
 		return ErrNotFound
 	}
+	prev := b.order
 	delete(b.endpoints, id)
-	next := b.order[:0]
+	next := make([]string, 0, len(b.order))
 	for _, x := range b.order {
 		if x != id {
 			next = append(next, x)
 		}
 	}
 	b.order = next
-	return b.saveLocked()
+	if err := b.saveLocked(); err != nil {
+		// Not saved, so not deleted: it would come back at the next start
+		// (F-036). prev is untouched because next is a new slice.
+		b.endpoints[id] = st
+		b.order = prev
+		return err
+	}
+	return nil
 }
 
 // SetEnabled toggles delivery for one endpoint.
@@ -265,8 +274,12 @@ func (b *Bus) SetEnabled(id string, on bool) (Endpoint, error) {
 	if !ok {
 		return Endpoint{}, ErrNotFound
 	}
+	was := st.Enabled
 	st.Enabled = on
-	_ = b.saveLocked()
+	if err := b.saveLocked(); err != nil {
+		st.Enabled = was // not saved, so not changed (F-036)
+		return Endpoint{}, err
+	}
 	e := st.Endpoint
 	e.Secret = ""
 	return e, nil
@@ -372,7 +385,7 @@ func Verify(secret, timestamp, signature string, body []byte, now time.Time) boo
 func validateURL(raw string) error {
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" {
-		return fmt.Errorf("webhook URL is not valid")
+		return fmt.Errorf("%w: not a valid URL", ErrInvalidURL)
 	}
 	switch u.Scheme {
 	case "https":
@@ -385,9 +398,9 @@ func validateURL(raw string) error {
 		if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
 			return nil
 		}
-		return fmt.Errorf("webhook URL must be https (http allowed only for loopback)")
+		return fmt.Errorf("%w: it must be https (http is allowed only for loopback)", ErrInvalidURL)
 	default:
-		return fmt.Errorf("webhook URL scheme must be https")
+		return fmt.Errorf("%w: the scheme must be https", ErrInvalidURL)
 	}
 }
 
