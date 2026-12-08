@@ -180,10 +180,19 @@ func (k *Kit) Verify(dir string) error {
 }
 
 // Ensure returns dir holding this kit, extracting it when dir is missing or
-// does not verify. It never edits a kit in place: it extracts into a sibling
-// temporary directory, verifies that, and swaps it in, so a process running
-// scripts from the old copy, or a second dbpantry extracting at the same
-// time, never sees a half-written kit. extracted reports whether it wrote one.
+// does not verify. extracted reports whether it wrote one.
+//
+// It never edits a kit in place: it extracts into a sibling temporary
+// directory, verifies that, and moves it in with two renames (the old kit
+// aside, the new one in), so nothing ever reads a half-written kit. What
+// this does not promise (F-024, which corrected an earlier comment that
+// did): between the two renames dir is briefly absent, so a script started
+// from it in that instant fails to start; and a script already running
+// from the old copy reads any file it opens later from the new one. A
+// second dbpantry extracting at the same time either wins the last rename
+// or finds the winner's kit and uses it if it verifies. An atomic swap
+// would need dir to be a symlink, or a rename-exchange call that differs
+// on every platform; design.md D-136 records why this stays as it is.
 func (k *Kit) Ensure(dir string) (extracted bool, err error) {
 	if k.Verify(dir) == nil {
 		return false, nil
