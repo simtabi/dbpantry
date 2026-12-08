@@ -462,6 +462,8 @@ waiving them.
 - **A webhook's last delivery status, error and time survive a dashboard restart**: they are now written to
   `webhooks.json` (F-019). The file holds each signing secret in plain text, protected by its 0600 mode only; a
   code comment that called this "encrypted at rest" is corrected.
+- **The dashboard's log stream sends a line with no newline in 64 KiB parts** instead of holding it in memory
+  until the stream ends (F-023).
 - **Plaintext dumps written on the host are mode 0600**, and a backups directory `scripts/backup` creates is
   0700. Encrypted (`.age`) host dumps stay 0644, so the backup sidecar, which runs as the engine's user, can read
   and push them, and a backups directory a host run creates while encryption is on is 0755. A sidecar push now
