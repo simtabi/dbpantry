@@ -26,8 +26,11 @@ printf '$t %s\n' "\$*" >> "\$STUB_LOG"
 case "\$*" in
     "exec pg-1 --project proj -- id -u postgres") echo 999 ;;
     "exec pg-1 --project proj -- id -u nobody-here") exit 1 ;;
-    "list -f csv -c ns "*) printf 'pg-1,RUNNING\nmysql-1,STOPPED\nic-healthd-1,RUNNING\n' ;;
-    "list -f csv -c s ^pg-1\$ "*) echo RUNNING ;;
+    "list -f csv -c ns,config:user.label.incus-compose.service "*)
+        printf 'pg-1,RUNNING,pg\nmysql-1,STOPPED,mysql\nic-healthd-1,RUNNING,\nmdb-etcd1,RUNNING,etcd1\n' ;;
+    "list -f csv -c s ^pg-1\$ "*|"list -f csv -c s ^mdb-etcd1\$ "*) echo RUNNING ;;
+    "config get mdb-etcd1 user.healthcheck.status "*) echo healthy ;;
+    "exec mdb-etcd1 --project proj -- id -u etcd") echo 1001 ;;
     "list -f csv -c s ^mysql-1\$ "*) echo STOPPED ;;
     "config get pg-1 user.healthcheck.status "*) echo "\${STUB_PG_HEALTH-healthy}" ;;
     "config get pg-1 user.healthcheck.enabled "*) echo true ;;
@@ -67,8 +70,17 @@ done
 got="$(inc /usr/bin:/bin 'mdb_svc_exec pg true; echo rc=$?')"
 [[ "$got" == *"needs incus-compose"* && "$got" == *rc=127* ]] || vfail "no incus-compose was not refused: [$got]"
 
-got="$(inc "$P" 'mdb_be_running')"
-[[ "$got" == pg ]] || vfail "running is not the RUNNING services without the healthd sidecar: [$got]"
+got="$(inc "$P" 'mdb_be_running' | tr '\n' ' ')"
+[[ "$got" == "etcd1 pg " ]] || vfail "running is not the RUNNING services without the healthd sidecar: [$got]"
+# incus-compose 1.4.2 names an instance after the service's container_name when
+# it has one (the HA nodes: mdb-etcd1), else <service>-<n>. Read by name alone,
+# every HA service was "absent", so `up` waited out its budget with the whole
+# topology healthy (live, 2026-12-08). The service is the instance's label.
+[[ "$(inc "$P" 'mdb_svc_health etcd1')" == healthy ]] \
+    || vfail "health does not find an instance named by container_name: $(cat "$log")"
+inc "$P" 'mdb_svc_exec -u etcd etcd1 true' >/dev/null
+grep -qx "incus exec mdb-etcd1 --project proj -- id -u etcd" "$log" \
+    || vfail "exec -u does not resolve the user in an instance named by container_name: $(cat "$log")"
 grep '^incus ' "$log" | grep -qv -- '--project proj$' && vfail "an incus call is not pinned to the project: $(grep '^incus ' "$log" | grep -v -- '--project proj$' | head -1)"
 
 [[ "$(inc "$P" 'mdb_svc_health pg')" == healthy ]] || vfail "health does not read user.healthcheck.status"
@@ -201,6 +213,7 @@ got="$(inc "$P" 'mdb_be_up; echo rc=$?' MDB_WAIT_TIMEOUT=4 STUB_PG_HEALTH=unheal
 # metadata for localhost/dbpantry-pg:17" (live, incus-compose 1.4.2, 2026-12-08).
 # up builds the base first when a Patroni node is among the services, and only then.
 mkdir -p "$tmp/root/scripts"
+# shellcheck disable=SC2016  # expanded by the stub when it runs
 printf '#!/usr/bin/env bash\nprintf "build %%s\\n" "$*" >> "$STUB_LOG"\nexit "${STUB_BUILD_RC:-0}"\n' > "$tmp/root/scripts/build"
 chmod +x "$tmp/root/scripts/build"
 # shellcheck disable=SC2016  # expanded by the inner bash
