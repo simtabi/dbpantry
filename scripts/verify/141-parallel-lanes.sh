@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# verify: the harness runs checks in VERIFY_JOBS lanes at once (at most 8), runs a check marked "# alone:" first with nothing beside it, reports the rest in numeric order, still stops one that outruns its timeout, stops and fails a run that reaches VERIFY_BUDGET, and on an interrupt stops every check and waits for its cleanup (a planted harness, no container)
+# verify: the harness runs checks in VERIFY_JOBS lanes at once (at most 8), slowest last run first, runs a check marked "# alone:" first with nothing beside it, reports the rest in numeric order, still stops one that outruns its timeout, stops and fails a run that reaches VERIFY_BUDGET, and on an interrupt stops every check and waits for its cleanup (a planted harness, no container)
 # tags: fast structure
 # phase: 1
 # alone: times planted checks in wall-clock seconds
@@ -69,6 +69,30 @@ awk '/^→ 25-quick/{on=1} on && /quick output/{f=1} END{exit !f}' "$tmp/out" \
     || vfail "a check's output is not under its own name: $(cat "$tmp/out")"
 grep -q '5 passed' "$tmp/out" || vfail "the summary does not count all five: $(tail -4 "$tmp/out")"
 vinfo "the alone check is reported first, the rest in numeric order, each with its output under its name"
+
+# Escaped bug (full verify, OrbStack, 2026-12-09: 135 passed, then "the run
+# took 1802s, over the 1800s budget" with 131 stopped after 147s): lanes took
+# checks in numeric order, so a slow check numbered late (131, ~140s) started
+# near the end and ran alone while the other lanes sat empty. A run records
+# how long each laned check took (VERIFY_DURATIONS, run/verify-durations.tsv
+# by default) and the next run starts the slowest first; the report keeps its
+# numeric order.
+durations="$tmp/run/verify-durations.tsv"
+[[ -s "$durations" ]] || vfail "a run did not record its checks' durations in run/verify-durations.tsv"
+for n in 21-slow-a 22-slow-b 23-slow-c 25-quick; do
+    grep -qE "^$n	[0-9]+\$" "$durations" || vfail "run/verify-durations.tsv has no line for $n: $(tr '\n' '|' < "$durations")"
+done
+grep -q '24-loner' "$durations" && vfail "an '# alone:' check was recorded, though it never takes a lane"
+printf '21-slow-a\t1\n22-slow-b\t1\n23-slow-c\t1\n25-quick\t300\n99-gone\t7\n' > "$durations"
+run env VERIFY_JOBS=2 || vfail "the planted harness failed with recorded durations: $(tail -5 "$tmp/out")"
+first="$(grep '^start' "$lane_log" | grep -v 24-loner | head -1 | cut -d' ' -f2)"
+[[ "$first" == 25-quick ]] || vfail "the check recorded as slowest did not start first: $(tr '\n' ' ' < "$lane_log")"
+order="$(grep -oE '^→ [0-9]+-[a-z-]+' "$tmp/out" | sed -E 's/^→ //' | tr '\n' ' ')"
+[[ "$order" == "24-loner 21-slow-a 22-slow-b 23-slow-c 25-quick " ]] \
+    || vfail "with recorded durations the report left numeric order: $order"
+grep -qE '^99-gone	7$' "$durations" || vfail "a run dropped the recorded duration of a check it did not select"
+grep -qE '^25-quick	[0-9]$' "$durations" || vfail "a run did not replace a check's old duration with its new one: $(tr '\n' '|' < "$durations")"
+vinfo "lanes start the checks that took longest last run first (run/verify-durations.tsv), and the report stays numeric"
 
 # One lane is the serial runner it always was.
 run env VERIFY_JOBS=1 || vfail "VERIFY_JOBS=1 failed: $(tail -5 "$tmp/out")"
