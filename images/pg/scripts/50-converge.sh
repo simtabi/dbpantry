@@ -113,8 +113,23 @@ if is_true "${MDB_PG_PITR:-false}"; then
     # from whenever someone remembers to run a backup.
     if ! gosu postgres pgbackrest --stanza="$stanza" info 2>/dev/null | grep -q 'full backup'; then
         stage "taking the initial full backup (PITR needs a base to replay from)"
-        gosu postgres pgbackrest --stanza="$stanza" --type=full backup >/dev/null 2>&1 \
-            || stage "WARNING: the initial full backup failed; PITR is NOT usable yet"
+        # Up to three attempts, 30s apart: a first boot shares the machine with
+        # everything else starting, and one slow WAL segment should not leave
+        # PITR unusable until someone runs a backup by hand (check 135). The
+        # last ERROR line pgBackRest printed goes into the log, because "it
+        # failed" alone cannot be acted on.
+        backup_ok=0 backup_err=""
+        for attempt in 1 2 3; do
+            if backup_out="$(gosu postgres pgbackrest --stanza="$stanza" --type=full backup 2>&1)"; then
+                backup_ok=1
+                break
+            fi
+            backup_err="$(grep -E 'ERROR' <<< "$backup_out" | tail -1)"
+            stage "initial full backup attempt $attempt failed: ${backup_err:-$(tail -1 <<< "$backup_out")}"
+            (( attempt < 3 )) && sleep 30
+        done
+        (( backup_ok )) \
+            || stage "WARNING: the initial full backup failed after 3 attempts; PITR is NOT usable yet: ${backup_err:-see the attempts above}"
     fi
 
     if gosu postgres pgbackrest --stanza="$stanza" check >/dev/null 2>&1; then

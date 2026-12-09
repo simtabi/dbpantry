@@ -274,7 +274,7 @@ ENV S6_CMD_WAIT_FOR_SERVICES_MAXTIME=0 \
     S6_BEHAVIOUR_IF_STAGE2_FAILS=2 \
     S6_KEEP_ENV=1
 
-HEALTHCHECK --interval=10s --timeout=5s --start-period=60s --retries=5 \
+HEALTHCHECK --interval=10s --timeout=5s --start-period=300s --retries=5 \
     CMD test -f /run/mdb/converged && test ! -f /run/mdb/converge-failed && pg_isready -U "${POSTGRES_USER:-postgres}" -h /var/run/postgresql || exit 1
 # converged: healthy only once 50-converge.sh has finished, so `up` does not
 # return while the pooler's role or PITR's first full backup is still being

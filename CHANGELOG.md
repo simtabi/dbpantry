@@ -510,6 +510,14 @@ waiving them.
   process running?". Convergence now writes `/run/mdb/converged` when it has finished, boot clears it, and the
   image's healthcheck and the Helm chart's probe require it. The Patroni image, which has no convergence, has a
   healthcheck of its own. Found live on Incus; check 134.
+- **A slow first PostgreSQL boot no longer reads as unhealthy.** Health waits for convergence, but the
+  healthcheck's start period stayed 60s, so a first boot that converged after about 110s on a loaded machine
+  failed `up` with "container ... is unhealthy". The start period is now 300s, convergence's own readiness
+  deadline and the chart's startup budget; a fast boot still turns healthy at once. Check 134.
+- **The first PITR backup survives a loaded machine, and says why when it does not.** pgBackRest waited its
+  60s default for each WAL segment, the stage tried the backup once, and it discarded pgBackRest's output, so
+  PITR could stay unusable with no reason logged. `archive-timeout` is now 300s, the backup is tried three
+  times 30s apart, and each failure logs pgBackRest's last error line. Rebuild the pg image. Check 135.
 - **`dbpantry install --print` no longer fails now and then on macOS.** It printed each unit while a background
   producer could exit, and on macOS's bash 3.2 that signal broke the write ("printf: write error: Interrupted
   system call") about once in 40 runs. The units are now read in full before anything is printed. Check 97
