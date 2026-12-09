@@ -62,7 +62,7 @@ vinfo "a check marked '# alone:' ran with nothing beside it"
 
 # The "# alone:" checks run first, one at a time, so no lane has to empty for
 # each; the rest follow in numeric order, each with its output under its name.
-order="$(grep -oE '^→ [0-9]+-[a-z-]+' "$tmp/out" | cut -c5- | tr '\n' ' ')"
+order="$(grep -oE '^→ [0-9]+-[a-z-]+' "$tmp/out" | sed -E 's/^→ //' | tr '\n' ' ')"
 [[ "$order" == "24-loner 21-slow-a 22-slow-b 23-slow-c 25-quick " ]] \
     || vfail "checks were not reported alone-first, then in numeric order: $order"
 awk '/^→ 25-quick/{on=1} on && /quick output/{f=1} END{exit !f}' "$tmp/out" \
