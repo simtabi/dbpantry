@@ -518,6 +518,10 @@ waiving them.
   60s default for each WAL segment, the stage tried the backup once, and it discarded pgBackRest's output, so
   PITR could stay unusable with no reason logged. `archive-timeout` is now 300s, the backup is tried three
   times 30s apart, and each failure logs pgBackRest's last error line. Rebuild the pg image. Check 135.
+- **`project new` names an engine's state when provisioning fails.** It asked "is it running?" about a
+  crash-looping container that Compose listed as running, and checks 34 and 107 blamed the provisioning hooks.
+  It now says whether the engine is not running, running but unhealthy, or healthy with its own error above,
+  and the two checks stop on an unhealthy engine with that state. Check 136.
 - **`dbpantry install --print` no longer fails now and then on macOS.** It printed each unit while a background
   producer could exit, and on macOS's bash 3.2 that signal broke the write ("printf: write error: Interrupted
   system call") about once in 40 runs. The units are now read in full before anything is printed. Check 97

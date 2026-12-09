@@ -103,6 +103,14 @@ while IFS= read -r engine; do
         *) skipped+="$name "; continue ;;
     esac
 
+    # Running is not usable: a crash-looping container is "running" between
+    # restarts, and provisioning against it blamed the hooks (check 136).
+    health="$(cd "$MDB_ROOT" && mdb_svc_health "$name" 2>/dev/null || true)"
+    case "$health" in
+        healthy|none) ;;
+        *) vfail "$name is running but ${health:-of unknown health}; this check needs a healthy engine, so read its log and restart the stack" ;;
+    esac
+
     proj="vfy$$"
     add_cleanup "rm -f '$MDB_ROOT'/secrets/${name}_${proj}_user*_password.txt"
 
