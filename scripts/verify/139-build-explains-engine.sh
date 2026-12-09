@@ -97,3 +97,15 @@ first="$(awk 'NR > 1 && !/^[[:space:]]*(#|$)/{print; exit}' <<< "$up_body")"
 [[ "$first" == *mdb_runtime_require_reachable* ]] \
     || vfail "the Compose backend's up does not ask whether the engine answers first: $first"
 vinfo "up on Compose checks the engine before anything else"
+
+# Escaped bug (2026-12-09): the Podman hint said `xfs_growfs /`, and growing
+# /sysroot directly failed "Read-only file system": Fedora CoreOS mounts it
+# read-only. The documented way remounts it read-write inside a private mount
+# namespace first. The hint and the guide must both say so.
+for f in scripts/runtimes/20-podman.sh docs/guides/runtime-podman.md; do
+    if ! grep -qF 'unshare --mount' "$f" || ! grep -qF 'remount,rw /sysroot' "$f"; then
+        vfail "$f does not grow the machine's root filesystem the way Fedora CoreOS needs (remount /sysroot rw inside unshare --mount)"
+    fi
+    if grep -qE 'xfs_growfs /([^s]|$)' "$f"; then vfail "$f still says xfs_growfs on a mount Fedora CoreOS keeps read-only"; fi
+done
+vinfo "the Podman disk hint and guide grow /sysroot inside a private, read-write mount namespace"
