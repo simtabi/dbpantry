@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# verify: PostgreSQL's convergence always finishes and writes its marker, within its deadline, when pgBackRest hangs, fails without an ERROR line or fails with one (the real script, stubbed commands, no container)
+# verify: PostgreSQL's convergence waits for the real server, never the entrypoint's socket-only init server, and always finishes and writes its marker, within its deadline, when pgBackRest hangs, fails without an ERROR line or fails with one (the real script, stubbed commands, no container)
 # tags: fast pg
 # phase: 1
 
@@ -49,7 +49,21 @@ done
 # path is mapped to the repository all the same.
 
 printf '#!/bin/bash\nshift; exec "$@"\n' > "$work/bin/gosu"
-printf '#!/bin/bash\nexit 0\n' > "$work/bin/pg_isready"
+# The official entrypoint first runs a temporary server for initdb.d with
+# listen_addresses='' (docker-entrypoint.sh, docker_temp_server_start): it
+# answers on the Unix socket and never on TCP, then shuts down. With
+# STUB_TCP=down this stub answers the same way.
+cat > "$work/bin/pg_isready" <<'EOF'
+#!/bin/bash
+host=""
+while (( $# )); do
+    case "$1" in -h) host="$2"; shift ;; --host=*) host="${1#--host=}" ;; esac
+    shift
+done
+[[ -z "$host" || "$host" == /* ]] && exit 0
+[[ "${STUB_TCP:-up}" == down ]] && exit 2
+exit 0
+EOF
 # The backup's behaviour comes from STUB_BACKUP: ok, hang, bare (fails with no
 # ERROR line) or error (fails with one).
 cat > "$work/bin/pgbackrest" <<'EOF'
@@ -83,6 +97,20 @@ run_case() {
     grep -qF -- "$want" <<< "$out" || vfail "backup '$mode': the log does not say '$want': $(tail -3 <<< "$out" | tr '\n' '|')"
     vinfo "backup $mode: converged in ${took}s, logged '$want'"
 }
+
+# Escaped bug (full verify, OrbStack, 2026-12-09, check 15 "pg-1 is
+# unhealthy" after 416s): the readiness probe asked over the socket, so it
+# took the init server for the real one; psql then met "the database system
+# is shutting down", mdb-converge exited 2 and no marker was ever written.
+rm -rf "$work/run"; mkdir -p "$work/run"
+out="$(PATH="$work/bin:$PATH" STUB_TCP=down STUB_BACKUP=ok MDB_PG_PITR=true \
+    with_timeout $(( deadline * 3 )) bash "$work/conv.sh" 2>&1)" || true
+[[ ! -f "$work/run/converged" ]] \
+    || vfail "convergence took the socket-only init server for the real one and ran against it (wrote converged with TCP down)"
+if [[ ! -f "$work/run/converge-failed" ]] || ! grep -qF "not ready after ${deadline}s" <<< "$out"; then
+    vfail "with only the init server answering, convergence did not wait for the real server and fail at its deadline: $(tail -3 <<< "$out" | tr '\n' '|')"
+fi
+vinfo "the socket-only init server is not taken for the real server: convergence waits for TCP"
 
 run_case ok    "pgBackRest check passed"
 run_case bare  "attempt 3 failed: something went wrong"
