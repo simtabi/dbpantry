@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# verify: PostgreSQL's convergence waits for the real server, never the entrypoint's socket-only init server, and always finishes and writes its marker, within its deadline, when pgBackRest hangs, fails without an ERROR line or fails with one (the real script, stubbed commands, no container)
+# verify: PostgreSQL's convergence waits for the real server (the supervised postmaster, ready), never the entrypoint's init server, whatever listen_addresses says, and always finishes and writes its marker, within its deadline, when pgBackRest hangs, fails without an ERROR line or fails with one (the real script, stubbed commands, no container)
 # tags: fast pg
 # phase: 1
 # alone: times the convergence deadline in wall-clock seconds
@@ -40,9 +40,10 @@ sed -e "s#/usr/local/lib/mdb/#$MDB_ROOT/images/pg/scripts/#g" \
     -e 's/(( $(left) > 90 ))/(( $(left) > 5 ))/' \
     -e 's/then sleep 30;/then sleep 1;/' \
     -e 's/(( l < 15 ))/(( l < 2 ))/' \
+    -e "s#/command/s6-svstat#$work/bin/s6-svstat#g" \
     "$conv" > "$work/conv.sh"
 # shellcheck disable=SC2016  # literal text of the script, not expansions
-for want in "SECONDS + $deadline ))" "budget=$deadline" '$(left) > 5' 'then sleep 1;' 'l < 2' "$work/run"; do
+for want in "SECONDS + $deadline ))" "budget=$deadline" '$(left) > 5' 'then sleep 1;' 'l < 2' "$work/run" "$work/bin/s6-svstat"; do
     grep -qF -- "$want" "$work/conv.sh" \
         || vfail "$conv changed shape: could not shorten it ($want not found after substitution)"
 done
@@ -82,13 +83,33 @@ case "$*" in
     *check*) [[ "$STUB_BACKUP" == hang ]] && sleep 60; exit 0 ;;
 esac
 EOF
+# s6 supervises mdb-postgres as process 1111. The official entrypoint ends in
+# `exec postgres`, so the real postmaster keeps that PID; the init server is its
+# child, with another. postmaster.pid's first line is the postmaster's PID and
+# its eighth its status (PostgreSQL 10 on). pm sets the file: real (1111,
+# ready), init (4242, ready), starting (1111, starting) or none.
+cat > "$work/bin/s6-svstat" <<'STUB'
+#!/bin/bash
+[[ "$1" == -o && "$2" == pid && "$3" == /run/service/mdb-postgres ]] || { echo "s6-svstat stub: unexpected $*" >&2; exit 100; }
+echo 1111
+STUB
 chmod +x "$work/bin/"*
+pm() {   # $1: real | init | starting | none
+    rm -rf "$work/pgdata"; mkdir -p "$work/pgdata"
+    case "$1" in
+        real)     printf '1111\n%s\n1700000000\n5432\n/var/run/postgresql\n*\n  1234 5678\nready   \n' "$work/pgdata" ;;
+        init)     printf '4242\n%s\n1700000000\n5432\n/var/run/postgresql\n\n  1234 5678\nready   \n' "$work/pgdata" ;;
+        starting) printf '1111\n%s\n1700000000\n5432\n/var/run/postgresql\n*\n  1234 5678\nstarting\n' "$work/pgdata" ;;
+        none)     return 0 ;;
+    esac > "$work/pgdata/postmaster.pid"
+}
 
 run_case() {
     local mode="$1" want="$2" start out
     rm -rf "$work/run"; mkdir -p "$work/run"
     start=$SECONDS
-    out="$(PATH="$work/bin:$PATH" STUB_BACKUP="$mode" MDB_PG_PITR=true \
+    pm real
+    out="$(PATH="$work/bin:$PATH" PGDATA="$work/pgdata" STUB_BACKUP="$mode" MDB_PG_PITR=true \
         with_timeout $(( deadline * 3 )) bash "$work/conv.sh" 2>&1)" || true
     local took=$(( SECONDS - start ))
     [[ -f "$work/run/converged" ]] \
@@ -103,15 +124,33 @@ run_case() {
 # unhealthy" after 416s): the readiness probe asked over the socket, so it
 # took the init server for the real one; psql then met "the database system
 # is shutting down", mdb-converge exited 2 and no marker was ever written.
-rm -rf "$work/run"; mkdir -p "$work/run"
-out="$(PATH="$work/bin:$PATH" STUB_TCP=down STUB_BACKUP=ok MDB_PG_PITR=true \
-    with_timeout $(( deadline * 3 )) bash "$work/conv.sh" 2>&1)" || true
-[[ ! -f "$work/run/converged" ]] \
-    || vfail "convergence took the socket-only init server for the real one and ran against it (wrote converged with TCP down)"
-if [[ ! -f "$work/run/converge-failed" ]] || ! grep -qF "not ready after ${deadline}s" <<< "$out"; then
-    vfail "with only the init server answering, convergence did not wait for the real server and fail at its deadline: $(tail -3 <<< "$out" | tr '\n' '|')"
-fi
-vinfo "the socket-only init server is not taken for the real server: convergence waits for TCP"
+# The fix that followed asked over TCP on 127.0.0.1 instead, which the init
+# server never answers -- but neither does a real server whose mounted
+# 90-local.conf sets listen_addresses = '' or leaves 127.0.0.1 out, which
+# 20-conf.sh documents as a supported override (review of PR 64, 2026-12-09).
+# Readiness is now the supervised postmaster saying ready, which no setting
+# changes. Each case: postmaster.pid, TCP, and whether convergence finishes.
+wait_case() {   # $1: postmaster.pid (pm), $2: TCP up|down, $3: converges|waits, $4: what it is
+    rm -rf "$work/run"; mkdir -p "$work/run"
+    pm "$1"
+    out="$(PATH="$work/bin:$PATH" PGDATA="$work/pgdata" STUB_TCP="$2" STUB_BACKUP=ok MDB_PG_PITR=true \
+        with_timeout $(( deadline * 3 )) bash "$work/conv.sh" 2>&1)" || true
+    if [[ "$3" == converges ]]; then
+        [[ -f "$work/run/converged" ]] || vfail "$4: convergence did not finish: $(tail -3 <<< "$out" | tr '\n' '|')"
+        vinfo "$4: converges"
+    else
+        [[ ! -f "$work/run/converged" ]] || vfail "$4: convergence ran against a server that is not the real one, ready"
+        if [[ ! -f "$work/run/converge-failed" ]] || ! grep -qF "not ready after ${deadline}s" <<< "$out"; then
+            vfail "$4: convergence did not wait and fail at its deadline: $(tail -3 <<< "$out" | tr '\n' '|')"
+        fi
+        vinfo "$4: waits for the real server, then fails at its deadline"
+    fi
+}
+wait_case init     down waits     "the init server (another PID, socket only)"
+wait_case starting down waits     "the real server, still starting"
+wait_case none     down waits     "no postmaster.pid yet"
+wait_case real     down converges "the real server, ready, with listen_addresses = '' (no TCP)"
+wait_case real     up   converges "the real server, ready, on TCP too"
 
 run_case ok    "pgBackRest check passed"
 run_case bare  "attempt 3 failed: something went wrong"
