@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# verify: PostgreSQL is healthy only once its convergence (pooler objects, PITR stanza and first full backup) has finished, in the image and in the chart, with a start period that covers it
+# verify: PostgreSQL is healthy only once its convergence (pooler objects, PITR stanza and first full backup) has finished, in the image and in the chart, with a start period that covers it and no convergence step that can outlast it
 # tags: fast structure pg
 # phase: 1
 
@@ -81,6 +81,30 @@ chart_start="$(grep -A3 'pg_isready' "$chart" | sed -nE 's/^[[:space:]]*startupS
 (( start == chart_start )) \
     || vfail "the pg HEALTHCHECK start period is ${start}s and the chart's startupSeconds is ${chart_start}s; they budget the same boot"
 vinfo "start period ${start}s covers the ${budget}s readiness deadline and matches the chart"
+
+# Escaped bug (verify, OrbStack, 2026-12-09, check 105's scratch stack "is
+# unhealthy" after 413s): the readiness wait was the only step bounded by the
+# deadline. Stanza-create, up to three first-backup attempts (each waiting up to
+# pgBackRest's 300s archive-timeout for a WAL segment) and the final check ran
+# after it unbounded, so one slow segment held convergence past the start
+# period and the retries, and `up` failed on a container that was still at
+# work. The deadline is now one budget for all of convergence: every
+# pgBackRest call goes through one wrapper that stops it at the deadline, and
+# a retry waits only while time is left.
+mapfile -t calls < <(grep -nE '(^|[^-[:alnum:]_])pgbackrest[[:space:]]' "$conv" | grep -vE '^[0-9]+:[[:space:]]*#' || true)
+(( ${#calls[@]} == 1 )) \
+    || vfail "$conv runs pgbackrest directly on ${#calls[@]} line(s), want 1 (the bounded wrapper): $(printf '%s; ' "${calls[@]}")"
+[[ "${calls[0]}" == *'timeout "$'* ]] \
+    || vfail "$conv's one pgbackrest call is not stopped at the deadline by timeout: ${calls[0]}"
+wrapper="$(sed -nE 's/^([a-z_]+)\(\) \{.*/\1/p' "$conv" | while read -r fn; do
+    awk -v f="$fn" '$0 ~ "^"f"\\(\\) \\{"{on=1} on{print} on && /^}/{exit}' "$conv" | grep -q 'pgbackrest' && printf '%s\n' "$fn"; done | head -1)"
+[[ -n "$wrapper" ]] || vfail "$conv's pgbackrest call is not inside a function every step can use"
+uses="$(grep -cE "^[^#]*\\b$wrapper\\b" "$conv")"
+(( uses >= 4 )) || vfail "$conv uses $wrapper on $uses line(s); stanza-create, info, the first backup and check all need it"
+retry_sleep="$(grep -nE '^[^#]*sleep 30' "$conv" || true)"
+[[ -z "$retry_sleep" || "$retry_sleep" == *left* ]] \
+    || vfail "$conv sleeps between backup attempts without asking how much of the deadline is left: $retry_sleep"
+vinfo "every pgBackRest step runs through $wrapper, stopped at the ${budget}s deadline"
 
 phealth="$(awk '/^HEALTHCHECK/{on=1} on{print} on && !/\\$/{exit}' "$patroni")"
 [[ -n "$phealth" ]] || vfail "$patroni has no HEALTHCHECK of its own, so it inherits pg's, which waits for a marker its image never writes"
