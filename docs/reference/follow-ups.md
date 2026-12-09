@@ -13,6 +13,15 @@ What has not been verified yet, what is left for later, and how to close each it
 | The release workflow | The shared `go-release.yml` and the provenance attestation are proven only on GitHub, at the first tag (design.md D-110) | Push the first `vX.Y.Z-rc.N` tag and check `gh attestation verify` against its assets |
 | CI on the latest changes | GitHub Actions did not start jobs from #45 on, so the work since `main` at `f8c0d69` has been verified locally only (full `make verify`: 86 passed, 1 skipped) | The first CI run of the pull request that carries it |
 
+## Waiting on the owner
+
+Each of these needs a decision or a machine only the owner can provide; an agent cannot close them.
+
+| Item | What is needed | Then |
+|---|---|---|
+| Windows (WSL 2) and FreeBSD runs | **NEEDS-USER:** start the machines the runs need. Windows needs WSL 2, which needs nested virtualization that VMPal does not give Windows guests, so it runs on a Windows PC, or in the Windows 11 VM once the Mac is less loaded (the WSL 3.0.5 install stalled there under memory pressure on 2026-12-02). FreeBSD needs `dbpantry-freebsd` started from VMPal (an agent cannot start a VM that is still installing), or a Lima VM as recommended above | Run the steps in the Windows and FreeBSD rows of *Not verified yet* |
+| The test VMs | **NEEDS-USER:** decide whether to keep or delete them. The owner said "Keep them" on 2026-12-02, to revisit after the Windows and FreeBSD work: the Windows 11 VM, `dbpantry-freebsd` and `dbpantry-incus` in VMPal, and the kind cluster `dbpantry-verify` | Delete only on the owner's word |
+
 ## Left for later, on purpose
 
 | Item | Why |
