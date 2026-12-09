@@ -2,6 +2,7 @@
 # verify: failed and scheduled backups, low disk, stale backups, expiring certificates and stopped services raise an alert to MDB_ALERT_WEBHOOK_URL, with its token never on a command line
 # tags: backup alerts pg
 # phase: 4
+# alone: stops scheduled backups host-wide with pkill -f
 
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 

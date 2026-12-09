@@ -278,6 +278,55 @@ mdb_runtime_ready() {
     mdb_ctr info >/dev/null 2>&1
 }
 
+# Stop before work that needs the engine when it is not answering (check 139).
+# Auto-detection keeps the first installed CLI when none answers, so its own
+# error ("Cannot connect to the Docker daemon at .../orbstack/...") came from
+# the first image build and named neither the other engines nor what to start.
+# This names every installed engine, whether it answers, and how to start it.
+mdb_runtime_require_reachable() {
+    mdb_runtime_init || return 1
+    _mdb_rt_hook "$MDB_RUNTIME" reachable && return 0
+    local c label provider state other=""
+    _mdb_rt_err "the container engine $MDB_RUNTIME is not answering, so nothing can be built or started"
+    for c in $MDB_RUNTIME_ADAPTERS; do
+        _mdb_rt_hook "$c" present || continue
+        provider="$(_mdb_rt_hook "$c" provider 2>/dev/null || true)"
+        label="$c"
+        [[ -n "$provider" && "$provider" != "$c" ]] && label="$c ($provider)"
+        if _mdb_rt_hook "$c" reachable; then
+            state=answering
+            [[ "$c" != "$MDB_RUNTIME" ]] && other="$c"
+        else
+            state="not answering; start it: $(_mdb_rt_hook "$c" start_hint 2>/dev/null || printf 'start its service')"
+        fi
+        printf '  %s: %s
+' "$label" "$state" >&2
+    done
+    if [[ -n "$other" ]]; then
+        printf '  %s answers: unset CONTAINER_RUNTIME, or set CONTAINER_RUNTIME=%s
+' "$other" "$other" >&2
+    fi
+    return 1
+}
+
+# Where the engine keeps its disk, and how to read and reclaim it: a build that
+# runs out of space fails deep inside a layer with "no space left on device",
+# which reads like the host's disk (check 139).
+mdb_runtime_disk_hint() {
+    [[ -n "${MDB_RUNTIME:-}" ]] || mdb_runtime_init 2>/dev/null || true
+    _mdb_rt_hook "${MDB_RUNTIME:-}" disk_hint 2>/dev/null \
+        || printf 'the container engine stores images on its own disk; free space there and build again\n'
+}
+
+# After a failed build: explain what its log shows that the engine's own
+# message does not. Prints nothing when it recognises nothing.
+mdb_build_explain() {
+    local log="$1"
+    grep -q 'no space left on device' "$log" 2>/dev/null || return 0
+    _mdb_rt_err "the build ran out of disk inside the container engine ($MDB_RUNTIME), not necessarily on this machine:"
+    mdb_runtime_disk_hint | sed 's/^/  /' >&2
+}
+
 # Build an image, with whatever the adapter needs (Podman: --format docker, so
 # HEALTHCHECK survives).
 mdb_build() {
@@ -347,6 +396,29 @@ mdb_project_name() {
     local p
     p="$(_mdb_rt_compose_var COMPOSE_PROJECT_NAME)"
     printf '%s\n' "${p:-mdb}"
+}
+
+# The home another instance runs this Compose project from, if any: read from
+# where the project's containers mount /run/secrets, compared with this home's
+# secrets directory (both resolved, so /tmp and /private/tmp agree). Prints
+# nothing when every container is this home's, or there are none. Two homes
+# that share a project name share its containers, so `up` from one recreates
+# the other's on its own mounts (check 137).
+mdb_project_other_home() {
+    local ids id src want
+    mdb_runtime_init || return 0
+    ids="$(mdb_compose --profile '*' "$@" ps -aq 2>/dev/null)" || return 0
+    [[ -n "$ids" ]] || return 0
+    want="$(cd "$MDB_HOME/secrets" 2>/dev/null && pwd -P)" || want="$MDB_HOME/secrets"
+    for id in $ids; do
+        src="$(mdb_ctr inspect -f '{{range .Mounts}}{{if eq .Destination "/run/secrets"}}{{.Source}}{{end}}{{end}}' "$id" 2>/dev/null)"
+        [[ -n "$src" ]] || continue
+        [[ -d "$src" ]] && src="$(cd "$src" && pwd -P)"
+        if [[ "$src" != "$want" ]]; then
+            printf '%s\n' "${src%/secrets}"
+            return 0
+        fi
+    done
 }
 
 # Volumes of the Compose project. Every implementation names them
@@ -441,6 +513,7 @@ mdb_compose_up_wait() {
 # Child `bash -c` strings in the verify harness call these by name.
 export -f mdb_runtime_init mdb_runtime_register mdb_project_name mdb_ctr mdb_compose \
     mdb_runtime_ready mdb_build mdb_runtime_rootless mdb_runtime_provider mdb_compose_up_wait \
+    mdb_runtime_require_reachable mdb_runtime_disk_hint mdb_build_explain \
     mdb_running_services mdb_service_running mdb_service_health mdb_service_healthy \
     mdb_project_volumes _mdb_rt_compose_var _mdb_rt_err _mdb_rt_hook _mdb_rt_resolve_compose \
     _mdb_compose_home _mdb_compose_file \

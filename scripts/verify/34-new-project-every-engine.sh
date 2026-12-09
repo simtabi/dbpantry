@@ -2,6 +2,7 @@
 # verify: every engine family can provision a project through its hook
 # tags: provisioning engines
 # phase: 6
+# alone: provisions projects in the operator's running stack and writes the checkout's secrets/
 
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
@@ -101,6 +102,14 @@ while IFS= read -r engine; do
     case " $running " in
         *" $name "*) ;;
         *) skipped+="$name "; continue ;;
+    esac
+
+    # Running is not usable: a crash-looping container is "running" between
+    # restarts, and provisioning against it blamed the hooks (check 136).
+    health="$(cd "$MDB_ROOT" && mdb_svc_health "$name" 2>/dev/null || true)"
+    case "$health" in
+        healthy|none) ;;
+        *) vfail "$name is running but ${health:-of unknown health}; this check needs a healthy engine, so read its log and restart the stack" ;;
     esac
 
     proj="vfy$$"

@@ -5,6 +5,17 @@
 # runtime is chosen by runtime-lib.sh (CONTAINER_RUNTIME, D-60).
 
 _mdb_be_compose_up() {
+    # A stopped engine is named, with how to start it, before anything that
+    # needs it (check 139).
+    mdb_runtime_require_reachable || return 1
+    # Another home running this project would have its containers recreated
+    # on this home's mounts, and the reverse (check 137).
+    local other
+    other="$(mdb_project_other_home "$@")"
+    if [[ -n "$other" ]]; then
+        _mdb_rt_err "project $(mdb_project_name) is running from the home $other, not $MDB_HOME; run down from that home first, or give this one its own COMPOSE_PROJECT_NAME"
+        return 1
+    fi
     # Auto-heal overlapping MDB_NETWORK_SUBNET before compose creates the net
     # (Docker: "Pool overlaps with other one on this address space", D-103).
     # shellcheck source=../network-lib.sh

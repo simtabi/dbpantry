@@ -29,6 +29,28 @@ podman machine start
 The machine needs more than its 2 GB default. PostgreSQL with extensions, plus
 MySQL and MariaDB, wants about 4 GB, and Cassandra adds about 2 GB.
 
+`make build` needs room on the machine's disk too: the images build Go tools
+from source, and a full build peaks well above 10 GB. Choose the size at
+`podman machine init`. `podman machine set --disk-size` grows the disk, but
+Fedora CoreOS grows its root filesystem only on first boot, so it can stay at
+the old size. Compare them with `podman machine ssh df -h /`. If they differ,
+grow the partition, then the filesystem. Fedora CoreOS mounts `/sysroot`
+read-only, so `xfs_growfs` on it fails with "Read-only file system"; the second
+command grows it from a private mount namespace where it is remounted
+read-write, and the machine's own mount stays read-only:
+
+```bash
+podman machine ssh sudo growpart /dev/vda 4
+```
+
+```bash
+podman machine ssh "sudo unshare --mount sh -c 'mount -o remount,rw /sysroot && xfs_growfs /sysroot'"
+```
+
+XFS advises growing a filesystem by no more than about ten times its original
+size, so after a large jump, recreating the machine is the safer route. A build
+that runs out of space says so, and prints these commands (check 139).
+
 Linux: install `podman` and either `docker-compose` (v2) or `podman-compose`.
 Run `systemctl --user enable --now podman.socket` if you want Docker-API tools
 to work too.

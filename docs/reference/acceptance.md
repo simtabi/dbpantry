@@ -138,10 +138,12 @@ existed. Recorded here so the harness's size is explained rather than assumed.
 
 ## A note on running the harness
 
-Every check has been observed green — individually or in a clean run. A single
-uninterrupted full `make verify` has not completed on the development machine
-used here, because Docker reclaims images partway through a ~40 minute run: one
-run logged eight images present at build time and one at the end.
+Every check has been observed green — individually or in a clean run. A full
+`make verify` completed on OrbStack on 2026-12-09: 136 passed, 0 failed and 5
+skipped (the Kubernetes checks below), 141 checks in 26m07s in 4 lanes. Earlier
+full runs on the development machine did not complete, because Docker reclaimed
+images partway through a ~40 minute run: one run logged eight images present at
+build time and one at the end.
 
 The harness now says so itself rather than leaving it to be worked out. It
 snapshots the image list at start, and a check whose image has since vanished
@@ -161,6 +163,26 @@ No step of a run can wait for ever, and none waits silently (design.md D-127):
 - **Waits are deadlines in seconds.** `wait_for 180` and `wait_ready 180` end 180 seconds after they start. Each probe they run is stopped after at most `MDB_PROBE_TIMEOUT` seconds (30), so a probe that hangs cannot hold a wait past its deadline. They used to count tries, so a slow probe stretched "180" to many minutes, and one that never returned waited for ever.
 - **A stack that never turns healthy fails `compose up --wait`** after `MDB_WAIT_TIMEOUT` seconds (600 in the harness). `make up` itself sets no limit unless you set one.
 - **The dbpantry binary is built once per run** and shared, where each check that needed it used to build its own.
+- **Checks run in lanes, and a run has a budget** (design.md D-139). `VERIFY_JOBS` checks run at once (4 by default; `VERIFY_JOBS=1 make verify` runs them one by one). Their output is printed in numeric order as each finishes. A check that shares anything with another (the operator's stack, the checkout's files, the images, a fixed port) carries `# alone: <why>` under its `# phase:` line and runs first, with no other check beside it; check 141 fails a check that changes shared state without one. `VERIFY_JOBS` is 1 to 8, because a lane takes its ports and subnets from one of eight blocks. A whole run that reaches `VERIFY_BUDGET` seconds (1800) fails, even when every check passed: no check runs past what is left of the budget, and one that would start with none left is failed as not run. Ctrl-C stops every running check, waits for its cleanup, then exits 130.
+
+
+### Kubernetes checks
+
+Five checks need a live Kubernetes cluster and skip without one: 61, 91, 109,
+112 and 132. Point them at a local cluster's kubectl context:
+
+```bash
+MDB_VERIFY_K8S_CONTEXT=kind-dbpantry-verify MDB_VERIFY_KIND_CONTEXT=kind-dbpantry-verify make verify CHECKS=61,91,109,112,132
+```
+
+| Variable | Turns on | Accepts |
+|---|---|---|
+| `MDB_VERIFY_K8S_CONTEXT` | 91, 109, 112 and 132 | a local context: `kind-<name>`, `orbstack` (OrbStack's built-in cluster), `docker-desktop`, `rancher-desktop` or `minikube` |
+| `MDB_VERIFY_KIND_CONTEXT` | the live half of 61 (its stub half always runs) | a kind context, `kind-<name>`, with the CloudNativePG operator installed ([Kubernetes](../guides/kubernetes.md#cloudnativepg)) |
+
+- **Each check deploys into its own throwaway `mdbscratch*` namespace** and deletes it afterwards, so the cluster's other workloads are left alone.
+- **Set both variables on a full `make verify`** to run these checks with the rest, in the same lanes and under the same `VERIFY_BUDGET`. The 26m07s run above was measured without them.
+- **Create a kind cluster** with `kind create cluster --name dbpantry-verify`; its context is then `kind-dbpantry-verify`. The [Kubernetes guide](../guides/kubernetes.md) lists the tools the backend needs.
 
 ---
 

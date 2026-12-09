@@ -2,6 +2,7 @@
 # verify: killing the Patroni leader elects a new one, the write port follows, and the HA pooler follows it too
 # tags: ha
 # phase: 7
+# alone: times leader election against MDB_HA_FAILOVER_BUDGET, which load from other stacks would stretch
 
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 

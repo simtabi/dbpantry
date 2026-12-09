@@ -27,6 +27,9 @@ _mdb_incus_compose() {
         || { _mdb_rt_err "MDB_BACKEND=incus needs incus-compose on PATH (docs/guides/incus.md)"; return 127; }
     local a has_f=0 has_p=0 f p
     for a in "$@"; do
+        # After --, the words belong to the command run in a service, whose own
+        # -f (`patronictl list -f tsv`) is not incus-compose's --file.
+        [[ "$a" == -- ]] && break
         case "$a" in
             -f|--file|--file=*) has_f=1 ;;
             --profile|--profile=*) has_p=1 ;;
@@ -91,10 +94,27 @@ _mdb_incus() {
     incus "${own[@]}" --project "$(_mdb_incus_project)" "$@"
 }
 
-_mdb_incus_instance() { printf '%s-1\n' "$1"; }
+# Instances with the service each runs, from the label incus-compose sets on
+# every one: "name,state,service". The name is not enough: incus-compose 1.4.2
+# names an instance after the service's container_name when it has one (the HA
+# nodes: mdb-etcd1), else <service>-<n>. Its sidecars carry no service label.
+_mdb_incus_instances() {
+    _mdb_incus list -f csv -c ns,config:user.label.incus-compose.service 2>/dev/null
+}
+
+_mdb_incus_instance() {
+    local name
+    name="$(_mdb_incus_instances | awk -F, -v s="$1" '$3 == s {print $1; exit}')"
+    printf '%s\n' "${name:-$1-1}"
+}
 
 _mdb_be_incus_down()   { _mdb_incus_compose --profile '*' "$@" down; }
 _mdb_be_incus_status() { _mdb_incus_compose --profile '*' "$@" ps; }
+# Restart, start and stop keep a service's data, as on Compose. Every profile, as
+# exec does: the service may sit in one MDB_PROFILES leaves out.
+_mdb_be_incus_restart() { _mdb_incus_compose --profile '*' restart "$@"; }
+_mdb_be_incus_start()   { _mdb_incus_compose --profile '*' start "$@"; }
+_mdb_be_incus_stop()    { _mdb_incus_compose --profile '*' stop "$@"; }
 
 # incus-compose logs takes -f/--follow and service names, nothing else (1.3.5,
 # cmd/incus-compose/logs.go): `make logs` passes Compose's --tail=100, which it
@@ -118,12 +138,10 @@ _mdb_be_incus_logs() {
     _mdb_incus_compose --profile '*' logs "${keep[@]}"
 }
 
-# Running services: RUNNING instances named <service>-<n>, minus the healthd
-# sidecar and one-off helpers incus-compose may add.
+# Running services: the service labels of RUNNING instances. The healthd
+# sidecar and one-off helpers incus-compose may add carry none.
 _mdb_be_incus_running() {
-    _mdb_incus list -f csv -c ns 2>/dev/null \
-        | awk -F, '$2=="RUNNING" {print $1}' \
-        | sed -E 's/-[0-9]+$//' | grep -vE '^(ic-healthd|healthd)' | sort -u || true
+    _mdb_incus_instances | awk -F, '$2 == "RUNNING" && $3 != "" {print $3}' | sort -u || true
 }
 
 _mdb_be_incus_health() {
@@ -149,11 +167,29 @@ _mdb_be_incus_health() {
 }
 
 # up -d, then wait like `compose up --wait`: every started service healthy (or
-# running without a healthcheck), until MDB_WAIT_TIMEOUT.
+# running without a healthcheck), until MDB_WAIT_TIMEOUT (600s by default, the
+# harness's figure: past the 350s pg's healthcheck may take on a first boot).
 _mdb_be_incus_up() {
     mdb_export_caddy_config_hash
+    # Patroni is built FROM dbpantry-pg. incus-compose builds each image under a
+    # throwaway tag and deletes it once imported, so the pg base never stays in
+    # the builder's store ("failed to resolve source metadata for
+    # localhost/dbpantry-pg:17", incus-compose 1.4.2, 2026-12-08). Compose keeps
+    # it, so only this backend builds it first.
+    if _mdb_incus_compose "$@" config --services 2>/dev/null | grep -qE '^patroni[0-9]*$'; then
+        "$MDB_RT_ROOT/scripts/build" pg || return
+    fi
+    # DNS runs in the project, on the stack's network (compose.incus.yml), so
+    # lookups never cross a bridge that Docker's FORWARD DROP policy cuts. A
+    # scope the project already carries wins over the file, so a project an
+    # earlier up opted into the shared sidecar is moved first.
+    local scope
+    scope="$(_mdb_incus project get "$(_mdb_incus_project)" user.label.dns.scope 2>/dev/null || true)"
+    if [[ -n "$scope" && "$scope" != project ]]; then
+        _mdb_incus project set "$(_mdb_incus_project)" user.label.dns.scope=project || return
+    fi
     _mdb_incus_compose "$@" up -d || return
-    local budget="${MDB_WAIT_TIMEOUT:-300}" i svcs s pending
+    local budget="${MDB_WAIT_TIMEOUT:-600}" i svcs s pending
     for (( i = 0; i < budget; i += 2 )); do
         svcs="$(_mdb_be_incus_running)"
         pending=0
@@ -181,7 +217,12 @@ _mdb_incus_exec() {
         uid="$(_mdb_incus_uid "$_MDB_SVC" "$_MDB_SVC_USER")" || return
         flags+=(-u "$uid")
     fi
-    _mdb_incus_compose exec ${flags[@]+"${flags[@]}"} "$_MDB_SVC" "$@"
+    # Every profile: the service may sit in one MDB_PROFILES leaves out (a stack
+    # started with up --profiles mongodb). Compose enables a targeted service's
+    # profile; incus-compose loads only those it is given ("No service ...",
+    # incus-compose 1.4.2, 2026-12-08).
+    # -- ends incus-compose's flags, so the command's own reach it unread.
+    _mdb_incus_compose --profile '*' exec ${flags[@]+"${flags[@]}"} "$_MDB_SVC" -- "$@"
 }
 
 # incus-compose exec -u takes a numeric uid only ("invalid argument "postgres"
@@ -197,7 +238,7 @@ _mdb_incus_uid() {
 _mdb_be_incus_exec()     { _mdb_incus_exec 0 "$@"; }
 _mdb_be_incus_exec_tty() { _mdb_incus_exec 1 "$@"; }
 
-_mdb_be_incus_cp() { _mdb_incus_compose cp "$1" "$2"; }
+_mdb_be_incus_cp() { _mdb_incus_compose --profile '*' cp "$1" "$2"; }
 
 # Custom storage volumes of the project, in MDB_INCUS_POOL (default: default).
 _mdb_be_incus_volumes() {

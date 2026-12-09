@@ -19,7 +19,15 @@ export MDB_STAGE
 source /usr/local/lib/mdb/mdb-lib.sh
 
 SECRET=/run/secrets/cassandra_root_password.txt
-[ -r "$SECRET" ] || { stage "no root secret mounted; leaving credentials alone"; exit 0; }
+# The health signal (the image's HEALTHCHECK, the chart's probe) tests this
+# marker: Cassandra counts as healthy only once a working credential is settled
+# over CQL, not when nodetool first reports UN, which is before 9042 opens.
+# 10-perms.sh clears it at boot.
+if [ ! -r "$SECRET" ]; then
+    stage "no root secret mounted; leaving credentials alone"
+    : > /run/mdb/provisioned
+    exit 0
+fi
 NEW_PW="$(tr -d '\n' < "$SECRET")"
 [ -n "$NEW_PW" ] || die "the root secret is empty"
 
@@ -32,6 +40,7 @@ for _ in $(seq 1 120); do
     # Already rotated on a previous boot? Then there is nothing to do.
     if cqlsh -u cassandra -p "$NEW_PW" -e "SELECT release_version FROM system.local" >/dev/null 2>&1; then
         stage "superuser password already rotated"
+        : > /run/mdb/provisioned
         exit 0
     fi
     sleep 5
@@ -60,6 +69,7 @@ done
 (( verified )) || die "the rotated password does not work after 24s; refusing to continue"
 
 stage "default superuser credential replaced"
+: > /run/mdb/provisioned
 
 # Projects: keyspace plus a least-privilege role, the same triplet contract
 # every other engine honours (SPEC section 22.2).

@@ -546,7 +546,25 @@ scratch_stack() {
         || vfail "scripts/init did not create the scratch instance's .env, secrets and certs in $SCRATCH_HOME"
     # Every port key moves to a run of free high ports. The active lines are
     # deleted rather than overridden: check-env reads every assignment.
-    base=$(( 41000 + (RANDOM % 200) * 100 ))
+    #
+    # In a lane (run.sh, VERIFY_LANE) each block is the lane's own: ports are
+    # probed here and bound only at `up`, so two lanes probing at once could
+    # take the same free ones, and the same goes for subnets (check 141).
+    # Lane L: stack ports from 41000 + 2000L, fixture ports from 57000 + 1000L,
+    # subnets 10.(200 + 6L .. 205 + 6L) and 10.(150 + 6L .. 155 + 6L).
+    local lane="" net_oct fnet_oct fbase
+    [[ "${VERIFY_LANE:-}" =~ ^[0-9]+$ ]] && lane=$(( VERIFY_LANE % 8 ))
+    if [[ -n "$lane" ]]; then
+        base=$(( 41000 + lane * 2000 + (RANDOM % 19) * 100 ))
+        net_oct=$(( 200 + lane * 6 + RANDOM % 6 ))
+        fnet_oct=$(( 150 + lane * 6 + RANDOM % 6 ))
+        fbase=$(( 57000 + lane * 1000 + (RANDOM % 4) * 200 ))
+    else
+        base=$(( 41000 + (RANDOM % 200) * 100 ))
+        net_oct=$(( 200 + RANDOM % 50 ))
+        fnet_oct=$(( 150 + RANDOM % 50 ))
+        fbase=$(( 47000 + (RANDOM % 100) * 200 ))
+    fi
     sed -i.bak -E '/^(COMPOSE_PROJECT_NAME|MDB_PROFILES|MDB_BACKUP_DIR|MDB_NETWORK_SUBNET|MDB_FIXTURE_NETWORK_SUBNET|MDB_FIXTURE_PORT_BASE|MDB_[A-Z0-9_]*PORT)=/d' "$SCRATCH_HOME/.env" \
         && rm -f "$SCRATCH_HOME/.env.bak"
     {
@@ -555,14 +573,13 @@ scratch_stack() {
         printf 'MDB_PROFILES="%s"\n' "$profiles"
         printf 'MDB_BACKUP_DIR="%s"\n' "$SCRATCH_HOME/backups"
         # Its own subnet too: the operator's mdb_net already holds the default.
-        printf 'MDB_NETWORK_SUBNET=10.%s.%s.0/24\n' "$(( 200 + RANDOM % 50 ))" "$(( RANDOM % 250 ))"
+        printf 'MDB_NETWORK_SUBNET=10.%s.%s.0/24\n' "$net_oct" "$(( RANDOM % 250 ))"
         # And its fixture's (`dbpantry fixture` in a scratch stack): every fixture
         # otherwise claims 172.29.0.0/16 and ports from 55000, which a fixture
         # already running on this host holds, so Docker refused the network
         # (2026-11-17, check 64 beside laranail/settings' fixture). 10.150-199
         # never meets the stack's 10.200-249 above.
-        printf 'MDB_FIXTURE_NETWORK_SUBNET=10.%s.%s.0/24\n' "$(( 150 + RANDOM % 50 ))" "$(( RANDOM % 250 ))"
-        fbase=$(( 47000 + (RANDOM % 100) * 200 ))
+        printf 'MDB_FIXTURE_NETWORK_SUBNET=10.%s.%s.0/24\n' "$fnet_oct" "$(( RANDOM % 250 ))"
         while _fixture_ports_busy "$fbase"; do fbase=$(( fbase + 200 )); done
         printf 'MDB_FIXTURE_PORT_BASE=%s\n' "$fbase"
         for key in $(grep -oE '^#?MDB_[A-Z0-9_]*PORT=' "$MDB_ROOT/.env.example" | tr -d '#=' | sort -u); do
@@ -594,11 +611,23 @@ scratch_run() {
         -u MDB_HOME MDB_RT_ROOT="$SCRATCH_DIR" ${home_env[@]+"${home_env[@]}"} "$@" )
 }
 
-# `make up` in the scratch stack, with mdb_up's failure tail.
+# `make up` in the scratch stack, with mdb_up's failure tail, then the log of
+# each service that is not healthy. `up` says only "container ... is
+# unhealthy", and the cleanup that follows removes the container, so without
+# its log a failed boot cannot be diagnosed afterwards (check 105, 2026-12-09:
+# pg unhealthy after 413s, with nothing to say why).
 scratch_up() {
-    local out rc=0
+    local out rc=0 svc health
     out="$(scratch_run make up "$@" 2>&1)" || rc=$?
-    (( rc == 0 )) || printf '%s\n' "$out" | tail -25 | sed 's/^/      /' >&2
+    (( rc == 0 )) && return 0
+    printf '%s\n' "$out" | tail -25 | sed 's/^/      /' >&2
+    while IFS= read -r svc; do
+        [[ -n "$svc" ]] || continue
+        health="$(scratch_call mdb_svc_health "$svc" 2>/dev/null || true)"
+        [[ "$health" == healthy || "$health" == none ]] && continue
+        printf '      -- %s (%s), last 40 log lines --\n' "$svc" "${health:-unknown}" >&2
+        scratch_call mdb_compose logs --no-color --tail 40 "$svc" 2>&1 | sed 's/^/      /' >&2 || true
+    done < <(scratch_call mdb_compose ps -a --services 2>/dev/null || true)
     return "$rc"
 }
 

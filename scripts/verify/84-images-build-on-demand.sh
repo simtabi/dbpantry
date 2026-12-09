@@ -2,6 +2,7 @@
 # verify: every service that runs one of our own images can build it, so `up` builds whatever is missing
 # tags: fast structure
 # phase: 1
+# alone: runs scripts/gen-compose, rewriting the checkout's generated compose files other checks read
 
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 

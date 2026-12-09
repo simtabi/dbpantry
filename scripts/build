@@ -82,6 +82,23 @@ if [[ "$engine_count" -eq 0 && -z "$explicit_derived" ]]; then
     exit 1
 fi
 
+# A stopped engine fails here, naming every installed engine and how to start
+# it, rather than on the first image with the CLI's own error (check 139).
+mdb_runtime_require_reachable || exit 1
+
+# Every build goes through build_image, so a failure the engine reports badly
+# (a full disk deep inside a layer) is explained after its own output.
+build_log="$(mktemp "${TMPDIR:-/tmp}/mdb-build.XXXXXX")"
+trap 'rm -f "$build_log"' EXIT
+build_image() {
+    local rc=0
+    mdb_build "$@" 2>&1 | tee "$build_log" || rc=$?
+    if (( rc != 0 )); then
+        mdb_build_explain "$build_log"
+        exit "$rc"
+    fi
+}
+
 for engine in ${engines[@]+"${engines[@]}"}; do
     [[ -f "$ROOT/images/$engine/Dockerfile" ]] \
         || { printf 'images/%s/Dockerfile does not exist\n' "$engine" >&2; exit 1; }
@@ -122,7 +139,7 @@ for engine in ${engines[@]+"${engines[@]}"}; do
     }
 
     printf 'building %s\n  from %s\n' "$tag" "$base"
-    mdb_build \
+    build_image \
         -f "$ROOT/images/$engine/Dockerfile" \
         --build-arg "BASE_IMAGE=$base" \
         --build-arg "GO_IMAGE=$go_image" \
@@ -162,7 +179,7 @@ case " $explicit_derived " in *" caddy "*)     build_caddy=1     ;; *) build_cad
 if (( build_pgbouncer )) && [[ -f "$ROOT/images/pgbouncer/Dockerfile" ]]; then
     tag="$PREFIX/dbpantry-pgbouncer:dev"
     printf 'building %s\n  from docker.io/library/debian:12-slim + PGDG\n' "$tag"
-    mdb_build -f "$ROOT/images/pgbouncer/Dockerfile" -t "$tag" "$ROOT/images"
+    build_image -f "$ROOT/images/pgbouncer/Dockerfile" -t "$tag" "$ROOT/images"
     derived=$(( derived + 1 ))
 fi
 
@@ -172,7 +189,7 @@ fi
 if (( build_caddy )) && [[ -f "$ROOT/images/caddy/Dockerfile" ]]; then
     tag="$PREFIX/dbpantry-caddy:dev"
     printf 'building %s\n  from the bases pinned in images/caddy/Dockerfile\n' "$tag"
-    mdb_build -f "$ROOT/images/caddy/Dockerfile" -t "$tag" "$ROOT/images"
+    build_image -f "$ROOT/images/caddy/Dockerfile" -t "$tag" "$ROOT/images"
     derived=$(( derived + 1 ))
 fi
 
@@ -180,7 +197,7 @@ if (( build_patroni )) && [[ -f "$ROOT/images/patroni/Dockerfile" ]]; then
     pg_version="$(version_for pg)"
     tag="$PREFIX/dbpantry-patroni:$pg_version"
     printf 'building %s\n  from %s/dbpantry-pg:%s\n' "$tag" "$PREFIX" "$pg_version"
-    mdb_build \
+    build_image \
         -f "$ROOT/images/patroni/Dockerfile" \
         --build-arg "ENGINE_VERSION=$pg_version" \
         --build-arg "IMAGE_PREFIX=$PREFIX" \

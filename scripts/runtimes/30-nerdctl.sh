@@ -13,3 +13,10 @@ _mdb_rt_nerdctl_compose() {
 
 _mdb_rt_nerdctl_rootless() { [[ "$(id -u)" != 0 ]]; }
 _mdb_rt_nerdctl_provider() { printf 'containerd\n'; }
+
+_mdb_rt_nerdctl_start_hint() { printf 'start containerd (and buildkitd for builds)\n'; }
+
+_mdb_rt_nerdctl_disk_hint() {
+    printf 'what containerd holds: nerdctl system df\n'
+    printf 'reclaim it: nerdctl builder prune, then nerdctl system prune\n'
+}

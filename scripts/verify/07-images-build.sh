@@ -2,6 +2,7 @@
 # verify: every image that has a Dockerfile builds, and all four eventually exist
 # tags: build
 # phase: 5
+# alone: rebuilds and retags the shared localhost/dbpantry-* images other checks run
 
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 

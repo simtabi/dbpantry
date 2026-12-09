@@ -2,6 +2,7 @@
 # verify: the pooler serves client TLS: prod refuses plaintext and requires TLS upstream, dev still connects, and mTLS holds end to end
 # tags: pooling tls security prod
 # phase: 6
+# alone: writes the checkout's certs/ca.srl and uses a subnet inside the scratch-stack range
 
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 

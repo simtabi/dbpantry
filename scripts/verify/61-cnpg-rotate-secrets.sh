@@ -2,6 +2,7 @@
 # verify: rotate-secrets republishes secrets to the backend, so a running CloudNativePG cluster takes the new superuser password (live half needs a kind cluster)
 # tags: security kubernetes
 # phase: 4
+# alone: deploys to a kind cluster when MDB_VERIFY_KIND_CONTEXT is set
 
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 

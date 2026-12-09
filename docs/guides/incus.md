@@ -12,8 +12,10 @@ do on Compose.
 > `make logs`, a query through the backend's exec, `make backup ENGINE=pg`,
 > and a row surviving `make down` and `make up`. On 2026-11-16 the same run was
 > repeated on the same OS and versions, from `main` at `00726f1`: every step passed
-> except `make logs`, which incus-compose refused over `--tail` (fixed since). The
-> other engines, HA and PITR have not been run on Incus. Verify check 58 pins the mapping against stub
+> except `make logs`, which incus-compose refused over `--tail` (fixed since). On
+> 2026-12-08 MySQL, MongoDB, Cassandra, PITR and the HA topology ran on Ubuntu 26.04
+> arm64 with incus-compose 1.4.2, each in a separate home, through restart, rebuild
+> and down/up (design.md D-137). Verify check 58 pins the mapping against stub
 > binaries.
 >
 > **With a separate home (`MDB_HOME` apart from the kit), run once.** On 2026-11-24, on the same OS and
@@ -96,6 +98,7 @@ incus config get pg-1 user.healthcheck.status --project mdb
 |---|---|
 | up | `incus-compose up -d`, then wait for every service's `user.healthcheck.status` to be `healthy` (written by the ic-healthd sidecar) |
 | down, status, logs | `incus-compose down`, `ps`, `logs`; `logs` takes only `-f` and service names, so Compose's `--tail`, `--since` and the like are dropped with a note |
+| restart, start, stop | `incus-compose restart`, `start`, `stop` with the service names; the data stays |
 | exec `[-u USER]` | `incus-compose exec -T [-u UID] SERVICE ...`; a user name is resolved to its uid inside the instance first |
 | cp | `incus-compose cp SERVICE:PATH DEST` |
 | running, health | `incus list --project P` (RUNNING `<service>-<n>`) and `user.healthcheck.status` |
@@ -112,6 +115,10 @@ Measured on the 2026-11-04 run. Each one is pinned by check 58.
 | `exec -u` takes a numeric uid only | a name is resolved with `id -u` inside the instance; an unknown name is refused before anything runs |
 | A secret's bare `target` lands at `/<name>`, not `/run/secrets/<name>` | secret targets in the Compose files are absolute paths, the same file on both backends |
 | Volumes are named `vol-<name>` (`vol-pg-data`, `vol-pg-pitr`) | `make destroy` treats `*-pitr` as a recovery volume, as it does `*_pitr` on Compose |
+| incus-compose loads only the profiles it is given, where Compose enables a named service's own | exec, cp, restart, start and stop pass every profile, so a service outside `MDB_PROFILES` is found |
+| Docker, as the image builder, sets the host's `FORWARD` policy to DROP, which drops traffic between Incus bridges; incus-compose's shared DNS sidecar sits on a bridge of its own, so the HA topology's etcd nodes could not resolve each other (`lookup etcd2: i/o timeout`) | `compose.incus.yml` runs a DNS sidecar of the project's own on the stack's network (`x-incus-compose.dns`, `scope: project`), so lookups never cross a bridge; `up` moves a project an earlier `up` put on the shared sidecar. No host firewall change is needed |
+| incus-compose builds each image under a throwaway tag and deletes it once imported, so an image built `FROM` another of ours finds no base | `up` builds the pg base first when a Patroni node is among the services |
+| An instance is named after its service's `container_name` when it has one (the HA nodes: `mdb-etcd1`), else `<service>-<n>` | running services, health and `exec -u` find an instance by its `user.label.incus-compose.service` label, not its name |
 | Changing a published port on a running stack is not applied to an existing instance | `make down` then `make up` |
 | Ports are proxy devices, not the build runtime's | check-env's rootless low-port rule applies on Compose only; collisions are still checked on every backend |
 | A new storage volume's owner comes from the image's `USER`, and a native Incus image cannot resolve a name ("no such user or group in the image") | the engine images set `USER 0`, never `USER root` (check 113) |
@@ -131,10 +138,6 @@ podman rmi localhost/dbpantry-mysql:8.4            # or docker rmi
 - Whether the Compose hardening keys (`cap_drop`, `security_opt`, `ulimits`,
   `shm_size`) are all honoured; incus-compose's compatibility matrix is the
   reference. Incus-specific limits go in `x-incus` blocks.
-- MySQL, MongoDB, Cassandra, the HA topology and PITR on Incus. MySQL's
-  entrypoint loops on `chown` under `/dev`; MongoDB stops with "Permission
-  denied" on its password file, which the upstream image reads as uid 999
-  ([follow-ups](../reference/follow-ups.md)).
 - incus-compose waits at most two minutes for a service's health check, a
   limit it does not let a caller raise.
 - `make status` asks for every profile, so incus-compose warns about the

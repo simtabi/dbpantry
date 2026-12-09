@@ -2,6 +2,7 @@
 # verify: every image reference names its registry, so every runtime resolves it the same way
 # tags: fast structure runtime
 # phase: 1
+# alone: runs scripts/gen-compose, rewriting the checkout's generated compose files other checks read
 
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 

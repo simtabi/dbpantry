@@ -95,6 +95,13 @@ RUN set -eux; \
 # is what makes the write port follow an election rather than a static config.
 EXPOSE 8008
 
+# Its own healthcheck: the one inherited from dbpantry-pg waits for the converge
+# stage's marker, and this image has no converge stage (check 134). The same
+# question as compose.ha.yml: any node answering Patroni's REST API is healthy.
+# Asked with Patroni's own Python, since a Dockerfile calls no curl (check 70).
+HEALTHCHECK --interval=5s --timeout=3s --start-period=60s --retries=12 \
+    CMD ["/opt/patroni/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8008/health', timeout=2)"]
+
 LABEL org.opencontainers.image.title="dbpantry-patroni" \
       org.opencontainers.image.description="dbpantry PostgreSQL under Patroni, for the rehearsal HA topology" \
       org.opencontainers.image.licenses="PostgreSQL"

@@ -127,6 +127,10 @@ if is_true "${MDB_PG_PITR:-false}"; then
         printf '[global]\n'
         printf 'repo1-retention-full=%s\n' "${MDB_PGBACKREST_RETENTION_FULL:-2}"
         printf 'start-fast=y\n'
+        # How long backup and check wait for each WAL segment they need to reach
+        # the repository. The default is 60s, which a loaded machine can miss
+        # for the first backup's segment (check 135), and the backup then fails.
+        printf 'archive-timeout=300\n'
         printf 'compress-type=zst\n'
         printf 'log-level-console=info\n'
         printf 'log-level-file=off\n'

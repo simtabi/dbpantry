@@ -2,6 +2,7 @@
 # verify: new-project --creator gives a PostgreSQL project a login that creates databases and roles and is not a superuser, reported by endpoints only when provisioned
 # tags: provisioning pg structure
 # phase: 6
+# alone: provisions a project in the operator's running stack and writes the checkout's secrets/
 
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
@@ -94,6 +95,9 @@ if ! mdb_be_running 2>/dev/null | grep -qx pg; then
     vinfo "pg is not running; skipped the live half"
     exit 0
 fi
+health="$(mdb_svc_health pg 2>/dev/null || true)"
+[[ "$health" == healthy ]] \
+    || vfail "pg is running but ${health:-of unknown health}; the live half needs a healthy engine, so read its log and restart the stack"
 
 project_new() { ./scripts/new-project --name "$proj" --engine pg "$@" </dev/null >/dev/null 2>&1; }
 psql_su() { mdb_svc_exec pg psql -U postgres -d postgres -tAc "$1" </dev/null | tr -d '\r '; }

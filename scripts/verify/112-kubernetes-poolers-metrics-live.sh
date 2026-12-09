@@ -2,6 +2,7 @@
 # verify: on a real cluster an application role connects through pg-pooler and mysql-pooler, pooler sync makes ProxySQL see a new user, and Prometheus reports every exporter up (needs a local cluster)
 # tags: kubernetes pooler metrics pg mysql
 # phase: 4
+# alone: deploys to the cluster named by MDB_VERIFY_K8S_CONTEXT and port-forwards on an unprobed port
 
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 

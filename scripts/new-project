@@ -174,8 +174,19 @@ elif [[ "$FORMAT" == json ]]; then
     provision >&2
 else
     provision
-fi \
-    || die "provisioning failed on $ENGINE; is it running? (make up PROFILES=$ENGINE)"
+fi || {
+    # Name the engine's state: a crash-looping container is "running" to
+    # Compose, so "is it running?" sent people to the hooks (check 136).
+    health="$(mdb_svc_health "$ENGINE" 2>/dev/null || true)"
+    case "$health" in
+        absent|"")
+            die "provisioning failed on $ENGINE: it is not running (make up PROFILES=$ENGINE)" ;;
+        healthy|none)
+            die "provisioning failed on $ENGINE; the engine's error is above" ;;
+        *)
+            die "provisioning failed on $ENGINE: it is running but $health, so read its log before trying again" ;;
+    esac
+}
 
 if (( ROTATE )); then
     mv -f "$PW_FILE" "$SECRET_FILE"

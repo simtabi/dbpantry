@@ -2,6 +2,7 @@
 # verify: every path a compose file mounts or builds from exists or is generated
 # tags: fast structure
 # phase: 1
+# alone: runs scripts/gen-compose, rewriting the checkout's generated compose files other checks read
 
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 

@@ -28,6 +28,9 @@ source /usr/local/lib/mdb/mdb-lib.sh
 # failed convergence kept the healthcheck refusing for good, even after a later
 # start converged. This start writes it again only if it fails too.
 rm -f /run/mdb/converge-failed
+# Healthy only once this has finished (check 134): written on the two ways it
+# finishes well, below.
+rm -f /run/mdb/converged
 
 secret=/run/secrets/pgbouncer_password.txt
 
@@ -49,6 +52,7 @@ converge_pgbouncer=0
 # against a server that is never going to exist.
 if (( ! converge_pgbouncer )) && ! is_true "${MDB_PG_PITR:-false}"; then
     stage "no pooler secret and PITR off; nothing to converge"
+    mkdir -p /run/mdb && : > /run/mdb/converged
     exit 0
 fi
 
@@ -59,10 +63,42 @@ fi
 # skip-with-success. The mysql-family twin of this script exited 0 here and
 # left the pooler looping on Access denied against an engine whose log said
 # the convergence service started successfully.
+#
+# The same deadline bounds every later step too (check 134). The healthcheck's
+# start period is this budget and its retries add 50s, which covers the s6
+# stages that run before this one; a step that could run past the deadline
+# turned a container still at work into "unhealthy", and `up` failed on it.
 deadline=$(( SECONDS + 300 ))
-until gosu postgres pg_isready -q -h /var/run/postgresql 2>/dev/null; do
+budget=300
+
+# Seconds left of the deadline, never below 0.
+left() { local l=$(( deadline - SECONDS )); (( l > 0 )) || l=0; printf '%s\n' "$l"; }
+
+# Every pgBackRest step runs through here, so none outlasts the deadline: each
+# waits up to archive-timeout (300s, 20-conf.sh) per WAL segment, and three
+# first-backup attempts plus a check could otherwise take far longer than the
+# healthcheck waits. Exit 124, as timeout(1) gives, when it was stopped or had
+# no time left to start.
+pgbackrest_bounded() {
+    local l
+    l="$(left)"
+    if (( l < 15 )); then
+        printf 'ERROR: the %ss convergence deadline was reached before pgBackRest could run\n' "$budget"
+        return 124
+    fi
+    timeout "$l" gosu postgres pgbackrest "$@"
+}
+
+# Ask over TCP, not the socket. On a fresh volume the official entrypoint first
+# runs a temporary server for initdb.d with listen_addresses='' (its
+# docker_temp_server_start): it answers on the socket, then shuts down. A socket
+# probe took it for the real server, the pooler's psql met "the database system
+# is shutting down", and this stage exited 2 with no marker, so pg stayed
+# unhealthy (check 138). Only the real server listens on TCP (20-conf.sh), and
+# pg_isready needs no password, so this answers for it alone.
+until gosu postgres pg_isready -q -h 127.0.0.1 -p "${PGPORT:-5432}" 2>/dev/null; do
     if (( SECONDS >= deadline )); then
-        stage "PostgreSQL not ready after 300s; convergence FAILED"
+        stage "PostgreSQL not ready after ${budget}s; convergence FAILED"
         # Marker + exit 0, not exit 1 -- see the mysql-family twin. This image
         # runs `docker run <image> psql ...` as a pure client (check 12 does),
         # where no server exists for this probe to find; a failing oneshot
@@ -97,25 +133,52 @@ fi
 if is_true "${MDB_PG_PITR:-false}"; then
     stanza="${MDB_PGBACKREST_STANZA:-mdb}"
 
-    if gosu postgres pgbackrest --stanza="$stanza" stanza-create 2>&1 | grep -qi 'error'; then
-        stage "WARNING: stanza-create reported an error; PITR is NOT active"
-    else
+    if stanza_out="$(pgbackrest_bounded --stanza="$stanza" stanza-create 2>&1)" \
+        && ! grep -qi 'error' <<< "$stanza_out"; then
         stage "pgBackRest stanza '$stanza' ready"
+    else
+        stage "WARNING: stanza-create failed; PITR is NOT active: $(grep -iE 'error' <<< "$stanza_out" | tail -1 || true)"
     fi
 
     # A stanza with no full backup can archive WAL and restore nothing: recovery
     # replays forward FROM a base backup, so without one the segments are
     # inert. Taking it here means PITR is usable from first boot rather than
     # from whenever someone remembers to run a backup.
-    if ! gosu postgres pgbackrest --stanza="$stanza" info 2>/dev/null | grep -q 'full backup'; then
+    if ! pgbackrest_bounded --stanza="$stanza" info 2>/dev/null | grep -q 'full backup'; then
         stage "taking the initial full backup (PITR needs a base to replay from)"
-        gosu postgres pgbackrest --stanza="$stanza" --type=full backup >/dev/null 2>&1 \
-            || stage "WARNING: the initial full backup failed; PITR is NOT usable yet"
+        # Up to three attempts, 30s apart: a first boot shares the machine with
+        # everything else starting, and one slow WAL segment should not leave
+        # PITR unusable until someone runs a backup by hand (check 135). All of
+        # them fit in the deadline: a retry is tried only while 90s are left.
+        # The last ERROR line pgBackRest printed goes into the log, because "it
+        # failed" alone cannot be acted on.
+        backup_ok=0 backup_err=""
+        for attempt in 1 2 3; do
+            rc=0
+            backup_out="$(pgbackrest_bounded --stanza="$stanza" --type=full backup 2>&1)" || rc=$?
+            if (( rc == 0 )); then
+                backup_ok=1
+                break
+            fi
+            # `|| true`: under mdb-lib's set -euo pipefail, an output with no
+            # ERROR line failed this assignment and ended convergence with no
+            # marker at all, so pg was never healthy (check 138).
+            backup_err="$(grep -E 'ERROR' <<< "$backup_out" | tail -1 || true)"
+            (( rc == 124 )) && backup_err="stopped at the ${budget}s convergence deadline${backup_err:+ ($backup_err)}"
+            stage "initial full backup attempt $attempt failed: ${backup_err:-$(tail -1 <<< "$backup_out")}"
+            (( attempt < 3 )) || break
+            if (( $(left) > 90 )); then sleep 30; else stage "too little of the ${budget}s deadline left to try again"; break; fi
+        done
+        (( backup_ok )) \
+            || stage "WARNING: the initial full backup failed after $attempt attempt(s); PITR is NOT usable yet: ${backup_err:-see the attempts above}"
     fi
 
-    if gosu postgres pgbackrest --stanza="$stanza" check >/dev/null 2>&1; then
+    if pgbackrest_bounded --stanza="$stanza" check >/dev/null 2>&1; then
         stage "pgBackRest check passed: archiving and the repository both work"
     else
         stage "WARNING: pgBackRest check failed; archiving may not be working"
     fi
 fi
+
+# Done: the pooler objects and PITR's stanza and first backup are in place.
+mkdir -p /run/mdb && : > /run/mdb/converged

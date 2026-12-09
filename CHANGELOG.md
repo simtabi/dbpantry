@@ -286,6 +286,10 @@ waiving them.
   exist and is not a known generated file.
 
 ### Changed
+- **`make verify` runs checks in parallel lanes and must finish within 30 minutes** (D-139, check 141).
+  `VERIFY_JOBS` lanes (4; `VERIFY_JOBS=1` is the old serial run) run at once, results still print in
+  numeric order, and a check marked `# alone: <why>` runs first with nothing beside it. A run that
+  outlasts `VERIFY_BUDGET` seconds (1800) fails even when every check passed.
 - **`compose.prod.yml` no longer repeats the engine ports and `MDB_TLS_ENFORCE` for pg, mysql and mariadb.**
   The generated `compose.prod.engines.yml` sets both for every engine and wins, so the copies did nothing;
   the rendered prod stack is unchanged (check 71). Change them in `scripts/gen-compose`.
@@ -472,6 +476,82 @@ waiving them.
   sidecar's bind source exists, which Compose creates by itself, so `status` failed with "stat .../backups:
   no such file or directory" until a backup had run. The Incus backend now creates the dump directory before it
   calls incus-compose. Found live on Ubuntu 26.04 with incus-compose 1.4.2; check 58.
+- **Shell, queries, projects and backups reach every engine on Incus.** With a stack started by
+  `up --profiles mongodb` on a home whose `MDB_PROFILES` is `pg,ui`, each of them failed with "No service
+  ... service=mongodb": incus-compose loads only the profiles it is given, where Compose enables a targeted
+  service's own. The Incus backend's `exec` and `cp` now load every profile, as `status` does. Found live
+  with incus-compose 1.4.2; check 58.
+- **Cassandra is healthy only once it takes queries with its own password.** Its health signal was
+  `nodetool status` reporting the node up, which happens before CQL opens 9042 and before the default
+  superuser password is rotated, so `up` could return with Cassandra healthy and the next query, `project new`
+  or `backup` refused. Provisioning now writes `/run/mdb/provisioned` once the credential works over CQL,
+  boot clears it, and both the image's healthcheck and the Helm chart's probe require it. Found live on Incus;
+  check 133.
+- **`restart`, `start` and `stop` work on Incus.** The Incus backend had none of them, so `dbpantry restart pg`
+  answered "the incus backend does not support 'restart'". They are now incus-compose's own `restart`, `start`
+  and `stop`, over every profile; the data stays. Check 58.
+- **The HA topology starts on Incus.** Its Patroni image is built `FROM dbpantry-pg`, and incus-compose builds
+  every image under a throwaway tag that it deletes once imported, so the base was never in the builder's store
+  and `up --profiles ha` failed with "failed to resolve source metadata for localhost/dbpantry-pg:17". The Incus
+  backend now builds the pg base first when a Patroni node is among the services. Its etcd nodes also could not
+  resolve each other where Docker builds the images: Docker sets the host's `FORWARD` policy to DROP, which
+  drops traffic between Incus bridges, and incus-compose's shared DNS sidecar sits on a bridge of its own.
+  `compose.incus.yml` now runs a DNS sidecar of the project's own on the stack's network, and `up` moves a
+  project an earlier `up` put on the shared one; no host firewall change is needed. Found live with Docker
+  29.1.3 and incus-compose 1.4.2; check 58.
+- **`up` on Incus returns once the HA topology is healthy.** incus-compose 1.4.2 names an instance after
+  its service's `container_name` when it has one (`mdb-etcd1`), and the backend looked for `<service>-1`, so
+  every HA service read as absent and `up` waited out `MDB_WAIT_TIMEOUT` with all of them healthy. Running
+  services, health and `exec -u` now find an instance by the service label incus-compose sets on it. Found
+  live; check 58.
+- **`exec` on Incus keeps the stack's files when the command takes `-f`.** The backend read any `-f` as
+  incus-compose's `--file`, including one meant for the command run in the service, so `patronictl list -f tsv`
+  ran without the stack's files, incus-compose refused the network ("ipam gateway cannot be empty") and
+  `scripts/ha leader` found no leader. `exec` now ends incus-compose's flags with `--`. Found live; check 58.
+- **PostgreSQL is healthy only once it has converged.** Its health signal was `pg_isready`, which turns true
+  before the background convergence creates the pooler's role, the PITR stanza and the first full backup, so
+  `up` could return and the next `pitr backup` failed with "unable to acquire lock ... is another pgBackRest
+  process running?". Convergence now writes `/run/mdb/converged` when it has finished, boot clears it, and the
+  image's healthcheck and the Helm chart's probe require it. The Patroni image, which has no convergence, has a
+  healthcheck of its own. Found live on Incus; check 134.
+- **A slow first PostgreSQL boot no longer reads as unhealthy.** Health waits for convergence, but the
+  healthcheck's start period stayed 60s, so a first boot that converged after about 110s on a loaded machine
+  failed `up` with "container ... is unhealthy". The start period is now 300s, convergence's own readiness
+  deadline and the chart's startup budget; a fast boot still turns healthy at once. Check 134.
+- **The first PITR backup survives a loaded machine, and says why when it does not.** pgBackRest waited its
+  60s default for each WAL segment, the stage tried the backup once, and it discarded pgBackRest's output, so
+  PITR could stay unusable with no reason logged. `archive-timeout` is now 300s, the backup is tried three
+  times 30s apart, and each failure logs pgBackRest's last error line. Rebuild the pg image. Check 135.
+- **`project new` names an engine's state when provisioning fails.** It asked "is it running?" about a
+  crash-looping container that Compose listed as running, and checks 34 and 107 blamed the provisioning hooks.
+  It now says whether the engine is not running, running but unhealthy, or healthy with its own error above,
+  and the two checks stop on an unhealthy engine with that state. Check 136.
+- **`up` no longer takes over a project another home is running.** Two homes with the same
+  `COMPOSE_PROJECT_NAME` share its containers, so `up` from one recreated the other's on its own mounts; a pg
+  started this way with an empty secrets directory crash-looped. `up` now refuses when the project's containers
+  mount `/run/secrets` from another home, and says which. Check 137.
+- **PostgreSQL convergence always finishes within its deadline, and writes its marker.** Stanza-create, the
+  first-backup retries and the final pgBackRest check ran past the 300s deadline the healthcheck waits for,
+  and a failed backup whose output had no ERROR line ended convergence with no marker, so pg was never
+  healthy. Every pgBackRest step now stops at the deadline, and a failed backup is logged and passed over.
+  Rebuild the pg image. Checks 134 and 138.
+- **`make build` names a stopped container engine, and explains a full disk.** With no engine answering it
+  failed on the first image with the CLI's own error; it now lists each installed engine, whether it
+  answers, and how to start it. A build that runs out of space inside the engine now says where that disk
+  is and how to read, reclaim or grow it (on Podman, a machine whose filesystem did not grow with
+  `podman machine set --disk-size`). `up` on Compose checks the engine the same way before it starts the
+  stack. The Podman hint grows the root filesystem from a private, read-write mount namespace: Fedora
+  CoreOS keeps `/sysroot` read-only, and `xfs_growfs` on it failed. Check 139.
+- **Engine convergence waits for the real server, not the entrypoint's init server.** On a fresh volume the
+  official PostgreSQL, MySQL and MariaDB entrypoints first run a temporary server for initdb.d that answers
+  only on the Unix socket, then shut it down. Convergence took it for the real server, so pg's pooler step
+  met "the database system is shutting down", the stage exited with no marker, and pg stayed unhealthy
+  (check 15, now and then). pg now waits until the server answers over TCP, and MySQL and MariaDB until
+  `@@skip_networking` is 0. Rebuild the engine images. Checks 138 and 140.
+- **`dbpantry install --print` no longer fails now and then on macOS.** It printed each unit while a background
+  producer could exit, and on macOS's bash 3.2 that signal broke the write ("printf: write error: Interrupted
+  system call") about once in 40 runs. The units are now read in full before anything is printed. Check 97
+  runs it 300 times.
 - **`rotate-secrets` keeps a new password the database may already hold.** Interrupted after an ALTER and
   before the rename, it now leaves that file in `secrets/` and names it, rather than removing the only copy
   (check 126).
