@@ -37,6 +37,12 @@
 #
 # A whole run must finish within VERIFY_BUDGET seconds (1800 by default; 0
 # turns the limit off), or it fails though every check passed (check 141).
+#
+# Lanes start the checks that took longest last run first, so a slow check
+# numbered late does not run on its own at the end; the report stays in numeric
+# order. Each run records its laned checks' seconds in VERIFY_DURATIONS
+# (run/verify-durations.tsv by default, gitignored): "name<TAB>seconds" lines.
+# A check with no record keeps its numeric place ahead of the recorded ones.
 
 set -euo pipefail
 
@@ -48,6 +54,8 @@ readonly EXIT_SKIP=3
 # shellcheck source=harness-lib.sh
 . "$HERE/harness-lib.sh"
 CHECK_TIMEOUT="${VERIFY_CHECK_TIMEOUT:-1800}"
+DURATIONS="${VERIFY_DURATIONS:-$ROOT/run/verify-durations.tsv}"
+durations_new=""
 STRUCTURE_ONLY=0
 [[ "${1:-}" == "--structure-only" ]] && STRUCTURE_ONLY=1
 
@@ -349,13 +357,22 @@ elif (( ${#LANED[@]} > 0 )); then
         status_shown=1
     }
 
+    # The order lanes take checks in: no record first, then slowest recorded.
+    QUEUE=()
+    while IFS=$'\t' read -r _ idx; do QUEUE+=("${LANED[idx]}"); done < <(
+        for idx in "${!LANED[@]}"; do
+            secs=999999
+            [[ -f "$DURATIONS" ]] && secs="$(awk -F'\t' -v n="$(basename "${LANED[idx]}" .sh)" \
+                '$1 == n && $2 ~ /^[0-9]+$/ { s = $2 } END { print (s == "" ? 999999 : s) }' "$DURATIONS")"
+            printf '%s\t%s\n' "$secs" "$idx"
+        done | sort -t$'\t' -k1,1nr -k2,2n)
     total=${#LANED[@]}; next=0; shown=0
     for (( i = 0; i < JOBS; i++ )); do lane_pid[i]=""; lane_check[i]=""; done
     while (( shown < total )); do
         # Fill every free lane with the next check.
         for (( i = 0; i < JOBS && next < total; i++ )); do
             [[ -z "${lane_pid[i]}" ]] || continue
-            c="${LANED[next]}"; name="$(basename "$c" .sh)"
+            c="${QUEUE[next]}"; name="$(basename "$c" .sh)"
             limit="$(check_limit)"
             if ! on_backend "$c"; then
                 printf 'backend 0\n' > "$LANE_DIR/$name.rc"
@@ -391,6 +408,7 @@ elif (( ${#LANED[@]} > 0 )); then
                 heading "$name" "$(meta verify "$c")"
                 [[ -f "$LANE_DIR/$name.out" ]] && cat "$LANE_DIR/$name.out"
                 verdict "$name" "$(meta phase "$c")" "$rc" "$took" "$limit"
+                [[ "$rc" == budget ]] || durations_new+="$name"$'\t'"$took"$'\n'
             fi
             shown=$(( shown + 1 ))
         done
@@ -401,6 +419,20 @@ elif (( ${#LANED[@]} > 0 )); then
     clear_status
     trap - INT TERM
     rm -rf "$LANE_DIR"
+fi
+
+# Record this run's laned durations for the next run's order, keeping the
+# records of checks this run did not select. Best effort: a run that cannot
+# write it still reports.
+if [[ -n "$durations_new" ]]; then
+    {
+        mkdir -p "$(dirname "$DURATIONS")" && dtmp="$(mktemp "$DURATIONS.XXXXXX")" &&
+        { printf '%s' "$durations_new"
+          if [[ -f "$DURATIONS" ]]; then
+              awk -F'\t' 'NR == FNR { seen[$1] = 1; next } !($1 in seen)' <(printf '%s' "$durations_new") "$DURATIONS"
+          fi
+        } > "$dtmp" && mv "$dtmp" "$DURATIONS"
+    } 2>/dev/null || { [[ -n "${dtmp:-}" ]] && rm -f "$dtmp"; }
 fi
 
 # A filter that matches nothing is a typo, not a green run.
