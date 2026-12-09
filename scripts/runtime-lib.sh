@@ -398,27 +398,61 @@ mdb_project_name() {
     printf '%s\n' "${p:-mdb}"
 }
 
+# A bind mount's source as a path on this host, resolved (so /tmp and
+# /private/tmp agree), or nothing when no form of it exists here. Engines that
+# run in a VM may report the path inside it: Docker Desktop for Mac under
+# /host_mnt, and Docker Desktop on Windows, seen from WSL, under
+# /run/desktop/mnt/host/<drive>, which WSL mounts at /mnt/<drive>. Anything
+# else is taken as given.
+_mdb_host_path() {
+    local src="$1" c
+    local -a cands=("$src")
+    case "$src" in
+        /host_mnt/*)               cands+=("${src#/host_mnt}") ;;
+        /run/desktop/mnt/host/*)   cands+=("/mnt/${src#/run/desktop/mnt/host/}") ;;
+    esac
+    for c in "${cands[@]}"; do
+        if [[ -d "$c" ]]; then (cd "$c" && pwd -P); return 0; fi
+    done
+    return 1
+}
+
 # The home another instance runs this Compose project from, if any: read from
 # where the project's containers mount /run/secrets, compared with this home's
-# secrets directory (both resolved, so /tmp and /private/tmp agree). Prints
-# nothing when every container is this home's, or there are none. Two homes
-# that share a project name share its containers, so `up` from one recreates
-# the other's on its own mounts (check 137).
+# secrets directory. Prints that home and nothing else when another existing
+# home's container is found, stopped or running; nothing when every container
+# is this home's, or there are none. Two homes that share a project name share
+# its containers and volumes, so `up` from one recreates the other's on its
+# own mounts (check 137).
+#
+# A container whose secrets directory exists in no form on this host belongs to
+# a home deleted without `down`. Nothing can be run from that home any more,
+# and `up` recreates its containers on this home's mounts as Compose would, so
+# it is not a reason to refuse: a notice on stderr names it, and says the
+# project's volumes, and the data in them, are kept and reused.
 mdb_project_other_home() {
-    local ids id src want
+    local ids id src host want gone=""
     mdb_runtime_init || return 0
     ids="$(mdb_compose --profile '*' "$@" ps -aq 2>/dev/null)" || return 0
     [[ -n "$ids" ]] || return 0
-    want="$(cd "$MDB_HOME/secrets" 2>/dev/null && pwd -P)" || want="$MDB_HOME/secrets"
+    want="$(_mdb_host_path "$MDB_HOME/secrets")" || want="$MDB_HOME/secrets"
     for id in $ids; do
         src="$(mdb_ctr inspect -f '{{range .Mounts}}{{if eq .Destination "/run/secrets"}}{{.Source}}{{end}}{{end}}' "$id" 2>/dev/null)"
         [[ -n "$src" ]] || continue
-        [[ -d "$src" ]] && src="$(cd "$src" && pwd -P)"
-        if [[ "$src" != "$want" ]]; then
-            printf '%s\n' "${src%/secrets}"
+        if ! host="$(_mdb_host_path "$src")"; then
+            gone="${src%/secrets}"
+            continue
+        fi
+        if [[ "$host" != "$want" ]]; then
+            printf '%s\n' "${host%/secrets}"
             return 0
         fi
     done
+    if [[ -n "$gone" ]]; then
+        printf 'dbpantry: project %s was last run from %s, which no longer exists; up recreates its containers from this home and keeps its volumes, with the data and passwords that home created\n' \
+            "$(mdb_project_name)" "$gone" >&2
+    fi
+    return 0
 }
 
 # Volumes of the Compose project. Every implementation names them

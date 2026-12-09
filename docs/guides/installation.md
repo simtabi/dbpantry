@@ -96,7 +96,12 @@ dbpantry start --profiles pg --project myapp
 ```
 
 The kit is checked against its checksums on every run and extracted again if
-anything in it changed. `--home DIR` or `DBPANTRY_HOME` use another home. Images
+anything in it changed. `--home DIR` or `DBPANTRY_HOME` use another home. Two
+homes on one host need different project names (`--project`, or
+`COMPOSE_PROJECT_NAME`): `up` refuses a project that another existing home has
+containers in, and names that home. If that home has been deleted without
+`down`, `up` takes its containers over, says so, and reuses its volumes, with
+the data and passwords that home created (check 137). Images
 are built locally on the first `up`, from the image sources in the kit, and any
 image that goes missing later is built again on the next `up` (design.md D-85,
 D-111).
