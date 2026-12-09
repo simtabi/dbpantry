@@ -96,13 +96,15 @@ mapfile -t calls < <(grep -nE '(^|[^-[:alnum:]_])pgbackrest[[:space:]]' "$conv" 
     || vfail "$conv runs pgbackrest directly on ${#calls[@]} line(s), want 1 (the bounded wrapper): $(printf '%s; ' "${calls[@]}")"
 [[ "${calls[0]}" == *'timeout "$'* ]] \
     || vfail "$conv's one pgbackrest call is not stopped at the deadline by timeout: ${calls[0]}"
-wrapper="$(sed -nE 's/^([a-z_]+)\(\) \{.*/\1/p' "$conv" | while read -r fn; do
-    awk -v f="$fn" '$0 ~ "^"f"\\(\\) \\{"{on=1} on{print} on && /^}/{exit}' "$conv" | grep -q 'pgbackrest' && printf '%s\n' "$fn"; done | head -1)"
+# The function whose body holds that call: awk alone, no early-exiting grep in
+# a pipe (check 118).
+wrapper="$(awk '/^[a-z_]+\(\) \{/{fn=$1; sub(/\(\).*/, "", fn)} /^}/{fn=""}
+    fn != "" && /(^|[^-[:alnum:]_])pgbackrest[[:space:]]/ && !/^[[:space:]]*#/{print fn; exit}' "$conv")"
 [[ -n "$wrapper" ]] || vfail "$conv's pgbackrest call is not inside a function every step can use"
 uses="$(grep -cE "^[^#]*\\b$wrapper\\b" "$conv")"
 (( uses >= 4 )) || vfail "$conv uses $wrapper on $uses line(s); stanza-create, info, the first backup and check all need it"
 retry_sleep="$(grep -nE '^[^#]*sleep 30' "$conv" || true)"
-[[ -z "$retry_sleep" || "$retry_sleep" == *left* ]] \
+[[ -z "$retry_sleep" || "$retry_sleep" =~ \$\(left\)\ \>.*then\ sleep\ 30 ]] \
     || vfail "$conv sleeps between backup attempts without asking how much of the deadline is left: $retry_sleep"
 vinfo "every pgBackRest step runs through $wrapper, stopped at the ${budget}s deadline"
 
