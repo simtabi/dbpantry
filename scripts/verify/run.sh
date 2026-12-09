@@ -208,13 +208,28 @@ fi
 
 JOBS="${VERIFY_JOBS:-4}"
 BUDGET="${VERIFY_BUDGET:-1800}"
-[[ "$JOBS" =~ ^[1-9][0-9]*$ ]] || { printf '%sVERIFY_JOBS must be a number of lanes, 1 or more (got %s)%s\n' "$RED" "$JOBS" "$OFF" >&2; exit 1; }
+# At most 8: a lane's scratch stacks take ports and a subnet from one of eight
+# fixed blocks (lib.sh, scratch_stack), so a ninth lane would share lane 0's.
+[[ "$JOBS" =~ ^[1-8]$ ]] || { printf '%sVERIFY_JOBS must be a number of lanes from 1 to 8 (got %s)%s\n' "$RED" "$JOBS" "$OFF" >&2; exit 1; }
 [[ "$BUDGET" =~ ^[0-9]+$ ]] || { printf '%sVERIFY_BUDGET must be a number of seconds, 0 for none (got %s)%s\n' "$RED" "$BUDGET" "$OFF" >&2; exit 1; }
 RUN_STARTED=$SECONDS
 
+# The seconds a check may run: VERIFY_CHECK_TIMEOUT, or what is left of the
+# budget if that is less, so the budget stops a run rather than only judging
+# it afterwards. 0 means the budget is spent and the check is not started.
+check_limit() {
+    local t="$CHECK_TIMEOUT" left
+    if (( BUDGET > 0 )); then
+        left=$(( BUDGET - (SECONDS - RUN_STARTED) ))
+        (( left < t )) && t="$left"
+    fi
+    (( t > 0 )) || t=0
+    printf '%s\n' "$t"
+}
+
 # Each check's verdict, once it has finished: counts it and prints the line.
 verdict() {
-    local name="$1" phase="$2" rc="$3" took="${4}s"
+    local name="$1" phase="$2" rc="$3" took="${4}s" limit="${5:-$CHECK_TIMEOUT}"
     case "$rc" in
         0)
             pass=$(( pass + 1 ))
@@ -225,8 +240,12 @@ verdict() {
             printf '  %s· skip%s  %s%s%s\n' "$YLW" "$OFF" "$DIM" "$took" "$OFF"
             ;;
         124)
-            fail=$(( fail + 1 )); failed_names+=("$name (stopped after ${CHECK_TIMEOUT}s)")
-            printf '  %s✗ fail%s %sstopped after %ss (VERIFY_CHECK_TIMEOUT)%s\n' "$RED" "$OFF" "$DIM" "$CHECK_TIMEOUT" "$OFF"
+            fail=$(( fail + 1 )); failed_names+=("$name (stopped after ${limit}s)")
+            printf '  %s✗ fail%s %sstopped after %ss (VERIFY_CHECK_TIMEOUT or VERIFY_BUDGET)%s\n' "$RED" "$OFF" "$DIM" "$limit" "$OFF"
+            ;;
+        budget)
+            fail=$(( fail + 1 )); failed_names+=("$name (not run: the run reached VERIFY_BUDGET)")
+            printf '  %s✗ fail%s %snot run: the run reached its %ss budget (VERIFY_BUDGET)%s\n' "$RED" "$OFF" "$DIM" "$BUDGET" "$OFF"
             ;;
         *)
             fail=$(( fail + 1 )); failed_names+=("$name (phase $phase)")
@@ -249,12 +268,17 @@ heading() {
 # the keyboard for ever, where CI's empty stdin passes. And none runs for ever:
 # past VERIFY_CHECK_TIMEOUT it is stopped, given time to clean up, and failed.
 run_live() {
-    local c="$1" name rc=0 started
+    local c="$1" name rc=0 started limit
     name="$(basename "$c" .sh)"
     heading "$name" "$(meta verify "$c")"
     started=$SECONDS
-    WITH_TIMEOUT_GRACE=120 with_timeout "$CHECK_TIMEOUT" "$c" </dev/null 2>&1 || rc=$?
-    verdict "$name" "$(meta phase "$c")" "$rc" "$(( SECONDS - started ))"
+    limit="$(check_limit)"
+    if (( limit == 0 )); then
+        rc=budget
+    else
+        WITH_TIMEOUT_GRACE=120 with_timeout "$limit" "$c" </dev/null 2>&1 || rc=$?
+    fi
+    verdict "$name" "$(meta phase "$c")" "$rc" "$(( SECONDS - started ))" "$limit"
 }
 
 skip_backend() {
@@ -290,15 +314,29 @@ elif (( ${#LANED[@]} > 0 )); then
     # ports and a subnet no other lane can (lib.sh, scratch_stack).
     LANE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/mdb-verify-lanes.XXXXXX")"
     lane_pid=(); lane_check=()
+    # Each lane runs in a process group of its own (set -m below), so one signal
+    # reaches the whole check: its shell, the command it is waiting on, and that
+    # command's children. Signalling only the check's shell left it waiting on
+    # its foreground command, often a `make up`, before its cleanup could run,
+    # and pkill cannot see processes in some sandboxes. Then wait for every
+    # group to empty, so a check's cleanups (which may run the shared binary)
+    # finish before the EXIT trap removes anything; past 130s, kill what is left.
     stop_lanes() {
-        local p
+        local p deadline
         for p in ${lane_pid[@]+"${lane_pid[@]}"}; do
             [[ -n "$p" ]] || continue
-            pkill -TERM -P "$p" 2>/dev/null; kill -TERM "$p" 2>/dev/null
+            kill -TERM -- "-$p" 2>/dev/null || kill -TERM "$p" 2>/dev/null || true
         done
-        rm -rf "$LANE_DIR"
+        deadline=$(( SECONDS + 130 ))
+        for p in ${lane_pid[@]+"${lane_pid[@]}"}; do
+            [[ -n "$p" ]] || continue
+            wait "$p" 2>/dev/null || true
+            while kill -0 -- "-$p" 2>/dev/null && (( SECONDS < deadline )); do sleep 0.2; done
+            kill -KILL -- "-$p" 2>/dev/null || true
+        done
+        return 0
     }
-    trap 'stop_lanes; printf "\n%sinterrupted%s\n" "$RED" "$OFF"; exit 130' INT TERM
+    trap 'trap "" INT TERM; stop_lanes; rm -rf "$LANE_DIR"; printf "\n%sinterrupted%s\n" "$RED" "$OFF"; exit 130' INT TERM
     status_shown=0
     clear_status() { (( status_shown )) && printf '\r\033[K'; status_shown=0; return 0; }
     show_status() {
@@ -318,15 +356,20 @@ elif (( ${#LANED[@]} > 0 )); then
         for (( i = 0; i < JOBS && next < total; i++ )); do
             [[ -z "${lane_pid[i]}" ]] || continue
             c="${LANED[next]}"; name="$(basename "$c" .sh)"
-            if on_backend "$c"; then
+            limit="$(check_limit)"
+            if ! on_backend "$c"; then
+                printf 'backend 0\n' > "$LANE_DIR/$name.rc"
+            elif (( limit == 0 )); then
+                printf 'budget 0 0\n' > "$LANE_DIR/$name.rc"
+            else
+                set -m
                 ( s=$SECONDS; rc=0
-                  VERIFY_LANE="$i" WITH_TIMEOUT_GRACE=120 with_timeout "$CHECK_TIMEOUT" "$c" \
+                  VERIFY_LANE="$i" WITH_TIMEOUT_GRACE=120 with_timeout "$limit" "$c" \
                       </dev/null >"$LANE_DIR/$name.out" 2>&1 || rc=$?
-                  printf '%s %s\n' "$rc" "$(( SECONDS - s ))" > "$LANE_DIR/$name.rc.tmp"
+                  printf '%s %s %s\n' "$rc" "$(( SECONDS - s ))" "$limit" > "$LANE_DIR/$name.rc.tmp"
                   mv "$LANE_DIR/$name.rc.tmp" "$LANE_DIR/$name.rc" ) &
                 lane_pid[i]=$!; lane_check[i]="$name"
-            else
-                printf 'backend 0\n' > "$LANE_DIR/$name.rc"
+                set +m
             fi
             next=$(( next + 1 ))
         done
@@ -341,13 +384,13 @@ elif (( ${#LANED[@]} > 0 )); then
             c="${LANED[shown]}"; name="$(basename "$c" .sh)"
             [[ -f "$LANE_DIR/$name.rc" ]] || break
             clear_status
-            read -r rc took < "$LANE_DIR/$name.rc"
+            read -r rc took limit < "$LANE_DIR/$name.rc"
             if [[ "$rc" == backend ]]; then
                 skip_backend "$c"
             else
                 heading "$name" "$(meta verify "$c")"
-                cat "$LANE_DIR/$name.out"
-                verdict "$name" "$(meta phase "$c")" "$rc" "$took"
+                [[ -f "$LANE_DIR/$name.out" ]] && cat "$LANE_DIR/$name.out"
+                verdict "$name" "$(meta phase "$c")" "$rc" "$took" "$limit"
             fi
             shown=$(( shown + 1 ))
         done
@@ -407,7 +450,7 @@ fi
 elapsed=$(( SECONDS - RUN_STARTED ))
 printf '\n%s%d check(s) in %dm%02ds, %d lane(s)%s\n' "$DIM" "$ran" $(( elapsed / 60 )) $(( elapsed % 60 )) "$JOBS" "$OFF"
 over=0
-if (( BUDGET > 0 && elapsed > BUDGET )); then
+if (( BUDGET > 0 && elapsed >= BUDGET )); then
     over=1
     printf '%s✗ the run took %ds, over the %ds budget (VERIFY_BUDGET): find the slow check, do not raise the budget%s\n' \
         "$RED" "$elapsed" "$BUDGET" "$OFF"
