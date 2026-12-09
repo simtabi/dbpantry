@@ -535,7 +535,15 @@ waiving them.
   failed on the first image with the CLI's own error; it now lists each installed engine, whether it
   answers, and how to start it. A build that runs out of space inside the engine now says where that disk
   is and how to read, reclaim or grow it (on Podman, a machine whose filesystem did not grow with
-  `podman machine set --disk-size`). Check 139.
+  `podman machine set --disk-size`). `up` on Compose checks the engine the same way before it starts the
+  stack. The Podman hint grows the root filesystem from a private, read-write mount namespace: Fedora
+  CoreOS keeps `/sysroot` read-only, and `xfs_growfs` on it failed. Check 139.
+- **Engine convergence waits for the real server, not the entrypoint's init server.** On a fresh volume the
+  official PostgreSQL, MySQL and MariaDB entrypoints first run a temporary server for initdb.d that answers
+  only on the Unix socket, then shut it down. Convergence took it for the real server, so pg's pooler step
+  met "the database system is shutting down", the stage exited with no marker, and pg stayed unhealthy
+  (check 15, now and then). pg now waits until the server answers over TCP, and MySQL and MariaDB until
+  `@@skip_networking` is 0. Rebuild the engine images. Checks 138 and 140.
 - **`dbpantry install --print` no longer fails now and then on macOS.** It printed each unit while a background
   producer could exit, and on macOS's bash 3.2 that signal broke the write ("printf: write error: Interrupted
   system call") about once in 40 runs. The units are now read in full before anything is printed. Check 97
