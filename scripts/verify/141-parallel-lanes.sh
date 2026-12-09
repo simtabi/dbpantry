@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# verify: the harness runs checks in VERIFY_JOBS lanes at once, runs a check marked "# alone:" first with nothing beside it, reports the rest in numeric order, still stops one that outruns its timeout, and fails a run that outlasts VERIFY_BUDGET (a planted harness, no container)
+# verify: the harness runs checks in VERIFY_JOBS lanes at once (at most 8), runs a check marked "# alone:" first with nothing beside it, reports the rest in numeric order, still stops one that outruns its timeout, stops and fails a run that reaches VERIFY_BUDGET, and on an interrupt stops every check and waits for its cleanup (a planted harness, no container)
 # tags: fast structure
 # phase: 1
 # alone: times planted checks in wall-clock seconds
@@ -91,6 +91,55 @@ if run env VERIFY_JOBS=1 VERIFY_BUDGET=5; then vfail "a run longer than VERIFY_B
 grep -q 'over the 5s budget' "$tmp/out" || vfail "the run past its budget does not say so: $(tail -4 "$tmp/out")"
 run env VERIFY_JOBS=3 VERIFY_BUDGET=60 || vfail "a run inside its budget failed: $(tail -4 "$tmp/out")"
 vinfo "a run past VERIFY_BUDGET fails and names the budget; one inside it passes"
+
+# The budget stops the run, not only the verdict: a check still running when
+# the budget runs out is stopped, and the run ends near the budget rather than
+# after every check's own VERIFY_CHECK_TIMEOUT (review of PR 64, finding 4).
+plant 26-sleeper 'sleep 60'
+started=$SECONDS
+if run env VERIFY_JOBS=2 VERIFY_BUDGET=6 VERIFY_CHECK_TIMEOUT=600; then vfail "a run with a 60s check passed a 6s budget"; fi
+(( SECONDS - started < 30 )) || vfail "a run with VERIFY_BUDGET=6 went on for $(( SECONDS - started ))s: the budget does not stop it"
+grep -q 'over the 6s budget' "$tmp/out" || vfail "the stopped run does not name its budget: $(tail -6 "$tmp/out")"
+grep -q 'end 26-sleeper' "$lane_log" && vfail "the 60s check ran to its end past the budget"
+rm -f "$tmp/scripts/verify/26-sleeper.sh"
+vinfo "a run that reaches VERIFY_BUDGET stops the checks still running and fails"
+
+# Lanes take ports and subnets from eight fixed blocks (lib.sh, scratch_stack),
+# so a ninth lane would share one with lane 0 (finding 3).
+if run env VERIFY_JOBS=9; then vfail "VERIFY_JOBS=9 was accepted, though lanes 0 and 8 would share ports and a subnet"; fi
+grep -q 'VERIFY_JOBS' "$tmp/out" || vfail "VERIFY_JOBS=9 failed without naming the setting: $(tail -3 "$tmp/out")"
+vinfo "VERIFY_JOBS above 8 is refused"
+
+# An interrupt stops every lane's check, lets each clean up, waits for that,
+# and only then removes the run's files and exits 130 (findings 1 and 2). The
+# planted checks sleep in the foreground, so bash runs their TERM trap only
+# once the sleep itself is stopped: the whole check, not just its shell.
+for n in 28-held-a 29-held-b; do
+    # shellcheck disable=SC2016  # expanded by the planted check
+    plant "$n" 'sleep 30' "trap 'sleep 1; printf \"cleaned %s\\\\n\" $n >> \"\$LANE_LOG\"; exit 143' TERM"
+done
+for n in 21-slow-a 22-slow-b 23-slow-c 24-loner 25-quick; do mv "$tmp/scripts/verify/$n.sh" "$tmp/$n.parked"; done
+: > "$lane_log"; mkdir -p "$tmp/t"
+env -u VERIFY_CHECKS -u VERIFY_TAGS TMPDIR="$tmp/t" LANE_LOG="$lane_log" NO_COLOR=1 VERIFY_JOBS=2 \
+    bash "$tmp/scripts/verify/run.sh" >"$tmp/out" 2>&1 &
+runner=$!
+deadline=$(( SECONDS + 15 ))
+until [[ "$(grep -c '^start' "$lane_log")" == 2 ]] || (( SECONDS > deadline )); do sleep 0.2; done
+[[ "$(grep -c '^start' "$lane_log")" == 2 ]] || { kill -KILL "$runner" 2>/dev/null; vfail "the two held checks never both started: $(cat "$tmp/out")"; }
+started=$SECONDS
+kill -TERM "$runner"
+rc=0; wait "$runner" || rc=$?
+cleaned="$(grep -c '^cleaned' "$lane_log")"
+for n in 21-slow-a 22-slow-b 23-slow-c 24-loner 25-quick; do mv "$tmp/$n.parked" "$tmp/scripts/verify/$n.sh"; done
+rm -f "$tmp/scripts/verify/28-held-a.sh" "$tmp/scripts/verify/29-held-b.sh"
+[[ "$rc" == 130 ]] || vfail "an interrupted run exited $rc, not 130: $(tail -4 "$tmp/out")"
+(( SECONDS - started < 15 )) || vfail "the interrupted run took $(( SECONDS - started ))s to stop: its checks were not stopped"
+[[ "$cleaned" == 2 ]] || vfail "the run exited before its checks cleaned up ($cleaned of 2): $(tr '\n' ' ' < "$lane_log")"
+grep -q '^end' "$lane_log" && vfail "an interrupted check ran to its end: $(tr '\n' ' ' < "$lane_log")"
+grep -q 'interrupted' "$tmp/out" || vfail "the interrupted run does not say so: $(tail -3 "$tmp/out")"
+left="$(find "$tmp/t" -maxdepth 1 -name 'mdb-verify-*' | tr '\n' ' ')"
+[[ -z "$left" ]] || vfail "the interrupted run left its files behind: $left"
+vinfo "an interrupt stops both lanes' checks, waits for their cleanup, removes its files and exits 130"
 
 # An "# alone:" header with no reason is refused, as every exemption needs one.
 plant 27-bare 'true' '# alone:'
