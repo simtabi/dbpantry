@@ -167,7 +167,8 @@ _mdb_be_incus_health() {
 }
 
 # up -d, then wait like `compose up --wait`: every started service healthy (or
-# running without a healthcheck), until MDB_WAIT_TIMEOUT.
+# running without a healthcheck), until MDB_WAIT_TIMEOUT (600s by default, the
+# harness's figure: past the 350s pg's healthcheck may take on a first boot).
 _mdb_be_incus_up() {
     mdb_export_caddy_config_hash
     # Patroni is built FROM dbpantry-pg. incus-compose builds each image under a
@@ -188,7 +189,7 @@ _mdb_be_incus_up() {
         _mdb_incus project set "$(_mdb_incus_project)" user.label.dns.scope=project || return
     fi
     _mdb_incus_compose "$@" up -d || return
-    local budget="${MDB_WAIT_TIMEOUT:-300}" i svcs s pending
+    local budget="${MDB_WAIT_TIMEOUT:-600}" i svcs s pending
     for (( i = 0; i < budget; i += 2 )); do
         svcs="$(_mdb_be_incus_running)"
         pending=0
