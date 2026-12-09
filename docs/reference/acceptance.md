@@ -161,6 +161,7 @@ No step of a run can wait for ever, and none waits silently (design.md D-127):
 - **Waits are deadlines in seconds.** `wait_for 180` and `wait_ready 180` end 180 seconds after they start. Each probe they run is stopped after at most `MDB_PROBE_TIMEOUT` seconds (30), so a probe that hangs cannot hold a wait past its deadline. They used to count tries, so a slow probe stretched "180" to many minutes, and one that never returned waited for ever.
 - **A stack that never turns healthy fails `compose up --wait`** after `MDB_WAIT_TIMEOUT` seconds (600 in the harness). `make up` itself sets no limit unless you set one.
 - **The dbpantry binary is built once per run** and shared, where each check that needed it used to build its own.
+- **Checks run in lanes, and a run has a budget** (design.md D-139). `VERIFY_JOBS` checks run at once (4 by default; `VERIFY_JOBS=1 make verify` runs them one by one). Their output is printed in numeric order as each finishes. A check that shares anything with another (the operator's stack, the checkout's files, the images, a fixed port) carries `# alone: <why>` under its `# phase:` line and runs first, with no other check beside it; check 141 fails a check that changes shared state without one. A whole run that outlasts `VERIFY_BUDGET` seconds (1800) fails, even when every check passed.
 
 ---
 

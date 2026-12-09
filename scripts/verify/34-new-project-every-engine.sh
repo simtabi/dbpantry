@@ -2,6 +2,7 @@
 # verify: every engine family can provision a project through its hook
 # tags: provisioning engines
 # phase: 6
+# alone: provisions projects in the operator's running stack and writes the checkout's secrets/
 
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 

@@ -23,7 +23,9 @@ for n in 09-nine 11-eleven 100-hundred; do
     chmod +x "$tmp/scripts/verify/$n.sh"
 done
 order="$tmp/order.log"
-run() { : > "$order"; env -u VERIFY_CHECKS -u VERIFY_TAGS ORDER_LOG="$order" NO_COLOR=1 "$@" bash "$tmp/scripts/verify/run.sh" >"$tmp/out" 2>&1; }
+# One lane: the order checks START in is what this asserts, and lanes start
+# several at once (check 141 covers them).
+run() { : > "$order"; env -u VERIFY_CHECKS -u VERIFY_TAGS ORDER_LOG="$order" NO_COLOR=1 VERIFY_JOBS=1 "$@" bash "$tmp/scripts/verify/run.sh" >"$tmp/out" 2>&1; }
 
 run env || vfail "the planted harness failed: $(tail -5 "$tmp/out")"
 [[ "$(tr '\n' ' ' < "$order")" == "09-nine 11-eleven 100-hundred " ]] \

@@ -2,6 +2,7 @@
 # verify: with the files dbpantry fixture up uses, no implemented engine or pooler mounts a volume, so a fixture is disposable by construction
 # tags: fast structure fixture engines
 # phase: 1
+# alone: runs scripts/gen-compose, rewriting the checkout's generated compose files other checks read
 
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 

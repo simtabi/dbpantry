@@ -2,6 +2,7 @@
 # verify: make upgrade migrates data to the new major and leaves rollback intact
 # tags: versions upgrade
 # phase: 5
+# alone: runs make upgrade in the checkout, which can rebuild build/ and the kit
 
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 

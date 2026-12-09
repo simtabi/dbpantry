@@ -27,6 +27,16 @@
 #                             (make verify CHECKS=21,28 sets this)
 #
 # Both filters may be combined; a check must then pass both.
+#
+# Checks run in VERIFY_JOBS lanes at once (4 by default; 1 is the old serial
+# run). A check that shares anything with another -- the operator's stack, the
+# checkout's own files, a fixed name, port or subnet, the image store -- says
+# so with a header, and runs first, one at a time, with no lane busy:
+#
+#   # alone: why it cannot share the machine with another check
+#
+# A whole run must finish within VERIFY_BUDGET seconds (1800 by default; 0
+# turns the limit off), or it fails though every check passed (check 141).
 
 set -euo pipefail
 
@@ -122,6 +132,9 @@ for c in "${CHECKS[@]}"; do
     [[ -n "$(meta phase  "$c")" ]] || { printf '%sstructure%s %s has no "# phase:" header\n'  "$RED" "$OFF" "$rel"; structural_errors=$(( structural_errors + 1 )); }
     [[ -n "$(meta tags   "$c")" ]] || { printf '%sstructure%s %s has no "# tags:" header\n'   "$RED" "$OFF" "$rel"; structural_errors=$(( structural_errors + 1 )); }
     bash -n "$c" 2>/dev/null || { printf '%sstructure%s %s is not valid bash\n' "$RED" "$OFF" "$rel"; structural_errors=$(( structural_errors + 1 )); }
+    if grep -qE '^# alone:' "$c" && [[ -z "$(meta alone "$c")" ]]; then
+        printf '%sstructure%s %s has an "# alone:" header with no reason\n' "$RED" "$OFF" "$rel"; structural_errors=$(( structural_errors + 1 ))
+    fi
 done
 
 if (( STRUCTURE_ONLY )); then
@@ -159,7 +172,7 @@ skipped_names=()
 # yet (run: make build)" -- which sends you diagnosing a build that worked
 # perfectly. Recording what was here at the start lets need_image tell the two
 # apart, and lets the summary say so once rather than eight times.
-MDB_IMAGE_SNAPSHOT="$(mktemp)"
+MDB_IMAGE_SNAPSHOT="$(mktemp "${TMPDIR:-/tmp}/mdb-verify-images.XXXXXX")"
 export MDB_IMAGE_SNAPSHOT
 trap 'rm -f "$MDB_IMAGE_SNAPSHOT"; [[ -n "${VERIFY_BIN_DIR:-}" ]] && rm -rf "$VERIFY_BIN_DIR"' EXIT
 mdb_ctr images --format '{{.Repository}}:{{.Tag}}' > "$MDB_IMAGE_SNAPSHOT" 2>/dev/null || true
@@ -193,37 +206,15 @@ if [[ -z "${DBPANTRY_BIN:-}" && -d "$ROOT/src" ]] && command -v go >/dev/null 2>
 fi
 
 
-for c in "${CHECKS[@]}"; do
-    name="$(basename "$c" .sh)"
-    desc="$(meta verify "$c")"
-    tags="$(meta tags "$c")"
-    phase="$(meta phase "$c")"
+JOBS="${VERIFY_JOBS:-4}"
+BUDGET="${VERIFY_BUDGET:-1800}"
+[[ "$JOBS" =~ ^[1-9][0-9]*$ ]] || { printf '%sVERIFY_JOBS must be a number of lanes, 1 or more (got %s)%s\n' "$RED" "$JOBS" "$OFF" >&2; exit 1; }
+[[ "$BUDGET" =~ ^[0-9]+$ ]] || { printf '%sVERIFY_BUDGET must be a number of seconds, 0 for none (got %s)%s\n' "$RED" "$BUDGET" "$OFF" >&2; exit 1; }
+RUN_STARTED=$SECONDS
 
-    selected "$name" "$tags" || continue
-    ran=$(( ran + 1 ))
-
-    # The name on its own line and the description wrapped beneath it, so a
-    # long description never runs under the next column or the next check.
-    printf '%s→%s %s%s%s\n' "$BLU" "$OFF" "$BLD" "$name" "$OFF"
-    [[ -n "$desc" ]] && fold -s -w "$(( WRAP - 2 ))" <<<"$desc" | sed "s/^/  ${DIM}/; s/\$/${OFF}/"
-
-    if ! on_backend "$c"; then
-        skip=$(( skip + 1 )); skipped_names+=("$name")
-        printf '  %s· skip%s %snot a %s check (# backends: %s)%s\n' "$YLW" "$OFF" "$DIM" \
-            "$VERIFY_BACKEND" "$(meta backends "$c" | sed 's/^$/compose/')" "$OFF"
-        continue
-    fi
-
-    rc=0
-    started=$SECONDS
-    # A check's lines are shown as it prints them, so a long one is visibly
-    # working; its verdict and time follow. No check reads the terminal: a
-    # stub or a prompt reading stdin would otherwise wait on the keyboard for
-    # ever, where CI's empty stdin passes. And none runs for ever: past
-    # VERIFY_CHECK_TIMEOUT it is stopped, given time to clean up, and failed.
-    WITH_TIMEOUT_GRACE=120 with_timeout "$CHECK_TIMEOUT" "$c" </dev/null 2>&1 || rc=$?
-    took="$(( SECONDS - started ))s"
-
+# Each check's verdict, once it has finished: counts it and prints the line.
+verdict() {
+    local name="$1" phase="$2" rc="$3" took="${4}s"
     case "$rc" in
         0)
             pass=$(( pass + 1 ))
@@ -243,7 +234,131 @@ for c in "${CHECKS[@]}"; do
             ;;
     esac
     printf '\n'
+}
+
+# The name on its own line and the description wrapped beneath it, so a long
+# description never runs under the next column or the next check.
+heading() {
+    printf '%s→%s %s%s%s\n' "$BLU" "$OFF" "$BLD" "$1" "$OFF"
+    [[ -n "$2" ]] && fold -s -w "$(( WRAP - 2 ))" <<<"$2" | sed "s/^/  ${DIM}/; s/\$/${OFF}/"
+    return 0
+}
+
+# A check is shown as it prints, so a long one is visibly working. No check
+# reads the terminal: a stub or a prompt reading stdin would otherwise wait on
+# the keyboard for ever, where CI's empty stdin passes. And none runs for ever:
+# past VERIFY_CHECK_TIMEOUT it is stopped, given time to clean up, and failed.
+run_live() {
+    local c="$1" name rc=0 started
+    name="$(basename "$c" .sh)"
+    heading "$name" "$(meta verify "$c")"
+    started=$SECONDS
+    WITH_TIMEOUT_GRACE=120 with_timeout "$CHECK_TIMEOUT" "$c" </dev/null 2>&1 || rc=$?
+    verdict "$name" "$(meta phase "$c")" "$rc" "$(( SECONDS - started ))"
+}
+
+skip_backend() {
+    local c="$1" name
+    name="$(basename "$c" .sh)"
+    heading "$name" "$(meta verify "$c")"
+    skip=$(( skip + 1 )); skipped_names+=("$name")
+    printf '  %s· skip%s %snot a %s check (# backends: %s)%s\n\n' "$YLW" "$OFF" "$DIM" \
+        "$VERIFY_BACKEND" "$(meta backends "$c" | sed 's/^$/compose/')" "$OFF"
+}
+
+# The selected checks: those that run alone, then the rest, each in numeric
+# order. With one lane there is nothing to keep apart, and the order is plain.
+ALONE=(); LANED=()
+for c in "${CHECKS[@]}"; do
+    selected "$(basename "$c" .sh)" "$(meta tags "$c")" || continue
+    ran=$(( ran + 1 ))
+    if (( JOBS > 1 )) && [[ -n "$(meta alone "$c")" ]]; then ALONE+=("$c"); else LANED+=("$c"); fi
 done
+
+for c in ${ALONE[@]+"${ALONE[@]}"}; do
+    if on_backend "$c"; then run_live "$c"; else skip_backend "$c"; fi
+done
+
+if (( JOBS == 1 )); then
+    for c in ${LANED[@]+"${LANED[@]}"}; do
+        if on_backend "$c"; then run_live "$c"; else skip_backend "$c"; fi
+    done
+elif (( ${#LANED[@]} > 0 )); then
+    # Each check writes its output and then "RC SECONDS" to files of its own;
+    # the verdicts are printed in numeric order as soon as every check before
+    # one has finished. VERIFY_LANE (0 to JOBS-1) lets a scratch stack take
+    # ports and a subnet no other lane can (lib.sh, scratch_stack).
+    LANE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/mdb-verify-lanes.XXXXXX")"
+    lane_pid=(); lane_check=()
+    stop_lanes() {
+        local p
+        for p in ${lane_pid[@]+"${lane_pid[@]}"}; do
+            [[ -n "$p" ]] || continue
+            pkill -TERM -P "$p" 2>/dev/null; kill -TERM "$p" 2>/dev/null
+        done
+        rm -rf "$LANE_DIR"
+    }
+    trap 'stop_lanes; printf "\n%sinterrupted%s\n" "$RED" "$OFF"; exit 130' INT TERM
+    status_shown=0
+    clear_status() { (( status_shown )) && printf '\r\033[K'; status_shown=0; return 0; }
+    show_status() {
+        [[ -t 1 ]] || return 0
+        local i list=""
+        for i in "${!lane_pid[@]}"; do
+            [[ -n "${lane_pid[i]}" ]] && list+=" ${lane_check[i]%%-*}"
+        done
+        printf '\r\033[K%s  running:%s  (%ss)%s' "$DIM" "$list" "$(( SECONDS - RUN_STARTED ))" "$OFF"
+        status_shown=1
+    }
+
+    total=${#LANED[@]}; next=0; shown=0
+    for (( i = 0; i < JOBS; i++ )); do lane_pid[i]=""; lane_check[i]=""; done
+    while (( shown < total )); do
+        # Fill every free lane with the next check.
+        for (( i = 0; i < JOBS && next < total; i++ )); do
+            [[ -z "${lane_pid[i]}" ]] || continue
+            c="${LANED[next]}"; name="$(basename "$c" .sh)"
+            if on_backend "$c"; then
+                ( s=$SECONDS; rc=0
+                  VERIFY_LANE="$i" WITH_TIMEOUT_GRACE=120 with_timeout "$CHECK_TIMEOUT" "$c" \
+                      </dev/null >"$LANE_DIR/$name.out" 2>&1 || rc=$?
+                  printf '%s %s\n' "$rc" "$(( SECONDS - s ))" > "$LANE_DIR/$name.rc.tmp"
+                  mv "$LANE_DIR/$name.rc.tmp" "$LANE_DIR/$name.rc" ) &
+                lane_pid[i]=$!; lane_check[i]="$name"
+            else
+                printf 'backend 0\n' > "$LANE_DIR/$name.rc"
+            fi
+            next=$(( next + 1 ))
+        done
+        # Free the lanes whose check has written its verdict.
+        for (( i = 0; i < JOBS; i++ )); do
+            [[ -n "${lane_pid[i]}" && -f "$LANE_DIR/${lane_check[i]}.rc" ]] || continue
+            wait "${lane_pid[i]}" 2>/dev/null || true
+            lane_pid[i]=""; lane_check[i]=""
+        done
+        # Print, in order, every finished check no earlier one is holding back.
+        while (( shown < total )); do
+            c="${LANED[shown]}"; name="$(basename "$c" .sh)"
+            [[ -f "$LANE_DIR/$name.rc" ]] || break
+            clear_status
+            read -r rc took < "$LANE_DIR/$name.rc"
+            if [[ "$rc" == backend ]]; then
+                skip_backend "$c"
+            else
+                heading "$name" "$(meta verify "$c")"
+                cat "$LANE_DIR/$name.out"
+                verdict "$name" "$(meta phase "$c")" "$rc" "$took"
+            fi
+            shown=$(( shown + 1 ))
+        done
+        (( shown < total )) || break
+        show_status
+        sleep 1
+    done
+    clear_status
+    trap - INT TERM
+    rm -rf "$LANE_DIR"
+fi
 
 # A filter that matches nothing is a typo, not a green run.
 if (( ran == 0 )); then
@@ -285,7 +400,18 @@ if (( fail )); then
     fi
 
     printf '\n%sA failing check is the point: fix the root cause, never the check.%s\n' "$DIM" "$OFF"
-    exit 1
 fi
+
+# The run's own time, against its budget (owner, 2026-12-09: "it should never
+# take more than 30 mins"). Over it, the run fails even when every check passed.
+elapsed=$(( SECONDS - RUN_STARTED ))
+printf '\n%s%d check(s) in %dm%02ds, %d lane(s)%s\n' "$DIM" "$ran" $(( elapsed / 60 )) $(( elapsed % 60 )) "$JOBS" "$OFF"
+over=0
+if (( BUDGET > 0 && elapsed > BUDGET )); then
+    over=1
+    printf '%s✗ the run took %ds, over the %ds budget (VERIFY_BUDGET): find the slow check, do not raise the budget%s\n' \
+        "$RED" "$elapsed" "$BUDGET" "$OFF"
+fi
+(( fail == 0 && over == 0 )) || exit 1
 
 printf '\n%s✓ all checks green%s\n' "$GRN" "$OFF"

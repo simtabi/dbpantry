@@ -2,6 +2,7 @@
 # verify: s6 init stages run in order and PostgreSQL shuts down cleanly
 # tags: pg s6
 # phase: 2
+# alone: times a clean shutdown against a fixed limit
 
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 

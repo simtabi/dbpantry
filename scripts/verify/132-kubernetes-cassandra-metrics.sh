@@ -2,6 +2,7 @@
 # verify: on a real cluster Cassandra serves its metrics through the cassandra-metrics Service, and Prometheus scrapes it and reports the cassandra job up (needs a local cluster)
 # tags: kubernetes metrics cassandra
 # phase: 4
+# alone: deploys to the cluster named by MDB_VERIFY_K8S_CONTEXT and port-forwards on an unprobed port
 
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 

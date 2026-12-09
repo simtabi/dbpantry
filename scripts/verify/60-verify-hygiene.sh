@@ -2,6 +2,7 @@
 # verify: checks clean up the volumes they create, count only their own project, wait adaptively, and never reach the operator's volumes, backups/ or running stack
 # tags: fast structure
 # phase: 1
+# alone: times wait loops against fixed limits
 
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 

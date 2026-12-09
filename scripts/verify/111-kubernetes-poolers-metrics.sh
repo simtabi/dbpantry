@@ -2,6 +2,7 @@
 # verify: the chart runs the poolers, exporters and Prometheus for the pooler, metrics and monitoring profiles as Compose does (Cassandra's metrics too), on the Compose pins, inside the cluster only, and an Ingress only for the UIs and Prometheus (no cluster)
 # tags: kubernetes pooler metrics
 # phase: 4
+# alone: may run scripts/gen-compose, rewriting the checkout's generated compose files
 
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 

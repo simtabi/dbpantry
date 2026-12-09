@@ -286,6 +286,10 @@ waiving them.
   exist and is not a known generated file.
 
 ### Changed
+- **`make verify` runs checks in parallel lanes and must finish within 30 minutes** (D-139, check 141).
+  `VERIFY_JOBS` lanes (4; `VERIFY_JOBS=1` is the old serial run) run at once, results still print in
+  numeric order, and a check marked `# alone: <why>` runs first with nothing beside it. A run that
+  outlasts `VERIFY_BUDGET` seconds (1800) fails even when every check passed.
 - **`compose.prod.yml` no longer repeats the engine ports and `MDB_TLS_ENFORCE` for pg, mysql and mariadb.**
   The generated `compose.prod.engines.yml` sets both for every engine and wins, so the copies did nothing;
   the rendered prod stack is unchanged (check 71). Change them in `scripts/gen-compose`.

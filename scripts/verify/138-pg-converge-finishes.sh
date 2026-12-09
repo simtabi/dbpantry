@@ -2,6 +2,7 @@
 # verify: PostgreSQL's convergence waits for the real server, never the entrypoint's socket-only init server, and always finishes and writes its marker, within its deadline, when pgBackRest hangs, fails without an ERROR line or fails with one (the real script, stubbed commands, no container)
 # tags: fast pg
 # phase: 1
+# alone: times the convergence deadline in wall-clock seconds
 
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 

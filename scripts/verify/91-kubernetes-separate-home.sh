@@ -2,6 +2,7 @@
 # verify: with MDB_HOME apart from the kit, the Kubernetes backend deploys, provisions and backs up from the home, and the kit is unchanged (needs a local cluster)
 # tags: kubernetes stack pg
 # phase: 4
+# alone: deploys to the cluster named by MDB_VERIFY_K8S_CONTEXT
 
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 

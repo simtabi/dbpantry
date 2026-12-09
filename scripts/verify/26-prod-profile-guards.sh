@@ -2,6 +2,7 @@
 # verify: the prod profile publishes nothing but Caddy and demands pooling
 # tags: prod security
 # phase: 4
+# alone: runs make in the checkout, which can rebuild build/ and the kit, and renders its generated compose files
 
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 

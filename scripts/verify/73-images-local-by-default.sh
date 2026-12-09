@@ -2,6 +2,7 @@
 # verify: our images are named localhost/ by default, never after a remote registry, and a set MDB_IMAGE_PREFIX or global.imageRegistry names every one
 # tags: fast structure
 # phase: 1
+# alone: runs scripts/gen-compose, rewriting the checkout's generated compose files other checks read
 
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 

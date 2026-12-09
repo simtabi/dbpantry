@@ -2,6 +2,7 @@
 # verify: on a real cluster the chart's UIs answer through port-forward, and a restore-check Job restores a pg backup and proves its rows through dbpantry backup verify (needs a local cluster)
 # tags: kubernetes backup pg ui
 # phase: 4
+# alone: deploys to the cluster named by MDB_VERIFY_K8S_CONTEXT and port-forwards on an unprobed port
 
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 

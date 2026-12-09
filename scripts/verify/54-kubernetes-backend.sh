@@ -2,6 +2,7 @@
 # verify: the Kubernetes backend keeps the backend contract, .env renders to Helm values, and the chart lints
 # tags: fast structure
 # phase: 1
+# alone: times wait loops against fixed limits
 
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 

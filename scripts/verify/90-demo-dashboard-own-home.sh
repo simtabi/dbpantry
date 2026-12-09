@@ -2,6 +2,7 @@
 # verify: the detached demo dashboard runs on its own home's stack, never the caller's project or profiles
 # tags: fast structure
 # phase: 1
+# alone: kills whatever listens on a random port in the range scratch stacks publish
 
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
