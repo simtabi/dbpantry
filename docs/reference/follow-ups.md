@@ -13,15 +13,6 @@ What has not been verified yet, what is left for later, and how to close each it
 | The release workflow | The shared `go-release.yml` and the provenance attestation are proven only on GitHub, at the first tag (design.md D-110) | Push the first `vX.Y.Z-rc.N` tag and check `gh attestation verify` against its assets |
 | CI on the latest changes | GitHub Actions did not start jobs from #45 on, so the work since `main` at `f8c0d69` has been verified locally only (full `make verify`: 86 passed, 1 skipped) | The first CI run of the pull request that carries it |
 
-## Known issues
-
-Found by the review of PR 64 on 2026-12-09, by reading the code; neither has been reproduced on a container engine yet.
-
-| Issue | Effect | How to close it |
-|---|---|---|
-| `up` refuses after the other home is deleted | `mdb_project_other_home` (`scripts/runtime-lib.sh`) lists exited containers too. When the home that made them has been deleted, their `/run/secrets` source no longer resolves, so it differs from this home's and `up` refuses with "run down from that home first", which is no longer possible. `make down` from this home clears it. Unchecked: whether Docker Desktop reports bind-mount sources with a `/host_mnt` prefix, which would make every second `up` refuse | Reproduce with two homes and a deleted one, write the failing check, then ignore sources that no longer exist, or name `make down` from this home as the remedy |
-| pg's convergence probes TCP on 127.0.0.1 | `images/pg/scripts/50-converge.sh` waits with `pg_isready -h 127.0.0.1`. An override in a mounted `90-local.conf` with `listen_addresses = ''`, or a list without 127.0.0.1, makes convergence wait its 300s and mark the container `converge-failed`, where the old socket probe passed | Write the failing check with such an override, then probe the socket once the init server is gone, or document that `listen_addresses` must include 127.0.0.1 |
-
 ## Left for later, on purpose
 
 | Item | Why |

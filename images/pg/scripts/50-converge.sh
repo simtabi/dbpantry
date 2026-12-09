@@ -89,14 +89,34 @@ pgbackrest_bounded() {
     timeout "$l" gosu postgres pgbackrest "$@"
 }
 
-# Ask over TCP, not the socket. On a fresh volume the official entrypoint first
-# runs a temporary server for initdb.d with listen_addresses='' (its
-# docker_temp_server_start): it answers on the socket, then shuts down. A socket
-# probe took it for the real server, the pooler's psql met "the database system
-# is shutting down", and this stage exited 2 with no marker, so pg stayed
-# unhealthy (check 138). Only the real server listens on TCP (20-conf.sh), and
-# pg_isready needs no password, so this answers for it alone.
-until gosu postgres pg_isready -q -h 127.0.0.1 -p "${PGPORT:-5432}" 2>/dev/null; do
+# Wait for the real server: the postmaster s6 supervises as mdb-postgres, once
+# it says it is ready. s6-supervise forks and execs the service's run script,
+# and every step from there is an exec (execline, run-postgres.sh, the official
+# entrypoint, gosu, and its final `exec postgres`), so the real postmaster's
+# parent is s6-supervise. The temporary server the entrypoint first runs for
+# initdb.d (docker_temp_server_start) is started in the background by pg_ctl,
+# so its parent is never s6-supervise. postmaster.pid's first line is the
+# postmaster's PID and its eighth its status, "ready" once it accepts
+# connections (src/include/utils/pidfile.h, PostgreSQL 10 on).
+#
+# Two probes came before this one, each fooled once (check 138). Asking over
+# the socket took the init server for the real one: the pooler's psql met "the
+# database system is shutting down" and no marker was written. Asking over TCP
+# on 127.0.0.1 never saw a real server whose mounted 90-local.conf sets
+# listen_addresses = '' or leaves 127.0.0.1 out (20-conf.sh supports that), so
+# such a server failed convergence after 300s. This asks no setting at all.
+proc=/proc
+real_server_ready() {
+    local pidfile="$PGDATA_DIR/postmaster.pid" pid status ppid
+    [[ -r "$pidfile" ]] || return 1
+    pid="$(sed -n 1p "$pidfile")"
+    status="$(sed -n 8p "$pidfile")"
+    [[ "$pid" =~ ^[1-9][0-9]*$ && "${status%%[[:space:]]*}" == ready ]] || return 1
+    ppid="$(awk '$1 == "PPid:" { print $2 }' "$proc/$pid/status" 2>/dev/null)"
+    [[ "$ppid" =~ ^[1-9][0-9]*$ ]] || return 1
+    [[ "$(cat "$proc/$ppid/comm" 2>/dev/null)" == s6-supervise ]]
+}
+until real_server_ready; do
     if (( SECONDS >= deadline )); then
         stage "PostgreSQL not ready after ${budget}s; convergence FAILED"
         # Marker + exit 0, not exit 1 -- see the mysql-family twin. This image
