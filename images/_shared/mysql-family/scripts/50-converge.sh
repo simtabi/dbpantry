@@ -57,9 +57,21 @@ esc_pw="${pw//\'/\'\'}"
 # user, so "skipping convergence" and exiting 0 left the pooler looping on
 # ERROR 1045 Access denied against a healthy-looking engine, with the one line
 # explaining why buried in a log claiming the service started successfully.
+#
+# Ready means the REAL server, not the entrypoint's temporary one: that runs
+# for initdb.d with --skip-networking on this same socket, with the root
+# password already set, and then shuts down. "SELECT 1" passed against it, and
+# what followed could meet a server going away (pg's twin did, check 138). The
+# real server runs with networking on, so wait for @@skip_networking = 0
+# (check 140). The socket, not TCP, because prod refuses plaintext TCP.
 deadline=$(( SECONDS + 300 ))
-until MYSQL_PWD="$root_pw" "$MDB_CLIENT" --protocol=socket -uroot \
-        -e "SELECT 1" >/dev/null 2>&1; do
+real_server_up() {
+    local net
+    net="$(MYSQL_PWD="$root_pw" "$MDB_CLIENT" --protocol=socket -uroot -N -B \
+        -e "SELECT @@skip_networking" 2>/dev/null)" || return 1
+    [[ "$net" == 0 ]]
+}
+until real_server_up; do
     if (( SECONDS >= deadline )); then
         stage "engine not ready after 300s; convergence FAILED -- the proxysql
        user does not exist and a pooler pointed here cannot authenticate"
