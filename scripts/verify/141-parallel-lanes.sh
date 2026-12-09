@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# verify: the harness runs checks in VERIFY_JOBS lanes at once, reports them in numeric order, runs a check marked "# alone:" with nothing beside it, still stops one that outruns its timeout, and fails a run that outlasts VERIFY_BUDGET (a planted harness, no container)
+# verify: the harness runs checks in VERIFY_JOBS lanes at once, runs a check marked "# alone:" first with nothing beside it, reports the rest in numeric order, still stops one that outruns its timeout, and fails a run that outlasts VERIFY_BUDGET (a planted harness, no container)
 # tags: fast structure
 # phase: 1
 
@@ -58,14 +58,15 @@ awk '
 grep -q 'start 24-loner' "$lane_log" || vfail "the loner never ran: $(tr '\n' ' ' < "$lane_log")"
 vinfo "a check marked '# alone:' ran with nothing beside it"
 
-# Reported in numeric order, each with its own output under its name.
+# The "# alone:" checks run first, one at a time, so no lane has to empty for
+# each; the rest follow in numeric order, each with its output under its name.
 order="$(grep -oE '^→ [0-9]+-[a-z-]+' "$tmp/out" | cut -c5- | tr '\n' ' ')"
-[[ "$order" == "21-slow-a 22-slow-b 23-slow-c 24-loner 25-quick " ]] \
-    || vfail "checks were not reported in numeric order: $order"
+[[ "$order" == "24-loner 21-slow-a 22-slow-b 23-slow-c 25-quick " ]] \
+    || vfail "checks were not reported alone-first, then in numeric order: $order"
 awk '/^→ 25-quick/{on=1} on && /quick output/{f=1} END{exit !f}' "$tmp/out" \
     || vfail "a check's output is not under its own name: $(cat "$tmp/out")"
 grep -q '5 passed' "$tmp/out" || vfail "the summary does not count all five: $(tail -4 "$tmp/out")"
-vinfo "results are reported in numeric order, each check's output under its name"
+vinfo "the alone check is reported first, the rest in numeric order, each with its output under its name"
 
 # One lane is the serial runner it always was.
 run env VERIFY_JOBS=1 || vfail "VERIFY_JOBS=1 failed: $(tail -5 "$tmp/out")"
