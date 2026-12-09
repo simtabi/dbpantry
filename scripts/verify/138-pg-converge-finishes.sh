@@ -40,10 +40,10 @@ sed -e "s#/usr/local/lib/mdb/#$MDB_ROOT/images/pg/scripts/#g" \
     -e 's/(( $(left) > 90 ))/(( $(left) > 5 ))/' \
     -e 's/then sleep 30;/then sleep 1;/' \
     -e 's/(( l < 15 ))/(( l < 2 ))/' \
-    -e "s#/command/s6-svstat#$work/bin/s6-svstat#g" \
+    -e "s#^proc=/proc\$#proc=$work/proc#" \
     "$conv" > "$work/conv.sh"
 # shellcheck disable=SC2016  # literal text of the script, not expansions
-for want in "SECONDS + $deadline ))" "budget=$deadline" '$(left) > 5' 'then sleep 1;' 'l < 2' "$work/run" "$work/bin/s6-svstat"; do
+for want in "SECONDS + $deadline ))" "budget=$deadline" '$(left) > 5' 'then sleep 1;' 'l < 2' "$work/run" "proc=$work/proc"; do
     grep -qF -- "$want" "$work/conv.sh" \
         || vfail "$conv changed shape: could not shorten it ($want not found after substitution)"
 done
@@ -83,16 +83,19 @@ case "$*" in
     *check*) [[ "$STUB_BACKUP" == hang ]] && sleep 60; exit 0 ;;
 esac
 EOF
-# s6 supervises mdb-postgres as process 1111. The official entrypoint ends in
-# `exec postgres`, so the real postmaster keeps that PID; the init server is its
-# child, with another. postmaster.pid's first line is the postmaster's PID and
-# its eighth its status (PostgreSQL 10 on). pm sets the file: real (1111,
-# ready), init (4242, ready), starting (1111, starting) or none.
-cat > "$work/bin/s6-svstat" <<'STUB'
-#!/bin/bash
-[[ "$1" == -o && "$2" == pid && "$3" == /run/service/mdb-postgres ]] || { echo "s6-svstat stub: unexpected $*" >&2; exit 100; }
-echo 1111
-STUB
+# s6-supervise (process 77) runs mdb-postgres, whose execs end in the real
+# postmaster, 1111, so its parent is s6-supervise. The init server, 4242, is
+# started in the background by pg_ctl and ends up under PID 1 (s6-svscan).
+# postmaster.pid's first line is the postmaster's PID and its eighth its status
+# (PostgreSQL 10 on). pm sets the file: real (1111, ready), init (4242, ready),
+# starting (1111, starting) or none.
+for p in 1111:77 4242:1; do
+    mkdir -p "$work/proc/${p%%:*}"
+    printf 'Name:\tpostgres\nPid:\t%s\nPPid:\t%s\n' "${p%%:*}" "${p##*:}" > "$work/proc/${p%%:*}/status"
+done
+mkdir -p "$work/proc/77" "$work/proc/1"
+echo s6-supervise > "$work/proc/77/comm"
+echo s6-svscan > "$work/proc/1/comm"
 chmod +x "$work/bin/"*
 pm() {   # $1: real | init | starting | none
     rm -rf "$work/pgdata"; mkdir -p "$work/pgdata"

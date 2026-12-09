@@ -256,6 +256,10 @@ For settings with no `MDB_` variable, drop a config fragment in
 `overrides/<engine>/`. It is mounted read-only into the engine's include
 directory and survives upgrades, because it is yours and not generated.
 
+PostgreSQL may listen anywhere, `listen_addresses = ''` (socket only)
+included: dbpantry knows the server is ready from its supervised postmaster,
+not from a connection (check 138).
+
 ```
 overrides/pg/99-local.conf
 overrides/mysql/99-local.cnf
