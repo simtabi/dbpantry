@@ -89,7 +89,14 @@ pgbackrest_bounded() {
     timeout "$l" gosu postgres pgbackrest "$@"
 }
 
-until gosu postgres pg_isready -q -h /var/run/postgresql 2>/dev/null; do
+# Ask over TCP, not the socket. On a fresh volume the official entrypoint first
+# runs a temporary server for initdb.d with listen_addresses='' (its
+# docker_temp_server_start): it answers on the socket, then shuts down. A socket
+# probe took it for the real server, the pooler's psql met "the database system
+# is shutting down", and this stage exited 2 with no marker, so pg stayed
+# unhealthy (check 138). Only the real server listens on TCP (20-conf.sh), and
+# pg_isready needs no password, so this answers for it alone.
+until gosu postgres pg_isready -q -h 127.0.0.1 -p "${PGPORT:-5432}" 2>/dev/null; do
     if (( SECONDS >= deadline )); then
         stage "PostgreSQL not ready after ${budget}s; convergence FAILED"
         # Marker + exit 0, not exit 1 -- see the mysql-family twin. This image
