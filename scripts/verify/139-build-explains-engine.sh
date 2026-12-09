@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# verify: scripts/build stops before building when the container engine is not answering, naming every installed engine and its state, and a build that runs out of disk says where the engine's disk is and how to grow or reclaim it (stubbed adapters, no container)
+# verify: scripts/build and the Compose backend's up stop before work when the container engine is not answering, naming every installed engine and its state, and a build that runs out of disk says where the engine's disk is and how to grow or reclaim it (stubbed adapters, no container)
 # tags: fast runtime
 # phase: 1
 
@@ -87,3 +87,13 @@ direct="$(grep -nE '^[[:space:]]*mdb_build[[:space:]]' scripts/build | grep -vF 
 n="$(grep -cE '^[[:space:]]*build_image[[:space:]]' scripts/build)"
 (( n >= 4 )) || vfail "scripts/build runs build_image $n time(s), want the 4 image kinds (engines, pgbouncer, caddy, patroni)"
 vinfo "scripts/build checks the engine first and explains all $n builds"
+
+# up, the same (owner, 2026-12-09: "Yes, add it"): the Compose backend's up
+# asks before anything else, so a stopped engine is named before the
+# another-home probe or Compose's own error.
+up_body="$(awk '/^_mdb_be_compose_up\(\)/{on=1} on{print} on && /^}/{exit}' scripts/backends/compose.sh)"
+[[ -n "$up_body" ]] || vfail "no _mdb_be_compose_up in scripts/backends/compose.sh"
+first="$(awk 'NR > 1 && !/^[[:space:]]*(#|$)/{print; exit}' <<< "$up_body")"
+[[ "$first" == *mdb_runtime_require_reachable* ]] \
+    || vfail "the Compose backend's up does not ask whether the engine answers first: $first"
+vinfo "up on Compose checks the engine before anything else"
