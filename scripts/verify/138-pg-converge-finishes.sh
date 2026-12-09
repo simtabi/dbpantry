@@ -47,6 +47,14 @@ for want in "SECONDS + $deadline ))" "budget=$deadline" '$(left) > 5' 'then slee
     grep -qF -- "$want" "$work/conv.sh" \
         || vfail "$conv changed shape: could not shorten it ($want not found after substitution)"
 done
+# The readiness cases below only wait out the deadline, so they get a copy with
+# a shorter one: three cases at 12s each were 36s of the run's serial phase.
+wait_deadline=3
+sed -e "s/SECONDS + $deadline ))/SECONDS + $wait_deadline ))/" -e "s/^budget=$deadline\$/budget=$wait_deadline/" \
+    "$work/conv.sh" > "$work/conv-wait.sh"
+for want in "SECONDS + $wait_deadline ))" "budget=$wait_deadline"; do
+    grep -qF -- "$want" "$work/conv-wait.sh" || vfail "could not give the readiness cases a ${wait_deadline}s deadline ($want not found)"
+done
 # No pooler secret is mounted here, so converge-pooler.sh is not reached; the
 # path is mapped to the repository all the same.
 
@@ -137,13 +145,13 @@ wait_case() {   # $1: postmaster.pid (pm), $2: TCP up|down, $3: converges|waits,
     rm -rf "$work/run"; mkdir -p "$work/run"
     pm "$1"
     out="$(PATH="$work/bin:$PATH" PGDATA="$work/pgdata" STUB_TCP="$2" STUB_BACKUP=ok MDB_PG_PITR=true \
-        with_timeout $(( deadline * 3 )) bash "$work/conv.sh" 2>&1)" || true
+        with_timeout $(( deadline * 3 )) bash "$work/conv-wait.sh" 2>&1)" || true
     if [[ "$3" == converges ]]; then
         [[ -f "$work/run/converged" ]] || vfail "$4: convergence did not finish: $(tail -3 <<< "$out" | tr '\n' '|')"
         vinfo "$4: converges"
     else
         [[ ! -f "$work/run/converged" ]] || vfail "$4: convergence ran against a server that is not the real one, ready"
-        if [[ ! -f "$work/run/converge-failed" ]] || ! grep -qF "not ready after ${deadline}s" <<< "$out"; then
+        if [[ ! -f "$work/run/converge-failed" ]] || ! grep -qF "not ready after ${wait_deadline}s" <<< "$out"; then
             vfail "$4: convergence did not wait and fail at its deadline: $(tail -3 <<< "$out" | tr '\n' '|')"
         fi
         vinfo "$4: waits for the real server, then fails at its deadline"
