@@ -76,11 +76,13 @@ vinfo "a full disk is explained per engine; other failures are not"
 
 # scripts/build asks before its first build, and explains every build it runs.
 first_build="$(grep -nE '^[^#]*\bmdb_build\b|^[^#]*\bbuild_image\b' scripts/build | head -1 | cut -d: -f1)"
-req="$(grep -nE '^[^#]*mdb_runtime_require_reachable' scripts/build | head -1 | cut -d: -f1)"
+req="$(grep -nE '^[^#]*mdb_runtime_require_reachable' scripts/build | head -1 | cut -d: -f1 || true)"
 if [[ -z "$req" ]] || (( req > first_build )); then
     vfail "scripts/build does not call mdb_runtime_require_reachable before its first build (line ${first_build:-?})"
 fi
-direct="$(grep -nE '^[[:space:]]*mdb_build[[:space:]]' scripts/build || true)"
+# build_image's own call is the one that may name mdb_build: it tees the log.
+# shellcheck disable=SC2016  # literal text of scripts/build
+direct="$(grep -nE '^[[:space:]]*mdb_build[[:space:]]' scripts/build | grep -vF 'tee "$build_log"' || true)"
 [[ -z "$direct" ]] || vfail "scripts/build calls mdb_build without build_image, so a full disk goes unexplained: $direct"
 n="$(grep -cE '^[[:space:]]*build_image[[:space:]]' scripts/build)"
 (( n >= 4 )) || vfail "scripts/build runs build_image $n time(s), want the 4 image kinds (engines, pgbouncer, caddy, patroni)"

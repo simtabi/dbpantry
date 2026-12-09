@@ -91,3 +91,11 @@ _mdb_rt_docker_provider() {
         *)                       printf 'docker-engine\n' ;;
     esac
 }
+
+_mdb_rt_docker_start_hint() { printf 'open OrbStack, Docker Desktop or Rancher Desktop, or start the docker service\n'; }
+
+_mdb_rt_docker_disk_hint() {
+    printf 'what the engine holds: docker system df\n'
+    printf 'reclaim it: docker builder prune, then docker system prune\n'
+    printf 'Docker Desktop, OrbStack and Rancher Desktop set the disk limit in their settings\n'
+}
