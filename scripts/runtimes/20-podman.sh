@@ -67,7 +67,7 @@ _mdb_rt_podman_rootless() {
 }
 
 _mdb_rt_podman_provider() {
-    if podman info --format '{{.Host.ServiceIsRemote}}' 2>/dev/null | grep -q true; then
+    if grep -q true <<<"$(podman info --format '{{.Host.ServiceIsRemote}}' 2>/dev/null)"; then
         printf 'podman-machine\n'
     else
         printf 'podman\n'

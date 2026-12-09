@@ -49,7 +49,7 @@ running="$( ( cd "$ROOT" && mdb_be_running ) 2>/dev/null || true )"
 # --- services -------------------------------------------------------------------
 for e in $(engine_list); do
     [[ "$profiles" == *",$e,"* ]] || continue
-    if ! printf '%s\n' "$running" | grep -qx "$e"; then
+    if ! grep -qx -- "$e" <<<"$running"; then
         alert service.down "$e is not running" "it is in MDB_PROFILES; start it with dbpantry up"
         continue
     fi

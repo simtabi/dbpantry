@@ -29,10 +29,11 @@ mdb_secret_mode() {
     case "$1" in
         pgadmin_password.txt) printf '0644'; return ;;
     esac
-    local lib
+    local lib unprivileged
     lib="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/engine-lib.sh"
     # shellcheck source=engine-lib.sh
-    if ( . "$lib" && engine_unprivileged_secrets ) 2>/dev/null | grep -qxF -- "$1"; then
+    unprivileged="$( ( . "$lib" && engine_unprivileged_secrets ) 2>/dev/null || true)"
+    if grep -qxF -- "$1" <<<"$unprivileged"; then
         printf '0644'
     else
         printf '0600'

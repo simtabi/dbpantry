@@ -472,6 +472,12 @@ waiving them.
   maintained menu. Each still runs through `MDB_<ENGINE>_BASE_IMAGE`, unsupported.
 
 ### Fixed
+- **No script reads a found line as missing under pipefail.** The scripts and the libraries they source
+  piped command output into `grep -q` in 19 places; grep exits at its first match, so a producer still
+  writing took SIGPIPE and pipefail failed the test although the line was there. `certs --trust` on macOS
+  piped the whole login keychain, so a CA already trusted could read as missing and be added again. Each
+  site now captures the output and matches the variable. Check 142, beside check 118 for the harness
+  (design.md D-142).
 - **`status` works on Incus in a new home before the first backup.** incus-compose checks that every backup
   sidecar's bind source exists, which Compose creates by itself, so `status` failed with "stat .../backups:
   no such file or directory" until a backup had run. The Incus backend now creates the dump directory before it
