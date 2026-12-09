@@ -140,7 +140,10 @@ existed. Recorded here so the harness's size is explained rather than assumed.
 
 Every check has been observed green — individually or in a clean run. A full
 `make verify` completed on OrbStack on 2026-12-09: 136 passed, 0 failed and 5
-skipped (the Kubernetes checks below), 141 checks in 26m07s in 4 lanes. Earlier
+skipped (the Kubernetes checks below), 141 checks in 26m07s in 4 lanes. The last
+measured, the same day after check 142 was added, ran 142 checks in 29m27s: 137
+passed, 0 failed, 5 skipped. A run's length moves by several minutes with the
+machine's load, so the 1800s budget has little margin. Earlier
 full runs on the development machine did not complete, because Docker reclaimed
 images partway through a ~40 minute run: one run logged eight images present at
 build time and one at the end.

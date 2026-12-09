@@ -289,7 +289,9 @@ waiving them.
 - **`make verify` runs checks in parallel lanes and must finish within 30 minutes** (D-139, check 141).
   `VERIFY_JOBS` lanes (4; `VERIFY_JOBS=1` is the old serial run) run at once, results still print in
   numeric order, and a check marked `# alone: <why>` runs first with nothing beside it. A run that
-  outlasts `VERIFY_BUDGET` seconds (1800) fails even when every check passed.
+  outlasts `VERIFY_BUDGET` seconds (1800) fails even when every check passed. Lanes start the checks that
+  took longest last run first, from `run/verify-durations.tsv` (`VERIFY_DURATIONS`), so a slow check
+  numbered late no longer finishes alone at the end (D-141).
 - **`compose.prod.yml` no longer repeats the engine ports and `MDB_TLS_ENFORCE` for pg, mysql and mariadb.**
   The generated `compose.prod.engines.yml` sets both for every engine and wins, so the copies did nothing;
   the rendered prod stack is unchanged (check 71). Change them in `scripts/gen-compose`.
@@ -535,7 +537,9 @@ waiving them.
 - **`up` no longer takes over a project another home is running.** Two homes with the same
   `COMPOSE_PROJECT_NAME` share its containers, so `up` from one recreated the other's on its own mounts; a pg
   started this way with an empty secrets directory crash-looped. `up` now refuses when the project's containers
-  mount `/run/secrets` from another home, and says which. Check 137.
+  mount `/run/secrets` from another home, and says which. A home deleted without `down` does not block
+  it: `up` takes its project over with a notice that its volumes, data and passwords are reused. Mount
+  paths that Docker Desktop reports in VM form (`/host_mnt`, WSL) are mapped first (D-140). Check 137.
 - **PostgreSQL convergence always finishes within its deadline, and writes its marker.** Stanza-create, the
   first-backup retries and the final pgBackRest check ran past the 300s deadline the healthcheck waits for,
   and a failed backup whose output had no ERROR line ended convergence with no marker, so pg was never
@@ -552,8 +556,9 @@ waiving them.
   official PostgreSQL, MySQL and MariaDB entrypoints first run a temporary server for initdb.d that answers
   only on the Unix socket, then shut it down. Convergence took it for the real server, so pg's pooler step
   met "the database system is shutting down", the stage exited with no marker, and pg stayed unhealthy
-  (check 15, now and then). pg now waits until the server answers over TCP, and MySQL and MariaDB until
-  `@@skip_networking` is 0. Rebuild the engine images. Checks 138 and 140.
+  (check 15, now and then). pg now waits until `postmaster.pid` names a ready postmaster supervised by s6,
+  whatever `listen_addresses` says (D-140), and MySQL and MariaDB until `@@skip_networking` is 0. Rebuild
+  the engine images. Checks 138 and 140.
 - **`dbpantry install --print` no longer fails now and then on macOS.** It printed each unit while a background
   producer could exit, and on macOS's bash 3.2 that signal broke the write ("printf: write error: Interrupted
   system call") about once in 40 runs. The units are now read in full before anything is printed. Check 97
