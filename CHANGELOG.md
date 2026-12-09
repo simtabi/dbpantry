@@ -526,6 +526,16 @@ waiving them.
   `COMPOSE_PROJECT_NAME` share its containers, so `up` from one recreated the other's on its own mounts; a pg
   started this way with an empty secrets directory crash-looped. `up` now refuses when the project's containers
   mount `/run/secrets` from another home, and says which. Check 137.
+- **PostgreSQL convergence always finishes within its deadline, and writes its marker.** Stanza-create, the
+  first-backup retries and the final pgBackRest check ran past the 300s deadline the healthcheck waits for,
+  and a failed backup whose output had no ERROR line ended convergence with no marker, so pg was never
+  healthy. Every pgBackRest step now stops at the deadline, and a failed backup is logged and passed over.
+  Rebuild the pg image. Checks 134 and 138.
+- **`make build` names a stopped container engine, and explains a full disk.** With no engine answering it
+  failed on the first image with the CLI's own error; it now lists each installed engine, whether it
+  answers, and how to start it. A build that runs out of space inside the engine now says where that disk
+  is and how to read, reclaim or grow it (on Podman, a machine whose filesystem did not grow with
+  `podman machine set --disk-size`). Check 139.
 - **`dbpantry install --print` no longer fails now and then on macOS.** It printed each unit while a background
   producer could exit, and on macOS's bash 3.2 that signal broke the write ("printf: write error: Interrupted
   system call") about once in 40 runs. The units are now read in full before anything is printed. Check 97
