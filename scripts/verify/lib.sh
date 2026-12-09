@@ -594,11 +594,23 @@ scratch_run() {
         -u MDB_HOME MDB_RT_ROOT="$SCRATCH_DIR" ${home_env[@]+"${home_env[@]}"} "$@" )
 }
 
-# `make up` in the scratch stack, with mdb_up's failure tail.
+# `make up` in the scratch stack, with mdb_up's failure tail, then the log of
+# each service that is not healthy. `up` says only "container ... is
+# unhealthy", and the cleanup that follows removes the container, so without
+# its log a failed boot cannot be diagnosed afterwards (check 105, 2026-12-09:
+# pg unhealthy after 413s, with nothing to say why).
 scratch_up() {
-    local out rc=0
+    local out rc=0 svc health
     out="$(scratch_run make up "$@" 2>&1)" || rc=$?
-    (( rc == 0 )) || printf '%s\n' "$out" | tail -25 | sed 's/^/      /' >&2
+    (( rc == 0 )) && return 0
+    printf '%s\n' "$out" | tail -25 | sed 's/^/      /' >&2
+    while IFS= read -r svc; do
+        [[ -n "$svc" ]] || continue
+        health="$(scratch_call mdb_svc_health "$svc" 2>/dev/null || true)"
+        [[ "$health" == healthy || "$health" == none ]] && continue
+        printf '      -- %s (%s), last 40 log lines --\n' "$svc" "${health:-unknown}" >&2
+        scratch_call mdb_compose logs --no-color --tail 40 "$svc" 2>&1 | sed 's/^/      /' >&2 || true
+    done < <(scratch_call mdb_compose ps -a --services 2>/dev/null || true)
     return "$rc"
 }
 
