@@ -28,6 +28,7 @@ up_body="$(awk '/^_mdb_be_compose_up\(\)/{on=1} on{print} on && /^}/{exit}' scri
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/mdb-v137.XXXXXX")" || vfail "mktemp failed"
 add_cleanup "rm -rf '$tmp'"
 mkdir -p "$tmp/home/secrets" "$tmp/other/secrets"
+other_real="$(cd "$tmp/other" && pwd -P)"   # reported resolved (/tmp is /private/tmp on macOS)
 
 probe() {   # $1: the /run/secrets source the stub container reports ("" = no container)
     MDB_HOME="$tmp/home" STUB_SRC="$1" bash -c '
@@ -40,8 +41,8 @@ probe() {   # $1: the /run/secrets source the stub container reports ("" = no co
 }
 
 out="$(probe "$tmp/other/secrets")" || vfail "mdb_project_other_home failed: $out"
-[[ "$out" == "$tmp/other" ]] || vfail "a container mounting another home's secrets was not reported (got '$out', want '$tmp/other')"
-vinfo "another home's container is reported: ${out#"$tmp"/}"
+[[ "$out" == "$other_real" ]] || vfail "a container mounting another home's secrets was not reported (got '$out', want '$other_real')"
+vinfo "another home's container is reported: ${out##*/}"
 
 out="$(probe "$tmp/home/secrets")" || vfail "mdb_project_other_home failed: $out"
 [[ -z "$out" ]] || vfail "this home's own container was reported as another home's: '$out'"

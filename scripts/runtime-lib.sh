@@ -349,6 +349,29 @@ mdb_project_name() {
     printf '%s\n' "${p:-mdb}"
 }
 
+# The home another instance runs this Compose project from, if any: read from
+# where the project's containers mount /run/secrets, compared with this home's
+# secrets directory (both resolved, so /tmp and /private/tmp agree). Prints
+# nothing when every container is this home's, or there are none. Two homes
+# that share a project name share its containers, so `up` from one recreates
+# the other's on its own mounts (check 137).
+mdb_project_other_home() {
+    local ids id src want
+    mdb_runtime_init || return 0
+    ids="$(mdb_compose --profile '*' "$@" ps -aq 2>/dev/null)" || return 0
+    [[ -n "$ids" ]] || return 0
+    want="$(cd "$MDB_HOME/secrets" 2>/dev/null && pwd -P)" || want="$MDB_HOME/secrets"
+    for id in $ids; do
+        src="$(mdb_ctr inspect -f '{{range .Mounts}}{{if eq .Destination "/run/secrets"}}{{.Source}}{{end}}{{end}}' "$id" 2>/dev/null)"
+        [[ -n "$src" ]] || continue
+        [[ -d "$src" ]] && src="$(cd "$src" && pwd -P)"
+        if [[ "$src" != "$want" ]]; then
+            printf '%s\n' "${src%/secrets}"
+            return 0
+        fi
+    done
+}
+
 # Volumes of the Compose project. Every implementation names them
 # <project>_<volume>, but that prefix is shared by a project whose name
 # extends this one (mdb and mdb_dev), so a volume Compose labelled with

@@ -522,6 +522,10 @@ waiving them.
   crash-looping container that Compose listed as running, and checks 34 and 107 blamed the provisioning hooks.
   It now says whether the engine is not running, running but unhealthy, or healthy with its own error above,
   and the two checks stop on an unhealthy engine with that state. Check 136.
+- **`up` no longer takes over a project another home is running.** Two homes with the same
+  `COMPOSE_PROJECT_NAME` share its containers, so `up` from one recreated the other's on its own mounts; a pg
+  started this way with an empty secrets directory crash-looped. `up` now refuses when the project's containers
+  mount `/run/secrets` from another home, and says which. Check 137.
 - **`dbpantry install --print` no longer fails now and then on macOS.** It printed each unit while a background
   producer could exit, and on macOS's bash 3.2 that signal broke the write ("printf: write error: Interrupted
   system call") about once in 40 runs. The units are now read in full before anything is printed. Check 97
