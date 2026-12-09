@@ -280,4 +280,25 @@ rule="$(grep -n 'mdb_runtime_rootless; then' scripts/check-env)"
 sed -n "$(( ${rule%%:*} - 1 )),${rule%%:*}p" scripts/check-env | grep -q 'MDB_BACKEND:-compose}" == compose' \
     || vfail "check-env applies the rootless port rule on every backend"
 
+# up waits at least as long as the slowest image healthcheck may take to turn
+# healthy: its start period plus its retries. pg's is 300s + 5 x 10s, and a
+# 300s wait failed a slow first boot that was still converging (review of
+# PR 64, 2026-12-09).
+wait_default="$(grep -oE 'MDB_WAIT_TIMEOUT:-[0-9]+' scripts/backends/incus.sh | head -1 | sed 's/.*:-//')"
+[[ -n "$wait_default" ]] || vfail "the incus backend's up has no MDB_WAIT_TIMEOUT default to inspect"
+need=0; seen=0
+for df in images/*/Dockerfile; do
+    hc="$(grep -E '^HEALTHCHECK' "$df" || true)"
+    [[ -n "$hc" ]] || continue
+    seen=$(( seen + 1 ))
+    sp="$(sed -nE 's/.*--start-period=([0-9]+)s.*/\1/p' <<< "$hc")"
+    iv="$(sed -nE 's/.*--interval=([0-9]+)s.*/\1/p' <<< "$hc")"
+    rt="$(sed -nE 's/.*--retries=([0-9]+).*/\1/p' <<< "$hc")"
+    t=$(( ${sp:-0} + ${iv:-30} * ${rt:-3} ))
+    (( t > need )) && need=$t
+done
+(( seen >= 3 )) || vfail "read only $seen image healthchecks; the images have more"
+(( wait_default >= need )) || vfail "incus up waits ${wait_default}s by default, less than the ${need}s an image healthcheck may take"
+vinfo "incus up waits ${wait_default}s by default, at least the ${need}s the slowest of $seen image healthchecks may take"
+
 vinfo "incus backend: verbs map onto incus-compose and incus, pinned to the project (stubs; run live on Incus 7.0.2 + incus-compose 1.3.5, 2026-11-04)"
