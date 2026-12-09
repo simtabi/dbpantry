@@ -34,11 +34,17 @@ from source, and a full build peaks well above 10 GB. Choose the size at
 `podman machine init`. `podman machine set --disk-size` grows the disk, but
 Fedora CoreOS grows its root filesystem only on first boot, so it can stay at
 the old size. Compare them with `podman machine ssh df -h /`. If they differ,
-grow the filesystem by hand:
+grow the partition, then the filesystem. Fedora CoreOS mounts `/sysroot`
+read-only, so `xfs_growfs` on it fails with "Read-only file system"; the second
+command grows it from a private mount namespace where it is remounted
+read-write, and the machine's own mount stays read-only:
 
 ```bash
 podman machine ssh sudo growpart /dev/vda 4
-podman machine ssh sudo xfs_growfs /
+```
+
+```bash
+podman machine ssh "sudo unshare --mount sh -c 'mount -o remount,rw /sysroot && xfs_growfs /sysroot'"
 ```
 
 XFS advises growing a filesystem by no more than about ten times its original

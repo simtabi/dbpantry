@@ -83,6 +83,9 @@ _mdb_rt_podman_disk_hint() {
     printf 'free space where Podman builds: podman machine ssh df -h /\n'
     printf 'reclaim it: podman system prune --build\n'
     printf 'if the filesystem is smaller than the disk (podman machine inspect), grow it:\n'
-    printf '  podman machine ssh sudo growpart /dev/vda 4 && podman machine ssh sudo xfs_growfs /\n'
+    # /sysroot is mounted read-only; grow it from a private mount namespace
+    # where it is remounted read-write (check 139).
+    printf '  podman machine ssh sudo growpart /dev/vda 4\n'
+    printf "  podman machine ssh \"sudo unshare --mount sh -c 'mount -o remount,rw /sysroot && xfs_growfs /sysroot'\"\n"
     printf 'or create the machine at the size you need: podman machine init --disk-size <GB>\n'
 }
