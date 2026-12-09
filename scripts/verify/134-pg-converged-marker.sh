@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# verify: PostgreSQL is healthy only once its convergence (pooler objects, PITR stanza and first full backup) has finished, in the image and in the chart
+# verify: PostgreSQL is healthy only once its convergence (pooler objects, PITR stanza and first full backup) has finished, in the image and in the chart, with a start period that covers it
 # tags: fast structure pg
 # phase: 1
 
@@ -58,6 +58,29 @@ failed_line="$(grep -nF -- ': > /run/mdb/converge-failed' "$conv" | head -1 | cu
     || vfail "$conv's timeout path does not exit right after converge-failed"
 
 grep -qE -- "rm -f [^#]*$marker" "$perms" || vfail "$perms does not clear a stale $marker at boot"
+
+# Escaped bug (verify under full-suite load, OrbStack and Podman, 2026-12-09):
+# requiring the marker moved "healthy" from the temporary init server to the
+# end of convergence, but the start period stayed 60s. Failures inside it do
+# not count; after it, five 10s failures mark the container unhealthy, so a
+# first boot that converged after about 110s made `up` fail with "container
+# ... is unhealthy" (checks 28, 103 and 105) while it was still working. The
+# start period covers what convergence may take before it gives up (its
+# readiness deadline), and matches the chart's startupProbe budget, so Compose
+# and Kubernetes wait the same time for the same thing. A success inside the
+# period still turns the container healthy at once, so a fast boot is not
+# slowed.
+start="$(sed -nE 's/.*--start-period=([0-9]+)s.*/\1/p' <<< "$health")"
+[[ -n "$start" ]] || vfail "the pg HEALTHCHECK has no --start-period in seconds: $health"
+budget="$(sed -nE 's/^deadline=\$\(\( SECONDS \+ ([0-9]+) \)\).*/\1/p' "$conv" | head -1)"
+[[ -n "$budget" ]] || vfail "$conv no longer has a readiness deadline this check can read"
+chart_start="$(grep -A3 'pg_isready' "$chart" | sed -nE 's/^[[:space:]]*startupSeconds:[[:space:]]*([0-9]+).*/\1/p' | head -1)"
+[[ -n "$chart_start" ]] || vfail "no startupSeconds beside the pg probe in $chart"
+(( start >= budget )) \
+    || vfail "the pg HEALTHCHECK start period is ${start}s, shorter than convergence's ${budget}s readiness deadline: a slow first boot reads as unhealthy"
+(( start == chart_start )) \
+    || vfail "the pg HEALTHCHECK start period is ${start}s and the chart's startupSeconds is ${chart_start}s; they budget the same boot"
+vinfo "start period ${start}s covers the ${budget}s readiness deadline and matches the chart"
 
 phealth="$(awk '/^HEALTHCHECK/{on=1} on{print} on && !/\\$/{exit}' "$patroni")"
 [[ -n "$phealth" ]] || vfail "$patroni has no HEALTHCHECK of its own, so it inherits pg's, which waits for a marker its image never writes"
