@@ -5,6 +5,9 @@
 # runtime is chosen by runtime-lib.sh (CONTAINER_RUNTIME, D-60).
 
 _mdb_be_compose_up() {
+    # A stopped engine is named, with how to start it, before anything that
+    # needs it (check 139).
+    mdb_runtime_require_reachable || return 1
     # Another home running this project would have its containers recreated
     # on this home's mounts, and the reverse (check 137).
     local other
