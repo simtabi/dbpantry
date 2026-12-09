@@ -130,7 +130,7 @@ if is_true "${MDB_PG_PITR:-false}"; then
         && ! grep -qi 'error' <<< "$stanza_out"; then
         stage "pgBackRest stanza '$stanza' ready"
     else
-        stage "WARNING: stanza-create failed; PITR is NOT active: $(grep -iE 'error' <<< "$stanza_out" | tail -1)"
+        stage "WARNING: stanza-create failed; PITR is NOT active: $(grep -iE 'error' <<< "$stanza_out" | tail -1 || true)"
     fi
 
     # A stanza with no full backup can archive WAL and restore nothing: recovery
@@ -153,7 +153,10 @@ if is_true "${MDB_PG_PITR:-false}"; then
                 backup_ok=1
                 break
             fi
-            backup_err="$(grep -E 'ERROR' <<< "$backup_out" | tail -1)"
+            # `|| true`: under mdb-lib's set -euo pipefail, an output with no
+            # ERROR line failed this assignment and ended convergence with no
+            # marker at all, so pg was never healthy (check 138).
+            backup_err="$(grep -E 'ERROR' <<< "$backup_out" | tail -1 || true)"
             (( rc == 124 )) && backup_err="stopped at the ${budget}s convergence deadline${backup_err:+ ($backup_err)}"
             stage "initial full backup attempt $attempt failed: ${backup_err:-$(tail -1 <<< "$backup_out")}"
             (( attempt < 3 )) || break

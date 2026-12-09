@@ -21,6 +21,9 @@ conv=images/pg/scripts/50-converge.sh
 lib=images/pg/scripts/mdb-lib.sh
 for f in "$conv" "$lib"; do [[ -f "$f" ]] || vfail "missing $f"; done
 
+# The image has coreutils' timeout(1); the host running this needs one too.
+command -v timeout >/dev/null 2>&1 || vfail "this check runs the script's timeout(1) on the host, and none is on PATH"
+
 work="$(mktemp -d "${TMPDIR:-/tmp}/mdb138.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/bin"
