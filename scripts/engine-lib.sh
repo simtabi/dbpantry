@@ -172,12 +172,14 @@ engine_base_override_var() {
 # rule images/bases.tsv follows, so an unsupported version is still a
 # reproducible one: name[:tag]@sha256:<64 hex>.
 engine_valid_base_ref() {
-    printf '%s' "$1" | grep -qE '^[a-z0-9][a-z0-9._/:-]*@sha256:[0-9a-f]{64}$'
+    local re='^[a-z0-9][a-z0-9._/:-]*@sha256:[0-9a-f]{64}$'
+    [[ "$1" =~ $re ]]
 }
 
 # Is a version string safe to put in an image tag and a volume name?
 engine_valid_version() {
-    printf '%s' "$1" | grep -qE '^[0-9]+(\.[0-9]+)?$'
+    local re='^[0-9]+(\.[0-9]+)?$'
+    [[ "$1" =~ $re ]]
 }
 
 # Engines whose descriptor says they need an external pooler, for compose

@@ -176,7 +176,7 @@ _mdb_be_incus_up() {
     # the builder's store ("failed to resolve source metadata for
     # localhost/dbpantry-pg:17", incus-compose 1.4.2, 2026-12-08). Compose keeps
     # it, so only this backend builds it first.
-    if _mdb_incus_compose "$@" config --services 2>/dev/null | grep -qE '^patroni[0-9]*$'; then
+    if grep -qE '^patroni[0-9]*$' <<<"$(_mdb_incus_compose "$@" config --services 2>/dev/null)"; then
         "$MDB_RT_ROOT/scripts/build" pg || return
     fi
     # DNS runs in the project, on the stack's network (compose.incus.yml), so

@@ -38,7 +38,7 @@ log "new pg certificate expires: $after"
 # The certificates are mounted read-only into the engines, so the new files are
 # already visible inside the containers. All that remains is to make each
 # engine re-read them.
-running() { mdb_be_running | grep -qx "$1"; }
+running() { grep -qx -- "$1" <<<"$(mdb_be_running)"; }
 
 reloaded=0
 

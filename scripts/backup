@@ -196,6 +196,7 @@ backup_globals() {
 prune() {
     local daily; daily="$(get MDB_BACKUP_RETAIN_DAILY)"; daily="${daily:-7}"
     local removed=0 old base e ours
+    local stamp_re='_[0-9]{8}T[0-9]{6}Z\.'
     # Any artefact, whatever extension the engine's descriptor declares --
     # .dump, .sql, .archive, .tar. Matching a fixed list here would silently
     # stop pruning the moment a new engine was added.
@@ -209,7 +210,7 @@ prune() {
         ours=0
         for e in $(engine_list); do
             if [[ "$base" == "${e}_"* ]] \
-                && printf '%s' "$base" | grep -Eq '_[0-9]{8}T[0-9]{6}Z\.'; then
+                && [[ "$base" =~ $stamp_re ]]; then
                 ours=1; break
             fi
         done
@@ -423,7 +424,7 @@ if (( ALL )); then
     fi
 
     for engine in $(engine_list); do
-        if printf '%s\n' "$running" | grep -qx "$engine"; then
+        if grep -qx -- "$engine" <<<"$running"; then
             run_engine_backup "$engine"
         else
             log "$engine is not running; skipping"

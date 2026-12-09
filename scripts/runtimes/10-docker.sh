@@ -12,7 +12,7 @@ _mdb_rt_docker_reachable() { docker info >/dev/null 2>&1; }
 
 # podman-docker installs a `docker` that execs podman.
 _mdb_rt_docker_alias() {
-    if docker --version 2>/dev/null | grep -qi podman && command -v podman >/dev/null 2>&1; then
+    if grep -qi podman <<<"$(docker --version 2>/dev/null)" && command -v podman >/dev/null 2>&1; then
         printf 'podman\n'
     fi
 }
@@ -43,7 +43,7 @@ _mdb_rt_docker_endpoint() {
 _mdb_rt_docker_socktainer() {
     case "$(_mdb_rt_docker_endpoint)" in *"/.socktainer/"*) return 0 ;; esac
     [[ "${1:-}" == quick ]] && return 1
-    docker version --format '{{range .Server.Components}}{{.Name}} {{end}}' 2>/dev/null | grep -qw socktainer
+    grep -qw socktainer <<<"$(docker version --format '{{range .Server.Components}}{{.Name}} {{end}}' 2>/dev/null)"
 }
 
 # Apple's container runs every container in its own VM, sized when it is
@@ -73,7 +73,7 @@ _mdb_rt_docker_build() {
 }
 
 _mdb_rt_docker_rootless() {
-    docker info --format '{{.SecurityOptions}}' 2>/dev/null | grep -q rootless
+    grep -q rootless <<<"$(docker info --format '{{.SecurityOptions}}' 2>/dev/null)"
 }
 
 _mdb_rt_docker_provider() {

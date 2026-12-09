@@ -45,14 +45,14 @@ node_container() {
     local svc
     mdb_backend_init || return 1
     if [[ "$MDB_BACKEND" == kubernetes ]]; then
-        mdb_be_running | grep -qx pg || return 1
+        grep -qx pg <<<"$(mdb_be_running)" || return 1
         mdb_svc_exec pg sh -c 'command -v patronictl' >/dev/null 2>&1 \
             || die "pg is not running under Patroni here (CloudNativePG? use: kubectl cnpg status)"
         printf 'pg'
         return 0
     fi
     for svc in patroni1 patroni2 patroni3; do
-        if mdb_be_running | grep -qx "$svc"; then
+        if grep -qx -- "$svc" <<<"$(mdb_be_running)"; then
             printf '%s' "$svc"
             return 0
         fi

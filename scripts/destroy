@@ -109,7 +109,7 @@ fi
 
 [[ -n "$TARGET" ]] || die "specify --volume <name> (from the list above), or --all"
 
-printf '%s\n' "$volumes" | grep -qx "$TARGET" \
+grep -qxF -- "$TARGET" <<<"$volumes" \
     || die "'$TARGET' is not a volume of project $PROJECT"
 
 printf 'This will PERMANENTLY DELETE the volume %s.\n' "$TARGET"

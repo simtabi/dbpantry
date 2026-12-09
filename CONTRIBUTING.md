@@ -50,6 +50,10 @@ mocked. Scripts reach the runtime only through `scripts/runtime-lib.sh`; see
 
 - **Bash must be shellcheck-clean.** `make lint` runs shellcheck over every
   script and must pass with no warnings.
+- **Never pipe into `grep -q` or `grep -m`.** Scripts run under `pipefail`, and
+  grep exiting at its first match can fail the pipeline on a line that is
+  there. Capture the output and match the variable
+  (`grep -qx -- "$svc" <<<"$(mdb_be_running)"`). Checks 118 and 142 enforce it.
 - **Pinned versions and digests everywhere.** No `latest` in any Dockerfile,
   compose file, or workflow. Dependabot raises action and Caddy bumps; the
   digest-pinned bases in `images/bases.tsv` are re-pinned by hand (see

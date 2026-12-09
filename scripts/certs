@@ -166,7 +166,9 @@ trust_macos() {
     local kc="$HOME/Library/Keychains/login.keychain-db" fp
     fp="$(web_fp)"
     if [[ "$TRUST" == add ]]; then
-        if security find-certificate -a -Z "$kc" 2>/dev/null | grep -qi "SHA-1 hash: $fp"; then
+        # Captured first: the keychain dump runs to many writes, and under
+        # pipefail `| grep -q` can read a trusted CA as missing (check 142).
+        if grep -qi "SHA-1 hash: $fp" <<<"$(security find-certificate -a -Z "$kc" 2>/dev/null)"; then
             printf 'already in the login keychain (%s)\n' "$fp"
         else
             printf 'adding the web CA to the login keychain; macOS asks for your password\n'

@@ -372,7 +372,7 @@ mdb_running_services() {
 
 mdb_service_running() {
     local svc="$1"; shift
-    mdb_running_services "$@" | grep -qx "$svc"
+    grep -qx -- "$svc" <<<"$(mdb_running_services "$@")"
 }
 
 # healthy | unhealthy | starting | none (no healthcheck) | absent
