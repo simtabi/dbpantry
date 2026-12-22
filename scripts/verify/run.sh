@@ -54,6 +54,9 @@ readonly EXIT_SKIP=3
 # shellcheck source=harness-lib.sh
 . "$HERE/harness-lib.sh"
 CHECK_TIMEOUT="${VERIFY_CHECK_TIMEOUT:-1800}"
+# How long a lane lost without a verdict gets to clean up after a TERM before
+# its process group is killed (check 143 shortens it).
+LOST_GRACE="${VERIFY_LOST_GRACE:-130}"
 DURATIONS="${VERIFY_DURATIONS:-$ROOT/run/verify-durations.tsv}"
 durations_new=""
 STRUCTURE_ONLY=0
@@ -387,8 +390,8 @@ elif (( ${#LANED[@]} > 0 )); then
                 ( s=$SECONDS; rc=0
                   VERIFY_LANE="$i" WITH_TIMEOUT_GRACE=120 with_timeout "$limit" "$c" \
                       </dev/null >"$LANE_DIR/$name.out" 2>&1 || rc=$?
-                  printf '%s %s %s\n' "$rc" "$(( SECONDS - s ))" "$limit" > "$LANE_DIR/$name.rc.tmp"
-                  mv "$LANE_DIR/$name.rc.tmp" "$LANE_DIR/$name.rc" ) &
+                  printf '%s %s %s\n' "$rc" "$(( SECONDS - s ))" "$limit" > "$LANE_DIR/$name.rc.tmp" \
+                      && mv "$LANE_DIR/$name.rc.tmp" "$LANE_DIR/$name.rc" ) &
                 lane_pid[i]=$!; lane_check[i]="$name"
                 set +m
             fi
@@ -402,8 +405,14 @@ elif (( ${#LANED[@]} > 0 )); then
             if [[ -n "${lane_pid[i]}" && ! -f "$LANE_DIR/${lane_check[i]}.rc" ]] \
                     && ! kill -0 "${lane_pid[i]}" 2>/dev/null \
                     && [[ ! -f "$LANE_DIR/${lane_check[i]}.rc" ]]; then
+                # As stop_lanes does: TERM, a grace for its cleanup, then KILL,
+                # so the next check in this lane never shares its ports with
+                # what is left of this one (review, F-044).
                 kill -TERM -- "-${lane_pid[i]}" 2>/dev/null || true
-                printf 'lost 0 0\n' > "$LANE_DIR/${lane_check[i]}.rc"
+                deadline=$(( SECONDS + LOST_GRACE ))
+                while kill -0 -- "-${lane_pid[i]}" 2>/dev/null && (( SECONDS < deadline )); do sleep 0.2; done
+                kill -KILL -- "-${lane_pid[i]}" 2>/dev/null || true
+                printf 'lost 0 0\n' > "$LANE_DIR/${lane_check[i]}.rc" || true
             fi
             [[ -n "${lane_pid[i]}" && -f "$LANE_DIR/${lane_check[i]}.rc" ]] || continue
             wait "${lane_pid[i]}" 2>/dev/null || true
@@ -414,7 +423,10 @@ elif (( ${#LANED[@]} > 0 )); then
             c="${LANED[shown]}"; name="$(basename "$c" .sh)"
             [[ -f "$LANE_DIR/$name.rc" ]] || break
             clear_status
-            read -r rc took limit < "$LANE_DIR/$name.rc"
+            # An empty or short verdict (the disk filled as it was written)
+            # is a lost one, never a reason for the runner itself to exit.
+            read -r rc took limit < "$LANE_DIR/$name.rc" || true
+            [[ -n "${rc:-}" ]] || { rc=lost; took=0; limit=0; }
             if [[ "$rc" == backend ]]; then
                 skip_backend "$c"
             else
