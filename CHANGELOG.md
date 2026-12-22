@@ -479,6 +479,10 @@ waiving them.
   only checks not yet started. Such a check now fails as "no verdict": what is left of its lane gets a
   TERM, `VERIFY_LOST_GRACE` seconds (130) to clean up, then a KILL, before the lane takes its next check
   (check 143, design.md D-143).
+- **`make init-prod` works before anything is built.** It hashes the UI password inside our Caddy image, and
+  on a fresh host, where the runbook runs it before `make up`, that image did not exist yet, so it stopped with
+  "could not compute the UI password hash (is docker running?)". It now builds the image first when it is
+  missing (check 147, design.md D-143).
 - **A check stopped by its timeout runs no further line.** The harness signalled a check's children before
   the check, so it could run its next line first; check 141 failed about one run in four for this. The check
   is now signalled first (check 146, design.md D-143).

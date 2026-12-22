@@ -990,6 +990,8 @@ References: https://github.com/percona/mongodb_exporter (README and REFERENCE.md
 
 - **Go 1.27.5 (2026-12-22).** The end-to-end run's `govulncheck` reported six standard-library vulnerabilities at go1.27.4, fixed in 1.27.5, one reachable from `dashboard.login` through `PostFormValue` (GO-2026-7037). The toolchain, the bases row and the `GO_IMAGE` defaults moved together per D-82; govulncheck then found none. The guard is the existing govulncheck step in `lint.yml`, which could not run while Actions was refused for billing.
 
+- **`init-prod` builds the Caddy image it needs (F-048, check 147).** The UI password hash comes from `caddy hash-password` in `dbpantry-caddy`, which only `up` built. The full run of 2026-12-22 found it: check 26 ran before any check had built the image. `scripts/init` now runs `scripts/build caddy` when `mdb_ctr image inspect` finds no image, as `up` builds a missing one. A bcrypt implementation in the binary would avoid the image, but adds a dependency; not taken without the owner.
+
 Not adopted: extending check 142 to pipes into `head`. Those producers print once (a `find` of one file, one row), so the race needs a writer that is still writing; a rule for them needs its own decision, recorded as a follow-up.
 
 ## 8. arm64 deliverability
