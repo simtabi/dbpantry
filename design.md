@@ -978,6 +978,16 @@ References: https://github.com/percona/mongodb_exporter (README and REFERENCE.md
 - **`engine_valid_base_ref` and `engine_valid_version` are now stricter.** `grep` matched line by line, so a value with an embedded newline passed if any one of its lines matched; `[[ =~ ]]` anchors the whole string.
 - **Check 142** scans every script under `scripts/` outside `scripts/verify/`. It fails below 40 files inspected, and it was red on the 19 sites before the fix. The harness keeps check 118: its pipes read one psql row, a rendered variable or a stub's call log, and the long-log case is already forbidden there.
 
+**D-143: the harness fails what it cannot finish, and its checks prove they can fail (2026-12-22).** An audit of the changes since 7a9c5ae (#63 to #69), reviewed independently and each finding read against the code, found five harness defects. The spec says nothing about any of them; these are implementation decisions. Each landed test-first:
+
+- **A lane that dies without its verdict is failed as lost (F-039, check 143).** run.sh freed a lane only once its subshell had written `$name.rc`, which it does last, and the loop had no deadline of its own: `VERIFY_BUDGET` bounds only checks not yet started. A lane killed before writing (the OOM killer, a signal, a full TMPDIR) left `make verify` waiting for ever. The loop now asks whether the lane's subshell still exists; when it is gone with no verdict, it stops what is left of the lane's process group and fails the check as "no verdict". Check 143 kills a planted check's lane and was seen hanging (stopped by its own 45s limit) before the fix.
+- **No check installs its own EXIT trap (F-040, check 144).** lib.sh owns the one EXIT trap; a check's `trap ... EXIT` replaces it and silently skips every registered container, network and cleanup command. Checks 104, 123, 138 and 140 did it for their temporary directories; they now use `add_cleanup`. Check 144 scans every numbered check, with a planted trap as a positive control and a floor of 140 files.
+- **Check 142 proves its pattern first (F-041)** on planted lines, a pipe into `grep -q` and `grep -m` that must match and a captured match and an `||` chain that must not; with the pattern broken, the control goes red.
+- **Check 136 counts a call, not a comment (F-043).** It matched `mdb_svc_health` anywhere in the file; a comment naming it passed. It now matches code only, with a control for each case.
+- **A lane's port search stops at its block (F-042, check 145).** scratch_stack moved a busy fixture base up by 200 and a busy stack port up by 1 without a bound, so on a busy host lane L could take lane L+1's ports, the race the blocks exist to prevent. `_next_free BASE STEP LIMIT PROBE` walks while the probe says busy and fails rather than reach the lane's block end (stack ports below 41000 + 2000(L+1), a fixture base below 57000 + 1000(L+1) - 105); a check outside a lane keeps the unbounded walk.
+
+Not adopted: extending check 142 to pipes into `head`. Those producers print once (a `find` of one file, one row), so the race needs a writer that is still writing; a rule for them needs its own decision, recorded as a follow-up.
+
 ## 8. arm64 deliverability
 
 **Nothing in the spec is undeliverable on arm64.** The named unknown anticipated gaps that do not exist:

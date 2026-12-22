@@ -474,6 +474,15 @@ waiving them.
   maintained menu. Each still runs through `MDB_<ENGINE>_BASE_IMAGE`, unsupported.
 
 ### Fixed
+- **`make verify` no longer waits for ever on a lane that died.** A lane killed before it wrote its
+  check's verdict (out of memory, a signal, a full TMPDIR) left the run waiting, because the budget bounds
+  only checks not yet started. Such a check now fails as "no verdict", and what is left of its lane is
+  stopped (check 143, design.md D-143).
+- **Harness checks keep the harness's cleanup and prove they can fail.** Checks 104, 123, 138 and 140
+  replaced the harness's EXIT trap, skipping its container cleanup; they register their temporary
+  directories with `add_cleanup`, and check 144 refuses a check's own EXIT trap. Check 142 drives planted
+  lines through its pattern first, check 136 no longer counts a comment as a health call, and a lane's
+  search for free ports stops at the end of its own block instead of taking the next lane's (check 145).
 - **No script reads a found line as missing under pipefail.** The scripts and the libraries they source
   piped command output into `grep -q` in 19 places; grep exits at its first match, so a producer still
   writing took SIGPIPE and pipefail failed the test although the line was there. `certs --trust` on macOS
