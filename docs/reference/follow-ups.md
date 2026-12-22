@@ -19,8 +19,7 @@ Each of these needs a decision or a machine only the owner can provide; an agent
 
 | Item | What is needed | Then |
 |---|---|---|
-| Windows (WSL 2) and FreeBSD runs | **NEEDS-USER:** start the machines the runs need. Windows needs WSL 2, which needs nested virtualization that VMPal does not give Windows guests, so it runs on a Windows PC, or in the Windows 11 VM in VMPal (now named "Windows VM 2") once the Mac is less loaded (the WSL 3.0.5 install stalled there under memory pressure on 2026-12-02). FreeBSD needs a Lima VM as recommended above: the `dbpantry-freebsd` VM in VMPal is gone (checked 2026-12-22), and stock FreeBSD does not boot to a console under Apple's Virtualization framework anyway | Run the steps in the Windows and FreeBSD rows of *Not verified yet* |
-| The test VMs | **NEEDS-USER:** decide whether to keep or delete what is left. The owner said "Keep them" on 2026-12-02 and, on 2026-12-08, to delete the `dbpantry-incus` clone once the Incus runs finished; on 2026-12-22 VMPal held only "Windows VM 2" (the Windows 11 VM) and `ci-runner-golden` (simtabi/ci-vm's golden image), so `dbpantry-incus` and `dbpantry-freebsd` are gone. Whether the kind cluster `dbpantry-verify` still runs was not checked (no container engine reachable from the audit) | Delete only on the owner's word |
+| GitHub Actions starts no job | **NEEDS-USER:** the account is locked for billing: every job of the 2026-12-21 scheduled run was refused with "your account is locked due to a billing issue", which reaches this public repository too. Until it is lifted, a pull request is merged on a full local `make verify` recorded as a `manual-ci` commit status | Settle the invoice under the account's Billing and plans; the next pull request's CI then runs again |
 
 ## Left for later, on purpose
 
@@ -31,6 +30,7 @@ Each of these needs a decision or a machine only the owner can provide; an agent
 | No Git Bash or PowerShell path on Windows | The scripts need a real bash and the Linux filesystem; WSL 2 is the one supported route ([windows](../runbooks/windows.md)) |
 | The dashboard does not measure the container runtime on each refresh | Each refresh stays cheap; a runtime that does not answer shows as unavailable on the page, and `dbpantry doctor` measures it ([API](api.md)) |
 | Check 142 does not scan pipes into `head` | Those producers print once (a `find` of one file, one row), so the SIGPIPE race needs a writer still writing; a rule for them needs its own decision (design.md D-143) |
+| Windows (WSL 2) and FreeBSD are not run | The owner closed both as untested on 2026-12-22. WSL 2 needs nested virtualization that VMPal does not give a Windows guest, and stock FreeBSD does not boot to a console under Apple's Virtualization framework; the binaries build for both, and WSL 1 was verified live (above). The Windows 11 test VM was moved to the Trash the same day, and no kind cluster or Incus host remains; a Windows PC or a Lima FreeBSD VM is the route if either is wanted |
 
 ## Closing an item
 
