@@ -479,6 +479,9 @@ waiving them.
   only checks not yet started. Such a check now fails as "no verdict": what is left of its lane gets a
   TERM, `VERIFY_LOST_GRACE` seconds (130) to clean up, then a KILL, before the lane takes its next check
   (check 143, design.md D-143).
+- **A check stopped by its timeout runs no further line.** The harness signalled a check's children before
+  the check, so it could run its next line first; check 141 failed about one run in four for this. The check
+  is now signalled first (check 146, design.md D-143).
 - **Harness checks keep the harness's cleanup and prove they can fail.** Checks 104, 123, 138 and 140
   replaced the harness's EXIT trap, skipping its container cleanup; they register their temporary
   directories with `add_cleanup`, and check 144 refuses a check's own EXIT trap. Check 142 drives planted
