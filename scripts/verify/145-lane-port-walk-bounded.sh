@@ -23,6 +23,9 @@ busy_below_57400() { (( $1 < 57400 )); }
 if out="$(_next_free 57000 200 57895 all_busy)"; then
     vfail "_next_free left the block on an all-busy host (gave $out, limit 57895)"
 fi
+if out="$(_next_free 57895 200 57895 none_busy)"; then
+    vfail "_next_free accepted a free base at its limit (gave $out): a run of ports stepped past the block"
+fi
 [[ "$(_next_free 41000 1 "" busy_below_57400)" == 57400 ]] || vfail "_next_free with no limit did not walk on"
 
 # scratch_stack uses it for both walks, with the lane's block end as LIMIT.
