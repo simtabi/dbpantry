@@ -476,8 +476,9 @@ waiving them.
 ### Fixed
 - **`make verify` no longer waits for ever on a lane that died.** A lane killed before it wrote its
   check's verdict (out of memory, a signal, a full TMPDIR) left the run waiting, because the budget bounds
-  only checks not yet started. Such a check now fails as "no verdict", and what is left of its lane is
-  stopped (check 143, design.md D-143).
+  only checks not yet started. Such a check now fails as "no verdict": what is left of its lane gets a
+  TERM, `VERIFY_LOST_GRACE` seconds (130) to clean up, then a KILL, before the lane takes its next check
+  (check 143, design.md D-143).
 - **Harness checks keep the harness's cleanup and prove they can fail.** Checks 104, 123, 138 and 140
   replaced the harness's EXIT trap, skipping its container cleanup; they register their temporary
   directories with `add_cleanup`, and check 144 refuses a check's own EXIT trap. Check 142 drives planted
