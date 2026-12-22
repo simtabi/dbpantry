@@ -1086,6 +1086,11 @@ waiving them.
   database is dumped and that retention spares non-dump files.
 
 ### Security
+- **The binary and the images build on Go 1.27.5.** govulncheck found six standard-library vulnerabilities
+  at go1.27.4, all fixed in 1.27.5; one (GO-2026-7037, excessive allocations parsing a media type) is
+  reachable from the dashboard's login form. `src/go.mod`'s toolchain, `images/bases.tsv` and the six
+  `GO_IMAGE` defaults move together (`golang:1.27.5-bookworm`, index `sha256:d5451473...`), as check 02
+  requires (design.md D-82).
 - **Job control keeps each action's gates** (codebase audit, 2026-11-24). An operate-scope API token could
   restart a finished admin job through `POST /api/v1/jobs/{id}/control`, re-running `secrets rotate`,
   `project drop`, `restore` or a volume delete with its stored typed confirmation. Abort, pause, continue

@@ -988,6 +988,8 @@ References: https://github.com/percona/mongodb_exporter (README and REFERENCE.md
 
 - **A timed-out check runs no further line (F-047, check 146).** `with_timeout` sent TERM to the check's children (`pkill -P`) before the check itself, so a check whose foreground command died first ran its next line before its own TERM arrived; check 141's planted 60s check logged its end past the budget in about 1 run in 4, on `main` as on this branch. It now lists the children, then signals the check and them in one `kill`, check first: a check that traps TERM, as lib.sh does, finds its TERM pending when its child dies and exits from the trap, and one that does not has already died. The KILL after the grace reaches only the children the check still has, since a pid from the first list may by then belong to another process. Where processes cannot be listed (`pgrep -P` refused, as in some sandboxes), no order can be tested, and check 146 skips, saying so; it proves the listing on a child of its own first.
 
+- **Go 1.27.5 (2026-12-22).** The end-to-end run's `govulncheck` reported six standard-library vulnerabilities at go1.27.4, fixed in 1.27.5, one reachable from `dashboard.login` through `PostFormValue` (GO-2026-7037). The toolchain, the bases row and the `GO_IMAGE` defaults moved together per D-82; govulncheck then found none. The guard is the existing govulncheck step in `lint.yml`, which could not run while Actions was refused for billing.
+
 Not adopted: extending check 142 to pipes into `head`. Those producers print once (a `find` of one file, one row), so the race needs a writer that is still writing; a rule for them needs its own decision, recorded as a follow-up.
 
 ## 8. arm64 deliverability
