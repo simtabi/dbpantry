@@ -26,7 +26,7 @@ for f in "$conv" "$lib"; do [[ -f "$f" ]] || vfail "missing $f"; done
 command -v timeout >/dev/null 2>&1 || vfail "this check runs the script's timeout(1) on the host, and none is on PATH"
 
 work="$(mktemp -d "${TMPDIR:-/tmp}/mdb138.XXXXXX")"
-trap 'rm -rf "$work"' EXIT
+add_cleanup "rm -rf '$work'"
 mkdir -p "$work/bin"
 
 # A short deadline, so a hang costs seconds. Each substitution must match, or

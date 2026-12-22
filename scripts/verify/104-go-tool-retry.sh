@@ -22,7 +22,7 @@ need_file "$helper"
 fn="$(sed -n '/^retry()/,/^}/p' "$helper")"
 [[ -n "$fn" ]] || vfail "$helper defines no retry()"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/mdb-verify-retry.XXXXXX")" || vfail "mktemp failed"
-trap 'rm -rf "$tmp"' EXIT
+add_cleanup "rm -rf '$tmp'"
 # flaky N: fails until it has been called N times.
 run_retry() {
     local fails="$1"

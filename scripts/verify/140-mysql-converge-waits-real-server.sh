@@ -20,7 +20,7 @@ conv=images/_shared/mysql-family/scripts/50-converge.sh
 [[ -f "$conv" ]] || vfail "missing $conv"
 
 work="$(mktemp -d "${TMPDIR:-/tmp}/mdb140.XXXXXX")"
-trap 'rm -rf "$work"' EXIT
+add_cleanup "rm -rf '$work'"
 mkdir -p "$work/run"
 
 # The readiness loop, from its deadline to its `done`, with the deadline
