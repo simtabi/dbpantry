@@ -1,6 +1,6 @@
 # Open follow-ups
 
-What has not been verified yet, what is left for later, and how to close each item. Updated 2026-12-09. Planned work is on the [roadmap](../roadmap.md).
+What has not been verified yet, what is left for later, and how to close each item. Updated 2026-12-22. Planned work is on the [roadmap](../roadmap.md).
 
 ## Not verified yet
 
@@ -19,8 +19,8 @@ Each of these needs a decision or a machine only the owner can provide; an agent
 
 | Item | What is needed | Then |
 |---|---|---|
-| Windows (WSL 2) and FreeBSD runs | **NEEDS-USER:** start the machines the runs need. Windows needs WSL 2, which needs nested virtualization that VMPal does not give Windows guests, so it runs on a Windows PC, or in the Windows 11 VM once the Mac is less loaded (the WSL 3.0.5 install stalled there under memory pressure on 2026-12-02). FreeBSD needs `dbpantry-freebsd` started from VMPal (an agent cannot start a VM that is still installing), or a Lima VM as recommended above | Run the steps in the Windows and FreeBSD rows of *Not verified yet* |
-| The test VMs | **NEEDS-USER:** decide whether to keep or delete them. The owner said "Keep them" on 2026-12-02, to revisit after the Windows and FreeBSD work: the Windows 11 VM, `dbpantry-freebsd` and `dbpantry-incus` in VMPal, and the kind cluster `dbpantry-verify` | Delete only on the owner's word |
+| Windows (WSL 2) and FreeBSD runs | **NEEDS-USER:** start the machines the runs need. Windows needs WSL 2, which needs nested virtualization that VMPal does not give Windows guests, so it runs on a Windows PC, or in the Windows 11 VM in VMPal (now named "Windows VM 2") once the Mac is less loaded (the WSL 3.0.5 install stalled there under memory pressure on 2026-12-02). FreeBSD needs a Lima VM as recommended above: the `dbpantry-freebsd` VM in VMPal is gone (checked 2026-12-22), and stock FreeBSD does not boot to a console under Apple's Virtualization framework anyway | Run the steps in the Windows and FreeBSD rows of *Not verified yet* |
+| The test VMs | **NEEDS-USER:** decide whether to keep or delete what is left. The owner said "Keep them" on 2026-12-02 and, on 2026-12-08, to delete the `dbpantry-incus` clone once the Incus runs finished; on 2026-12-22 VMPal held only "Windows VM 2" (the Windows 11 VM) and `ci-runner-golden` (simtabi/ci-vm's golden image), so `dbpantry-incus` and `dbpantry-freebsd` are gone. Whether the kind cluster `dbpantry-verify` still runs was not checked (no container engine reachable from the audit) | Delete only on the owner's word |
 
 ## Left for later, on purpose
 
@@ -30,6 +30,7 @@ Each of these needs a decision or a machine only the owner can provide; an agent
 | Some commands have no dashboard button | Interactive commands (`shell`, `tools`, `forward`, `env use`), commands about the binary or the repository (`self-update`, `dev`, `init`), host file paths (`data import --from`, `data export --to`), and the destructive Compose-only `pitr restore` and `upgrade` stay on the command line (design.md D-111) |
 | No Git Bash or PowerShell path on Windows | The scripts need a real bash and the Linux filesystem; WSL 2 is the one supported route ([windows](../runbooks/windows.md)) |
 | The dashboard does not measure the container runtime on each refresh | Each refresh stays cheap; a runtime that does not answer shows as unavailable on the page, and `dbpantry doctor` measures it ([API](api.md)) |
+| Check 142 does not scan pipes into `head` | Those producers print once (a `find` of one file, one row), so the SIGPIPE race needs a writer still writing; a rule for them needs its own decision (design.md D-143) |
 
 ## Closing an item
 
