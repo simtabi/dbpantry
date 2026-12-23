@@ -18,7 +18,7 @@ cd "$MDB_ROOT" || vfail "no repository root"
 # fails the way $FAKE_MODE says.
 d="$(mktemp -d "${TMPDIR:-/tmp}/rot148.XXXXXX")"
 add_cleanup "rm -rf '$d'"
-mkdir -p "$d/backends" "$d/home/secrets"
+mkdir -p "$d/backends" "$d/inst/secrets"
 cat > "$d/backends/fake148.sh" <<'FAKE'
 mdb_backend_register fake148
 _mdb_be_fake148_up() { :; }
@@ -48,12 +48,12 @@ _mdb_be_fake148_exec() {
 FAKE
 
 old="$(openssl rand -hex 12)"
-pwfile="$d/home/secrets/mysql_root_password.txt"
+pwfile="$d/inst/secrets/mysql_root_password.txt"
 printf '%s' "$old" > "$pwfile"
 rotate() {   # MODE -- run the script against the fake engine; sets out and rc
     rm -f "$d/sql"
     rc=0
-    out="$(env MDB_HOME="$d/home" MDB_BACKEND=fake148 MDB_BACKEND_DIRS="$d/backends" \
+    out="$(env MDB_HOME="$d/inst" MDB_BACKEND=fake148 MDB_BACKEND_DIRS="$d/backends" \
         FAKE_MODE="$1" FAKE_SQL="$d/sql" scripts/rotate-secrets --yes --engine mysql 2>&1)" || rc=$?
 }
 

@@ -992,6 +992,8 @@ References: https://github.com/percona/mongodb_exporter (README and REFERENCE.md
 
 - **`init-prod` builds the Caddy image it needs (F-048, check 147).** The UI password hash comes from `caddy hash-password` in `dbpantry-caddy`, which only `up` built. The full run of 2026-12-22 found it: check 26 ran before any check had built the image. `scripts/init` now runs `scripts/build caddy` when `mdb_ctr image inspect` finds no image, as `up` builds a missing one. A bcrypt implementation in the binary would avoid the image, but adds a dependency; not taken without the owner.
 
+- **A failed MySQL-family rotation names its cause (F-049, check 148).** `_my_alter_all_hosts` sent the client's error to `/dev/null`, so check 99's one failure under load could not be explained. The message now carries the client's first ERROR line and the step that failed. It is cut at `near '`, because a syntax error quotes the statement from where it went wrong, and that statement holds the new password; the check compares every 6-character piece of it. The cause of the 2026-12-22 failure is still unknown.
+
 Not adopted: extending check 142 to pipes into `head`. Those producers print once (a `find` of one file, one row), so the race needs a writer that is still writing; a rule for them needs its own decision, recorded as a follow-up.
 
 ## 8. arm64 deliverability

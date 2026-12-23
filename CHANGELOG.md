@@ -479,6 +479,10 @@ waiving them.
   only checks not yet started. Such a check now fails as "no verdict": what is left of its lane gets a
   TERM, `VERIFY_LOST_GRACE` seconds (130) to clean up, then a KILL, before the lane takes its next check
   (check 143, design.md D-143).
+- **`make rotate-secrets` says why a MySQL or MariaDB password change failed.** It printed only "could not
+  change the mysql root password", because the client's error went to `/dev/null`. The error is now in the
+  message, without the part of a syntax error that quotes the statement, which holds the new password
+  (check 148).
 - **`make init-prod` works before anything is built.** It hashes the UI password inside our Caddy image, and
   on a fresh host, where the runbook runs it before `make up`, that image did not exist yet, so it stopped with
   "could not compute the UI password hash (is docker running?)". It now builds the image first when it is
