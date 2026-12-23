@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -293,6 +294,62 @@ func TestOutputKeepsTheLastLines(t *testing.T) {
 	}, func(Job) error { return nil })
 	if !strings.Contains(first, "earlier lines dropped") || lastN != total-1 {
 		t.Fatalf("watch from 0: first %q, last n %d, want a marker and n %d", first, lastN, total-1)
+	}
+}
+
+// F-051: Watch copied every kept line each time a new one woke it, though it
+// needs that copy only once the job ends, so following a long job cost its
+// length squared. The job here writes one line at a time, each after Watch has
+// passed on the last, so the memory taken per line can be measured.
+func TestWatchDoesNotCopyTheWholeOutputPerLine(t *testing.T) {
+	const kept, more = 5000, 400
+	next := make(chan struct{})
+	r := New(func(ctx context.Context, _ []string, out io.Writer) error {
+		for i := 0; i < kept; i++ {
+			_, _ = fmt.Fprintln(out, i)
+		}
+		for i := 0; i < more; i++ {
+			select {
+			case <-next:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+			_, _ = fmt.Fprintln(out, kept+i)
+		}
+		return nil
+	}, "", 10)
+	defer r.Close()
+	j, err := r.Start("logs", "admin", false, []string{"logs"}, []string{"logs"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	var before, after runtime.MemStats
+	seen, final := 0, 0
+	err = r.Watch(ctx, j.ID, 0, func(n int, _ string, _ time.Time) error {
+		seen++
+		switch {
+		case n == kept-1:
+			runtime.ReadMemStats(&before)
+		case n == kept+more-1:
+			runtime.ReadMemStats(&after)
+		}
+		if n >= kept-1 && n < kept+more-1 {
+			next <- struct{}{}
+		}
+		return nil
+	}, func(j Job) error { final = len(j.Lines); return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if seen != kept+more || final != kept+more {
+		t.Fatalf("saw %d lines and the finished job holds %d, want %d", seen, final, kept+more)
+	}
+	// One copy of the kept lines is at least 16 bytes a line.
+	perLine := (after.TotalAlloc - before.TotalAlloc) / more
+	if limit := uint64(kept * 16 / 4); perLine > limit {
+		t.Fatalf("each new line took %d bytes with %d lines kept, limit %d: Watch copies the whole output", perLine, kept, limit)
 	}
 }
 

@@ -600,7 +600,12 @@ func (r *Runner) Watch(ctx context.Context, id string, from int, line func(n int
 		lines := append([]string(nil), j.Lines[min(rel, len(j.Lines)):]...)
 		times := append([]time.Time(nil), j.times[min(rel, len(j.times)):]...)
 		active := j.Active()
-		final := j.snapshot()
+		// The snapshot copies every kept line, so it is taken only when the
+		// job has ended and it is needed, not on each line (F-051).
+		var final Job
+		if !active {
+			final = j.snapshot()
+		}
 		changed := j.changed
 		r.mu.Unlock()
 		for i, l := range lines {

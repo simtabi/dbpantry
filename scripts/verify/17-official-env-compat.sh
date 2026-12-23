@@ -70,8 +70,11 @@ compat_mysql_family() {
         -v "$tmp/${engine}-init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro" \
         "$img" >/dev/null || vfail "$engine failed to start with ${prefix}_ROOT_PASSWORD_FILE"
 
-    wait_ready 90 "$engine custom_user to connect" \
-        mdb_ctr exec "$name" "$client" -ucustom_user -p"${TW_USER}" custom_db -e "SELECT 1"
+    # The image's own health signal, for as long as startup may take: a login
+    # over the socket also succeeds on the temporary init server (check 149).
+    wait_for 300 "$engine's real server" mdb_ctr exec "$name" /usr/local/lib/mdb/healthy.sh
+    mdb_ctr exec "$name" "$client" -ucustom_user -p"${TW_USER}" custom_db -e "SELECT 1" >/dev/null 2>&1 \
+        || vfail "${prefix}_USER and ${prefix}_PASSWORD were not honoured"
 
     mdb_ctr exec "$name" "$client" -uroot -p"${TW_MYFILE}" -e "SELECT 1" >/dev/null 2>&1 \
         || vfail "${prefix}_ROOT_PASSWORD_FILE was not honoured"

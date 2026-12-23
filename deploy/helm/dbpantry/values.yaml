@@ -144,7 +144,7 @@ engines:
     secretEnv:
       MYSQL_ROOT_PASSWORD_FILE: mysql_root_password.txt
     env: {}
-    probe: ['sh', '-c', 'test ! -f /run/mdb/converge-failed && mysqladmin ping -h localhost --protocol=socket']
+    probe: ['sh', '-c', 'test ! -f /run/mdb/converge-failed && /usr/local/lib/mdb/healthy.sh']
     startupSeconds: 300
     resources: {}
   mariadb:
@@ -164,7 +164,7 @@ engines:
     secretEnv:
       MARIADB_ROOT_PASSWORD_FILE: mariadb_root_password.txt
     env: {}
-    probe: ['sh', '-c', 'test ! -f /run/mdb/converge-failed && mariadb-admin ping -h localhost --protocol=socket']
+    probe: ['sh', '-c', 'test ! -f /run/mdb/converge-failed && /usr/local/lib/mdb/healthy.sh']
     startupSeconds: 300
     resources: {}
   mongodb:
