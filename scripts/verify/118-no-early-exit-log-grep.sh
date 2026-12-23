@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# verify: no check pipes a container's logs into an early-exiting grep, which under pipefail reads a found line as missing (no container)
+# verify: no check pipes a container's logs, or a page it fetched with curl, into an early-exiting grep, which under pipefail reads a found line as missing (no container)
 # tags: structure fast
 # phase: 1
 
@@ -25,3 +25,45 @@ done
 [[ -z "$bad" ]] || vfail "a check pipes container logs into an early-exiting grep (-q or -m), which pipefail turns into a missed match:
 ${bad}       capture the logs into a variable first, then match"
 vinfo "$n checks inspected: none pipes container logs into grep -q or -m"
+
+# The same trap, one step removed: a page fetched into a variable and then
+# printed into `grep -q`. printf takes the SIGPIPE once the page is larger than
+# the pipe holds, so check 24 reported an exporter that was serving pg_up as
+# not serving it (full run, 2026-12-23). Small outputs fit in the pipe and are
+# safe; what curl returns has no such bound.
+page_pipes() {   # FILE -- LINE:TEXT for each fetched variable piped into grep -q or -m
+    awk '
+        /^[[:space:]]*#/ { next }
+        match($0, /[A-Za-z_][A-Za-z0-9_]*="?\$\(.*curl/) {
+            v = substr($0, RSTART); sub(/=.*/, "", v); fetched[v] = 1
+        }
+        /\|[[:space:]]*grep[[:space:]]+-[a-zA-Z]*[qm]/ {
+            for (v in fetched)
+                if ($0 ~ ("(printf|echo)[^|]*[$][{]?" v "[^A-Za-z0-9_][^|]*[|]")) { print FNR ":" $0; break }
+        }' "$1"
+}
+
+# Controls: the pattern must find the trap and leave the safe forms alone.
+t="$(mktemp -d "${TMPDIR:-/tmp}/pages118.XXXXXX")"
+add_cleanup "rm -rf '$t'"
+# shellcheck disable=SC2016  # literals: the planted scripts
+{
+    printf '%s\n' 'm="$(mdb_ctr exec x curl -sf http://127.0.0.1/metrics)"' > "$t/bad.sh"
+    printf '%s\n' 'm="$(curl -sf http://127.0.0.1/metrics)"' 'small="$(id)"' > "$t/good.sh"
+    printf '%s\n' "printf '%s' \"\$m\" | grep -q '^pg_up'" >> "$t/bad.sh"
+    printf '%s\n' "grep -q '^pg_up' <<<\"\$m\"" "printf '%s' \"\$small\" | grep -q uid" >> "$t/good.sh"
+}
+[[ "$(page_pipes "$t/bad.sh")" == 2:* ]] || vfail "control: a fetched page piped into grep -q was not found"
+[[ -z "$(page_pipes "$t/good.sh")" ]] || vfail "control: a safe match was reported: $(page_pipes "$t/good.sh")"
+
+bad="" fetchers=0
+for f in [0-9]*.sh; do
+    [[ "$f" == "${BASH_SOURCE[0]##*/}" ]] && continue
+    grep -qE '=.*\$\(.*curl' "$f" && fetchers=$(( fetchers + 1 ))
+    while IFS= read -r hit; do bad+="      $f:$hit"$'\n'; done < <(page_pipes "$f")
+done
+(( fetchers >= 3 )) || vfail "found only $fetchers checks that fetch a page into a variable; the pattern no longer finds them"
+[[ -z "$bad" ]] || vfail "a check pipes a fetched page into an early-exiting grep (-q or -m), which pipefail turns into a missed match:
+${bad%$'\n'}
+       match it with a here-string: grep -q PATTERN <<<\"\$page\""
+vinfo "$fetchers checks fetch a page into a variable: none pipes it into grep -q or -m"
