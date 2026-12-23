@@ -474,6 +474,23 @@ waiving them.
   maintained menu. Each still runs through `MDB_<ENGINE>_BASE_IMAGE`, unsupported.
 
 ### Fixed
+- **`make verify` no longer waits for ever on a lane that died.** A lane killed before it wrote its
+  check's verdict (out of memory, a signal, a full TMPDIR) left the run waiting, because the budget bounds
+  only checks not yet started. Such a check now fails as "no verdict": what is left of its lane gets a
+  TERM, `VERIFY_LOST_GRACE` seconds (130) to clean up, then a KILL, before the lane takes its next check
+  (check 143, design.md D-143).
+- **`make init-prod` works before anything is built.** It hashes the UI password inside our Caddy image, and
+  on a fresh host, where the runbook runs it before `make up`, that image did not exist yet, so it stopped with
+  "could not compute the UI password hash (is docker running?)". It now builds the image first when it is
+  missing (check 147, design.md D-143).
+- **A check stopped by its timeout runs no further line.** The harness signalled a check's children before
+  the check, so it could run its next line first; check 141 failed about one run in four for this. The check
+  is now signalled first (check 146, design.md D-143).
+- **Harness checks keep the harness's cleanup and prove they can fail.** Checks 104, 123, 138 and 140
+  replaced the harness's EXIT trap, skipping its container cleanup; they register their temporary
+  directories with `add_cleanup`, and check 144 refuses a check's own EXIT trap. Check 142 drives planted
+  lines through its pattern first, check 136 no longer counts a comment as a health call, and a lane's
+  search for free ports stops at the end of its own block instead of taking the next lane's (check 145).
 - **No script reads a found line as missing under pipefail.** The scripts and the libraries they source
   piped command output into `grep -q` in 19 places; grep exits at its first match, so a producer still
   writing took SIGPIPE and pipefail failed the test although the line was there. `certs --trust` on macOS
@@ -1073,6 +1090,11 @@ waiving them.
   database is dumped and that retention spares non-dump files.
 
 ### Security
+- **The binary and the images build on Go 1.27.5.** govulncheck found six standard-library vulnerabilities
+  at go1.27.4, all fixed in 1.27.5; one (GO-2026-7037, excessive allocations parsing a media type) is
+  reachable from the dashboard's login form. `src/go.mod`'s toolchain, `images/bases.tsv` and the six
+  `GO_IMAGE` defaults move together (`golang:1.27.5-bookworm`, index `sha256:d5451473...`), as check 02
+  requires (design.md D-82).
 - **Job control keeps each action's gates** (codebase audit, 2026-11-24). An operate-scope API token could
   restart a finished admin job through `POST /api/v1/jobs/{id}/control`, re-running `secrets rotate`,
   `project drop`, `restore` or a volume delete with its stored typed confirmation. Abort, pause, continue

@@ -54,6 +54,9 @@ readonly EXIT_SKIP=3
 # shellcheck source=harness-lib.sh
 . "$HERE/harness-lib.sh"
 CHECK_TIMEOUT="${VERIFY_CHECK_TIMEOUT:-1800}"
+# How long a lane lost without a verdict gets to clean up after a TERM before
+# its process group is killed (check 143 shortens it).
+LOST_GRACE="${VERIFY_LOST_GRACE:-130}"
 DURATIONS="${VERIFY_DURATIONS:-$ROOT/run/verify-durations.tsv}"
 durations_new=""
 STRUCTURE_ONLY=0
@@ -251,6 +254,10 @@ verdict() {
             fail=$(( fail + 1 )); failed_names+=("$name (stopped after ${limit}s)")
             printf '  %s✗ fail%s %sstopped after %ss (VERIFY_CHECK_TIMEOUT or VERIFY_BUDGET)%s\n' "$RED" "$OFF" "$DIM" "$limit" "$OFF"
             ;;
+        lost)
+            fail=$(( fail + 1 )); failed_names+=("$name (no verdict: its lane ended first)")
+            printf '  %s✗ fail%s %sno verdict: its lane ended before the check reported (killed, out of memory, or a full TMPDIR)%s\n' "$RED" "$OFF" "$DIM" "$OFF"
+            ;;
         budget)
             fail=$(( fail + 1 )); failed_names+=("$name (not run: the run reached VERIFY_BUDGET)")
             printf '  %s✗ fail%s %snot run: the run reached its %ss budget (VERIFY_BUDGET)%s\n' "$RED" "$OFF" "$DIM" "$BUDGET" "$OFF"
@@ -383,15 +390,30 @@ elif (( ${#LANED[@]} > 0 )); then
                 ( s=$SECONDS; rc=0
                   VERIFY_LANE="$i" WITH_TIMEOUT_GRACE=120 with_timeout "$limit" "$c" \
                       </dev/null >"$LANE_DIR/$name.out" 2>&1 || rc=$?
-                  printf '%s %s %s\n' "$rc" "$(( SECONDS - s ))" "$limit" > "$LANE_DIR/$name.rc.tmp"
-                  mv "$LANE_DIR/$name.rc.tmp" "$LANE_DIR/$name.rc" ) &
+                  printf '%s %s %s\n' "$rc" "$(( SECONDS - s ))" "$limit" > "$LANE_DIR/$name.rc.tmp" \
+                      && mv "$LANE_DIR/$name.rc.tmp" "$LANE_DIR/$name.rc" ) &
                 lane_pid[i]=$!; lane_check[i]="$name"
                 set +m
             fi
             next=$(( next + 1 ))
         done
-        # Free the lanes whose check has written its verdict.
+        # Free the lanes whose check has written its verdict. A lane whose
+        # subshell is gone with no verdict (killed, out of memory, the write
+        # failed) never will write one: fail it as lost, and stop what is left
+        # of its process group, or this loop would wait for it for ever (F-039).
         for (( i = 0; i < JOBS; i++ )); do
+            if [[ -n "${lane_pid[i]}" && ! -f "$LANE_DIR/${lane_check[i]}.rc" ]] \
+                    && ! kill -0 "${lane_pid[i]}" 2>/dev/null \
+                    && [[ ! -f "$LANE_DIR/${lane_check[i]}.rc" ]]; then
+                # As stop_lanes does: TERM, a grace for its cleanup, then KILL,
+                # so the next check in this lane never shares its ports with
+                # what is left of this one (review, F-044).
+                kill -TERM -- "-${lane_pid[i]}" 2>/dev/null || true
+                deadline=$(( SECONDS + LOST_GRACE ))
+                while kill -0 -- "-${lane_pid[i]}" 2>/dev/null && (( SECONDS < deadline )); do sleep 0.2; done
+                kill -KILL -- "-${lane_pid[i]}" 2>/dev/null || true
+                printf 'lost 0 0\n' > "$LANE_DIR/${lane_check[i]}.rc" || true
+            fi
             [[ -n "${lane_pid[i]}" && -f "$LANE_DIR/${lane_check[i]}.rc" ]] || continue
             wait "${lane_pid[i]}" 2>/dev/null || true
             lane_pid[i]=""; lane_check[i]=""
@@ -401,14 +423,17 @@ elif (( ${#LANED[@]} > 0 )); then
             c="${LANED[shown]}"; name="$(basename "$c" .sh)"
             [[ -f "$LANE_DIR/$name.rc" ]] || break
             clear_status
-            read -r rc took limit < "$LANE_DIR/$name.rc"
+            # An empty or short verdict (the disk filled as it was written)
+            # is a lost one, never a reason for the runner itself to exit.
+            read -r rc took limit < "$LANE_DIR/$name.rc" || true
+            [[ -n "${rc:-}" ]] || { rc=lost; took=0; limit=0; }
             if [[ "$rc" == backend ]]; then
                 skip_backend "$c"
             else
                 heading "$name" "$(meta verify "$c")"
                 [[ -f "$LANE_DIR/$name.out" ]] && cat "$LANE_DIR/$name.out"
                 verdict "$name" "$(meta phase "$c")" "$rc" "$took" "$limit"
-                [[ "$rc" == budget ]] || durations_new+="$name"$'\t'"$took"$'\n'
+                [[ "$rc" == budget || "$rc" == lost ]] || durations_new+="$name"$'\t'"$took"$'\n'
             fi
             shown=$(( shown + 1 ))
         done

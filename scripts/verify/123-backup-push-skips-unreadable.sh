@@ -24,7 +24,7 @@ if [[ "$(id -u)" == 0 ]]; then
 fi
 
 dir="$(mktemp -d "${TMPDIR:-/tmp}/mdb-unreadable.XXXXXX")" || vfail "mktemp failed"
-trap 'chmod -R u+rwx "$dir" 2>/dev/null; rm -rf "$dir"' EXIT
+add_cleanup "chmod -R u+rwx '$dir'; rm -rf '$dir'"
 printf 'x' > "$dir/pg_app_20261207T000000Z.dump.zst"
 printf 'x' > "$dir/pg_app_20261207T000000Z.dump.zst.sha256"
 printf 'x' > "$dir/pg_secret_20261207T000000Z.dump.zst"

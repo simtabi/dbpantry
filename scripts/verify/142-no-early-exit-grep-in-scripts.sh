@@ -13,6 +13,18 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 # could read as missing and be added again. Capture the output first and match
 # the variable (a here-string or [[ ]]), which has no pipe to break.
 
+pipe_re='(^|[^|])\|[[:space:]]*grep[[:space:]]([^|]*[[:space:]])?-[a-zA-Z]*[qm]'
+# Controls first (audit 2026-12-22, F-041): the pattern must catch a planted
+# pipe into grep -q and grep -m, and pass a captured match and a || chain.
+# shellcheck disable=SC2016  # literal sample lines
+for line in 'security find-certificate -a | grep -q "$cn"' 'ps ax | grep -m1 x'; do
+    grep -qE "$pipe_re" <<<"$line" || vfail "the pattern misses a planted early-exit grep: $line"
+done
+# shellcheck disable=SC2016  # literal sample lines
+for line in 'out="$(security find-certificate -a)"; grep -q "$cn" <<<"$out"' 'cmd || grep -q x file'; do
+    ! grep -qE "$pipe_re" <<<"$line" || vfail "the pattern flags a safe line: $line"
+done
+
 cd "$MDB_ROOT/scripts" || exit 1
 n=0 bad=""
 while IFS= read -r -d '' f; do
@@ -20,7 +32,7 @@ while IFS= read -r -d '' f; do
     n=$(( n + 1 ))
     while IFS= read -r hit; do
         bad+="      ${f#./}:$hit"$'\n'
-    done < <(grep -nE '(^|[^|])\|[[:space:]]*grep[[:space:]]([^|]*[[:space:]])?-[a-zA-Z]*[qm]' "$f" \
+    done < <(grep -nE "$pipe_re" "$f" \
                  | grep -vE '^[0-9]+:[[:space:]]*#' || true)
 done < <(find . -path ./verify -prune -o -type f -print0)
 (( n >= 40 )) || vfail "inspected only $n scripts; the search no longer finds them"

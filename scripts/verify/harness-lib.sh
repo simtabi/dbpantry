@@ -14,12 +14,24 @@ with_timeout() {
     pid=$!
     # The watchdog sleeps in the background and waits, so a TERM from here
     # ends it at once rather than after its sleep.
+    # The check is signalled before its children, in one kill, so its TERM is
+    # already pending when its foreground child dies: a check that traps TERM
+    # (lib.sh does) exits from the trap, and one that does not has already
+    # died, rather than running its next line first (audit 2026-12-22, F-047;
+    # check 146). The children are listed first: once the check has died they
+    # belong to init and -P no longer finds them.
     (
         trap 'kill "$s" 2>/dev/null; exit 0' TERM
         sleep "$secs" & s=$!; wait "$s"
-        pkill -TERM -P "$pid" 2>/dev/null; kill -TERM "$pid" 2>/dev/null
+        kids="$(pgrep -P "$pid" 2>/dev/null | tr '\n' ' ')"
+        # shellcheck disable=SC2086  # one pid per word
+        kill -TERM "$pid" $kids 2>/dev/null
         sleep "$grace" & s=$!; wait "$s"
-        pkill -KILL -P "$pid" 2>/dev/null; kill -KILL "$pid" 2>/dev/null
+        # Only the children it still has: after the grace, a pid from the
+        # first list may belong to another process.
+        kids="$(pgrep -P "$pid" 2>/dev/null | tr '\n' ' ')"
+        # shellcheck disable=SC2086  # one pid per word
+        kill -KILL $kids "$pid" 2>/dev/null
     ) &
     dog=$!
     wait "$pid"; rc=$?

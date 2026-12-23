@@ -504,6 +504,21 @@ _fixture_ports_busy() {
     return 1
 }
 
+# _next_free BASE STEP LIMIT PROBE -> prints the first of BASE, BASE + STEP, ...
+# for which PROBE (a function: true when busy) says free; fails rather than
+# reach LIMIT. An empty LIMIT is no bound. In a lane, LIMIT is the end of the
+# lane's own block, so a busy host fails the check instead of letting it take
+# ports from the next lane's block (audit 2026-12-22, F-042; check 145).
+_next_free() {
+    local b="$1" step="$2" limit="$3" probe="$4"
+    [[ -z "$limit" ]] || (( b < limit )) || return 1
+    while "$probe" "$b"; do
+        b=$(( b + step ))
+        [[ -z "$limit" ]] || (( b < limit )) || return 1
+    done
+    printf '%s\n' "$b"
+}
+
 # Every path in the scratch kit with its checksum, sorted: two calls agree
 # exactly when nothing was added, removed or changed. Directories are listed
 # too, so an empty directory created in the kit counts as a write.
@@ -552,13 +567,17 @@ scratch_stack() {
     # take the same free ones, and the same goes for subnets (check 141).
     # Lane L: stack ports from 41000 + 2000L, fixture ports from 57000 + 1000L,
     # subnets 10.(200 + 6L .. 205 + 6L) and 10.(150 + 6L .. 155 + 6L).
-    local lane="" net_oct fnet_oct fbase
+    local lane="" net_oct fnet_oct fbase send="" fend=""
     [[ "${VERIFY_LANE:-}" =~ ^[0-9]+$ ]] && lane=$(( VERIFY_LANE % 8 ))
     if [[ -n "$lane" ]]; then
         base=$(( 41000 + lane * 2000 + (RANDOM % 19) * 100 ))
         net_oct=$(( 200 + lane * 6 + RANDOM % 6 ))
         fnet_oct=$(( 150 + lane * 6 + RANDOM % 6 ))
         fbase=$(( 57000 + lane * 1000 + (RANDOM % 4) * 200 ))
+        # Where the lane's blocks end: the next lane's begin. A fixture spans
+        # its base + 105 (_fixture_ports_busy), so its base stays below fend.
+        send=$(( 41000 + (lane + 1) * 2000 ))
+        fend=$(( 57000 + (lane + 1) * 1000 - 105 ))
     else
         base=$(( 41000 + (RANDOM % 200) * 100 ))
         net_oct=$(( 200 + RANDOM % 50 ))
@@ -580,12 +599,14 @@ scratch_stack() {
         # (2026-11-17, check 64 beside laranail/settings' fixture). 10.150-199
         # never meets the stack's 10.200-249 above.
         printf 'MDB_FIXTURE_NETWORK_SUBNET=10.%s.%s.0/24\n' "$fnet_oct" "$(( RANDOM % 250 ))"
-        while _fixture_ports_busy "$fbase"; do fbase=$(( fbase + 200 )); done
+        fbase="$(_next_free "$fbase" 200 "$fend" _fixture_ports_busy)" \
+            || vfail "no free fixture ports left in lane $lane's block (below $fend)"
         printf 'MDB_FIXTURE_PORT_BASE=%s\n' "$fbase"
         for key in $(grep -oE '^#?MDB_[A-Z0-9_]*PORT=' "$MDB_ROOT/.env.example" | tr -d '#=' | sort -u); do
             # A random base can still land on a listener (another tool's
             # ephemeral port), which check-env then rightly refuses.
-            while _port_busy "$base"; do base=$(( base + 1 )); done
+            base="$(_next_free "$base" 1 "$send" _port_busy)" \
+                || vfail "no free stack port left in lane $lane's block (below $send) for $key"
             printf '%s=%s\n' "$key" "$base"
             base=$(( base + 1 ))
         done
