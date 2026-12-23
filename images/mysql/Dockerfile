@@ -215,8 +215,11 @@ ENV S6_CMD_WAIT_FOR_SERVICES_MAXTIME=0 \
     S6_BEHAVIOUR_IF_STAGE2_FAILS=2 \
     S6_KEEP_ENV=1
 
-HEALTHCHECK --interval=10s --timeout=5s --start-period=90s --retries=5 \
-    CMD test ! -f /run/mdb/converge-failed && mysqladmin ping -h localhost --protocol=socket || exit 1
+HEALTHCHECK --interval=10s --timeout=5s --start-period=300s --retries=5 \
+    CMD test ! -f /run/mdb/converge-failed && /usr/local/lib/mdb/healthy.sh || exit 1
+# healthy.sh: the real server, never the entrypoint's temporary one. The start
+# period is convergence's own readiness deadline and the chart's startupSeconds,
+# so a slow first boot is not called unhealthy while it still works (check 149).
 # The marker test makes a timed-out convergence an UNHEALTHY container
 # rather than a healthy-looking engine missing its pooler account --
 # convergence itself cannot exit non-zero, because that halts client-mode

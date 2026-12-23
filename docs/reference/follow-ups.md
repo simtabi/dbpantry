@@ -12,7 +12,6 @@ What has not been verified yet, what is left for later, and how to close each it
 | `certs trust` in a real trust store | Every platform (macOS keychain, Linux system and NSS stores, Windows user store under WSL) is covered by check 92 against stub tools only; the UIs' certificates were verified against the web CA on the demo, but no real store has had the root added yet | Run `dbpantry certs trust` on macOS, Ubuntu, Fedora and WSL 2, then open a UI in a browser with no warning ([getting started](../guides/getting-started.md)) |
 | The release workflow | The shared `go-release.yml` and the provenance attestation are proven only on GitHub, at the first tag (design.md D-110) | Push the first `vX.Y.Z-rc.N` tag and check `gh attestation verify` against its assets |
 | CI on the latest changes | GitHub Actions did not start jobs from #45 on, so the work since `main` at `f8c0d69` has been verified locally only (full `make verify`: 86 passed, 1 skipped) | The first CI run of the pull request that carries it |
-| Check 99 under load | In the full run of 2026-12-22 (four lanes, load average about 55) `rotate-secrets` failed once on the MySQL root password holding a quote and a backslash; the check then passed 3 of 3 runs alone and in the full run of 2026-12-23 on `main` (load average 54 to 167). The cause is not known, because the client's error was discarded; since check 148 the message carries it | If check 99 fails again, read the client's error in its output and fix that cause |
 
 ## Waiting on the owner
 
