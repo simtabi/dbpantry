@@ -45,7 +45,9 @@ wait_for 60 "the embedded exporter to serve metrics" \
     mdb_ctr exec "$on" sh -c 'curl -sf http://127.0.0.1:9187/metrics >/dev/null'
 
 metrics="$(mdb_ctr exec "$on" curl -sf http://127.0.0.1:9187/metrics 2>/dev/null || true)"
-printf '%s' "$metrics" | grep -q '^pg_up' \
+# A here-string, not a pipe: grep -q stops at its first match, and printf then
+# failed the pipeline on a page larger than the pipe holds (check 118).
+grep -q '^pg_up' <<<"$metrics" \
     || vfail "embedded exporter did not serve pg_up"
 vinfo "embedded exporter serves metrics on 9187"
 

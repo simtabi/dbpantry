@@ -997,6 +997,8 @@ References: https://github.com/percona/mongodb_exporter (README and REFERENCE.md
 
 - **Following a job copies its output once, at the end (F-051).** `Runner.Watch` took a snapshot, a copy of every kept line, on each new line and used it only for the finished job. `TestOutputKeepsTheLastLines` spent 2 to 3 of its 5 seconds on it and timed out under load on 2026-12-22 and 2026-12-23; its limit is unchanged. A test measures the memory taken per line.
 
+- **Check 118 covers fetched pages.** Check 24 failed on 2026-12-23 with "embedded exporter did not serve pg_up" although it did: the metrics page was printed into `grep -q`, which stopped at its first match, and `pipefail` turned printf's broken pipe into a miss. With a 200 KB page the pipe failed 200 times out of 200 and a here-string never did. Check 118 looked only at container logs; it now also finds a variable filled by `curl` and piped into `grep -q` or `-m`, with controls for both forms.
+
 Not adopted: extending check 142 to pipes into `head`. Those producers print once (a `find` of one file, one row), so the race needs a writer that is still writing; a rule for them needs its own decision, recorded as a follow-up.
 
 ## 8. arm64 deliverability
