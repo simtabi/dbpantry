@@ -279,6 +279,9 @@ services:
         bind:
           create_host_path: true
       - ${MDB_HOME:-.}/.env:/mdb/.env:ro
+    # The engine image's declared data path, unused by the sidecar (check 150).
+    tmpfs:
+      - ${MDB_PG_DATA_MOUNT:-/var/lib/postgresql/data}
     working_dir: /mdb
     networks: [mdb]
     logging: *default-logging
@@ -341,6 +344,9 @@ services:
         bind:
           create_host_path: true
       - ${MDB_HOME:-.}/.env:/mdb/.env:ro
+    # The engine image's declared data path, unused by the sidecar (check 150).
+    tmpfs:
+      - /var/lib/mysql
     working_dir: /mdb
     networks: [mdb]
     logging: *default-logging
@@ -403,6 +409,9 @@ services:
         bind:
           create_host_path: true
       - ${MDB_HOME:-.}/.env:/mdb/.env:ro
+    # The engine image's declared data path, unused by the sidecar (check 150).
+    tmpfs:
+      - /var/lib/mysql
     working_dir: /mdb
     networks: [mdb]
     logging: *default-logging

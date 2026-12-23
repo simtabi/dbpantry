@@ -1,0 +1,4 @@
+    # The image declares /data/configdb as a volume for config servers, which this
+    # is not. Unmounted, each start left an anonymous volume behind (check 150).
+    tmpfs:
+      - /data/configdb

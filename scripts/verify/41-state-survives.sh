@@ -37,7 +37,10 @@ while IFS= read -r engine; do
     # No service is generated for an engine with no image yet (gen-compose),
     # so it has no data dir to map; check 47 and check-env cover that state.
     engine_implemented || continue
-    grep -q -- "- ${MDB_ENGINE_NAME}_data:${MDB_ENGINE_DATA_DIR}" "$MDB_ROOT/compose.engines.yml" \
+    want="$MDB_ENGINE_DATA_DIR"
+    # shellcheck disable=SC2016  # the literal text gen-compose writes
+    [[ -z "${MDB_ENGINE_DATA_MOUNT_KEY:-}" ]] || want="$(printf '${%s:-%s}' "$MDB_ENGINE_DATA_MOUNT_KEY" "$MDB_ENGINE_DATA_DIR")"
+    grep -qF -- "- ${MDB_ENGINE_NAME}_data:${want}" "$MDB_ROOT/compose.engines.yml" \
         || { printf '      %s: data dir %s is not mapped to a named volume\n' \
                 "$MDB_ENGINE_NAME" "$MDB_ENGINE_DATA_DIR" >&2; unmapped=$(( unmapped + 1 )); }
 done < <(engine_list)
