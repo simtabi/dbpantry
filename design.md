@@ -994,6 +994,8 @@ References: https://github.com/percona/mongodb_exporter (README and REFERENCE.md
 
 - **A failed MySQL-family rotation names its cause (F-049, check 148).** `_my_alter_all_hosts` sent the client's error to `/dev/null`, so check 99's one failure under load could not be explained. The message now carries the client's first ERROR line and the step that failed. It is cut at `near '`, because a syntax error quotes the statement from where it went wrong, and that statement holds the new password; the check compares every 6-character piece of it. The cause of the 2026-12-22 failure is still unknown.
 
+- **Following a job copies its output once, at the end (F-051).** `Runner.Watch` took a snapshot, a copy of every kept line, on each new line and used it only for the finished job. `TestOutputKeepsTheLastLines` spent 2 to 3 of its 5 seconds on it and timed out under load on 2026-12-22 and 2026-12-23; its limit is unchanged. A test measures the memory taken per line.
+
 Not adopted: extending check 142 to pipes into `head`. Those producers print once (a `find` of one file, one row), so the race needs a writer that is still writing; a rule for them needs its own decision, recorded as a follow-up.
 
 ## 8. arm64 deliverability

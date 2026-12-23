@@ -479,6 +479,8 @@ waiving them.
   only checks not yet started. Such a check now fails as "no verdict": what is left of its lane gets a
   TERM, `VERIFY_LOST_GRACE` seconds (130) to clean up, then a KILL, before the lane takes its next check
   (check 143, design.md D-143).
+- **Following a long job no longer slows down as its output grows.** The dashboard copied every line kept so
+  far, up to 10,000, each time a new one arrived.
 - **`make rotate-secrets` says why a MySQL or MariaDB password change failed.** It printed only "could not
   change the mysql root password", because the client's error went to `/dev/null`. The error is now in the
   message, without the part of a syntax error that quotes the statement, which holds the new password
