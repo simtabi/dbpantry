@@ -335,6 +335,8 @@ render() {
         if [[ "$eng" == pg ]]; then
             v="$(setting MDB_PG_SHM)"
             [[ -z "$v" ]] || printf '    shm: %s\n' "$(q "$v")"
+            v="$(setting MDB_PG_DATA_MOUNT)"
+            [[ -z "$v" ]] || printf '    dataPath: %s\n' "$(q "$v")"
             render_ha
         fi
         printf '    env:\n'

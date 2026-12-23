@@ -1002,6 +1002,10 @@ References: https://github.com/percona/mongodb_exporter (README and REFERENCE.md
 
 Not adopted: extending check 142 to pipes into `head`. Those producers print once (a `find` of one file, one row), so the race needs a writer that is still writing; a rule for them needs its own decision, recorded as a follow-up.
 
+**D-144: every declared volume is mounted, and PostgreSQL 18 at its own path (2026-12-23).** A disk review found 133 empty anonymous volumes from a day of harness runs. Docker creates one for each `VOLUME` an image declares that the service does not mount, and `compose down` keeps it. Check 41 compared one path per engine and never read the HA file, so it missed MongoDB's `/data/configdb`, Patroni's inherited `/var/lib/postgresql/data` and the backup sidecars. The same comparison showed `pg` on 18 with its declared volume unmounted: the spec says the compose handles both PG 18 and older paths by version, but `gen-compose` wrote 17's path whatever `MDB_PG_DATA_MOUNT` said, and the official entrypoint then refuses to start. No data was at risk, because it never initialised. Check 14 runs `docker run` with its own mount, so no check had started a stack on 18.
+- **The mount follows the setting.** A descriptor may name a `MDB_ENGINE_DATA_MOUNT_KEY`; PostgreSQL's is `MDB_PG_DATA_MOUNT`. `compose.test.yml` and `helm-values` (`engines.pg.dataPath`) use it too, and `check-env` treats it unset as 17's path (checks 54 and 151).
+- **Unused declared paths are tmpfs**, not named volumes: they stay empty, and a named one would appear in every backup and destroy list (check 150, which renders all profiles for 17 and 18 and compares them with the images themselves).
+
 ## 8. arm64 deliverability
 
 **Nothing in the spec is undeliverable on arm64.** The named unknown anticipated gaps that do not exist:

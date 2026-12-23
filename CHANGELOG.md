@@ -484,6 +484,13 @@ waiving them.
   return just before that server stopped and the next command failed with "Can't connect to local MySQL
   server through socket". They now accept only the real server, and a first boot gets 300 seconds before it is
   called unhealthy, up from 90. Run `make build` to get it (check 149).
+- **PostgreSQL 18 starts.** `MDB_PG_DATA_MOUNT` was documented and `check-env` insisted on it, but the generated
+  Compose service, the test fixture and the Helm values all mounted the volume at PostgreSQL 17's path, where 18
+  refuses to start. They now use the setting, and `check-env` also refuses 18 with the setting missing. A stack
+  on 17 is unchanged (checks 54 and 151, design.md D-144).
+- **`make down` leaves no empty volumes behind.** MongoDB, the Patroni nodes and the backup sidecars run images
+  that declare a data path the service does not use, so Docker made an unnamed volume for it on every start.
+  Those paths are now in-memory mounts (check 150).
 - **Following a long job no longer slows down as its output grows.** The dashboard copied every line kept so
   far, up to 10,000, each time a new one arrived.
 - **`make rotate-secrets` says why a MySQL or MariaDB password change failed.** It printed only "could not

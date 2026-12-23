@@ -167,8 +167,9 @@ done
 # initialises a second, empty database in the wrong place -- so it is checked
 # here rather than discovered later.
 pg_version="$(get MDB_PG_VERSION)"
-pg_mount="$(get MDB_PG_DATA_MOUNT)"
-if [[ -n "$pg_version" && -n "$pg_mount" ]]; then
+# Unset, Compose mounts it at 17's path.
+pg_mount="$(get MDB_PG_DATA_MOUNT)"; pg_mount="${pg_mount:-/var/lib/postgresql/data}"
+if [[ -n "$pg_version" ]]; then
     if (( ${pg_version%%.*} >= 18 )); then
         [[ "$pg_mount" == "/var/lib/postgresql" ]] \
             || err "MDB_PG_VERSION=$pg_version needs MDB_PG_DATA_MOUNT=/var/lib/postgresql (got $pg_mount)"

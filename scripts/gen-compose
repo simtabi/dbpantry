@@ -226,7 +226,13 @@ for engine in $(engine_list); do
         # compose-extra.yml instead.
         [ -f "$MDB_ENGINE_DIR/compose-env.yml" ] && cat "$MDB_ENGINE_DIR/compose-env.yml"
         printf '    volumes:\n'
-        printf '      - %s_data:%s\n' "$MDB_ENGINE_NAME" "$MDB_ENGINE_DATA_DIR"
+        # PostgreSQL 18 moved its mount one level up, so the .env key check-env
+        # holds to the version decides the path (check 151).
+        if [ -n "${MDB_ENGINE_DATA_MOUNT_KEY:-}" ]; then
+            printf '      - %s_data:${%s:-%s}\n' "$MDB_ENGINE_NAME" "$MDB_ENGINE_DATA_MOUNT_KEY" "$MDB_ENGINE_DATA_DIR"
+        else
+            printf '      - %s_data:%s\n' "$MDB_ENGINE_NAME" "$MDB_ENGINE_DATA_DIR"
+        fi
         printf '      - ${MDB_HOME:-.}/certs:/certs:ro\n'
         printf '      - ${MDB_HOME:-.}/secrets:/run/secrets:ro\n'
         printf '      - ./overrides/%s:%s:ro\n' "$MDB_ENGINE_NAME" "$MDB_ENGINE_OVERRIDES_DIR"

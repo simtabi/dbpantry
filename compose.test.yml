@@ -19,7 +19,7 @@ services:
       # PostgreSQL refuses to start on a data directory with loose permissions,
       # so the mode is set explicitly. uid/gid 999 is the postgres user in the
       # base image.
-      - /var/lib/postgresql/data:rw,mode=0700,uid=999,gid=999,size=2g
+      - ${MDB_PG_DATA_MOUNT:-/var/lib/postgresql/data}:rw,mode=0700,uid=999,gid=999,size=2g
     # !override replaces the base file's list instead of merging with it.
     # Without it the named data volume and this tmpfs both target the same path
     # and compose refuses to start.
