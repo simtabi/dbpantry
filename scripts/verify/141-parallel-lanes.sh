@@ -42,12 +42,17 @@ plant 25-quick  'echo "quick output"'
 lane_log="$tmp/lanes.log"
 run() { : > "$lane_log"; env -u VERIFY_CHECKS -u VERIFY_TAGS LANE_LOG="$lane_log" NO_COLOR=1 "$@" bash "$tmp/scripts/verify/run.sh" >"$tmp/out" 2>&1; }
 
-started=$SECONDS
+# most_at_once -- the most checks that were running together, from the lane log.
+most_at_once() { awk '$1=="start"{ if (++n > m) m = n } $1=="end"{ n-- } END{ print m + 0 }' "$lane_log"; }
+
+# Counted, not timed. This used to require the run to finish within 11s, but a
+# healthy run takes 10s, so a busy host failed it at 14s and 15s with all three
+# lanes working (2026-12-23). The VERIFY_JOBS=1 run below is the control: it
+# must count 1.
 run env VERIFY_JOBS=3 || vfail "the planted harness failed with 3 lanes: $(tail -5 "$tmp/out")"
-took=$(( SECONDS - started ))
-# One after another they take 12s and the loner 1s more; together, about 5.
-(( took < 11 )) || vfail "three 4s checks in 3 lanes took ${took}s: they did not run at once"
-vinfo "three 4s checks finished together (${took}s for the whole run) with VERIFY_JOBS=3"
+most="$(most_at_once)"
+[[ "$most" == 3 ]] || vfail "at most $most of three 4s checks ran at once in 3 lanes: $(tr '\n' ' ' < "$lane_log")"
+vinfo "three 4s checks ran at once with VERIFY_JOBS=3"
 
 # The loner ran with nothing else started or unfinished around it.
 awk '
@@ -97,7 +102,7 @@ vinfo "lanes start the checks that took longest last run first (run/verify-durat
 # One lane is the serial runner it always was.
 run env VERIFY_JOBS=1 || vfail "VERIFY_JOBS=1 failed: $(tail -5 "$tmp/out")"
 [[ "$(grep -c '^start' "$lane_log")" == 5 ]] || vfail "VERIFY_JOBS=1 did not run all five"
-awk '$1=="start"{n++} $1=="end"{n--} n>1{exit 1}' "$lane_log" || vfail "VERIFY_JOBS=1 ran two checks at once"
+[[ "$(most_at_once)" == 1 ]] || vfail "VERIFY_JOBS=1 ran two checks at once: $(tr '\n' ' ' < "$lane_log")"
 vinfo "VERIFY_JOBS=1 runs one check at a time"
 
 # A check that outruns its timeout is stopped in its lane; the others finish.
