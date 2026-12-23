@@ -57,6 +57,11 @@ printf '%s\n' "$out" | grep -q '/run/secrets/' && vfail "a /run/secrets path is 
 printf '%s\n' "$out" | grep -E '^ +[A-Za-z_]+: ' | grep -vE ': ("([^"\\]|\\.)*"|true|false)$' \
     | grep -v '^    enabled' && vfail "values above are not double-quoted strings"
 printf '%s\n' "$out" | grep -qx '  storageClass: "fast-ssd"' || vfail "MDB_K8S_STORAGE_CLASS is not global.storageClass"
+# PostgreSQL 18 mounts its volume one level up; the chart's default is 17's path,
+# with which 18 refuses to start (check 151 is the same under Compose).
+printf 'MDB_PROFILES="pg"\nMDB_PG_VERSION=18\nMDB_PG_DATA_MOUNT=/var/lib/postgresql\n' > "$tmp/env18"
+out18="$(env -i PATH="/usr/bin:/bin" MDB_HELM_ENV_FILE="$tmp/env18" bash scripts/helm-values 2>/dev/null)" || vfail "helm-values failed for PostgreSQL 18"
+grep -qx '    dataPath: "/var/lib/postgresql"' <<<"$out18" || vfail "MDB_PG_DATA_MOUNT is not engines.pg.dataPath, so PostgreSQL 18 cannot start on Kubernetes"
 vinfo "helm-values: profiles pick engines, values stay quoted strings, the environment wins over .env"
 
 # --- 2. the backend against stub kubectl, helm and kind -------------------------
