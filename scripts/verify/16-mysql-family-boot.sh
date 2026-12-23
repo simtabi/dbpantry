@@ -24,8 +24,11 @@ check_engine() {
     mdb_ctr run -d --name "$name" -e "$pw_env=${TW_VERIFY}" "$img" >/dev/null \
         || vfail "$engine failed to start with only $pw_env set"
 
-    wait_ready 90 "$engine to accept connections" \
-        mdb_ctr exec "$name" "$client" -uroot -p"${TW_VERIFY}" -e "SELECT 1"
+    # The image's own health signal, for as long as startup may take: a login
+    # over the socket also succeeds on the temporary init server (check 149).
+    wait_for 300 "$engine's real server" mdb_ctr exec "$name" /usr/local/lib/mdb/healthy.sh
+    mdb_ctr exec "$name" "$client" -uroot -p"${TW_VERIFY}" -e "SELECT 1" >/dev/null 2>&1 \
+        || vfail "$engine refused root right after it became healthy"
 
     # Baked defaults from SPEC section 6 must actually be in effect.
     local charset collation sql_mode

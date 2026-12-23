@@ -35,8 +35,11 @@ check_family() {
         -v "$sockvol:/var/run/mysqld" \
         "$img" >/dev/null || vfail "$engine failed to start with MDB_TLS_ENFORCE=true"
 
-    wait_ready 90 "$engine to accept connections" \
-        mdb_ctr exec "$name" "$client" -uroot -p"${TW_VERIFY}" --protocol=socket -e "SELECT 1"
+    # The image's own health signal, for as long as startup may take: a login
+    # over the socket also succeeds on the temporary init server (check 149).
+    wait_for 300 "$engine's real server" mdb_ctr exec "$name" /usr/local/lib/mdb/healthy.sh
+    mdb_ctr exec "$name" "$client" -uroot -p"${TW_VERIFY}" --protocol=socket -e "SELECT 1" >/dev/null 2>&1 \
+        || vfail "$engine refused root over the socket right after it became healthy"
 
     # require_secure_transport must actually be ON.
     local rst
