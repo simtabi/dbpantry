@@ -43,6 +43,12 @@
 # order. Each run records its laned checks' seconds in VERIFY_DURATIONS
 # (run/verify-durations.tsv by default, gitignored): "name<TAB>seconds" lines.
 # A check with no record keeps its numeric place ahead of the recorded ones.
+#
+# Until then a failed check is named at once, and output that is not a terminal
+# gets a progress line every VERIFY_PROGRESS seconds (60).
+#
+# Ctrl-C, TERM or closing the terminal stops every running check and waits for
+# its cleanup.
 
 set -euo pipefail
 
@@ -224,6 +230,12 @@ BUDGET="${VERIFY_BUDGET:-1800}"
 [[ "$JOBS" =~ ^[1-8]$ ]] || { printf '%sVERIFY_JOBS must be a number of lanes from 1 to 8 (got %s)%s\n' "$RED" "$JOBS" "$OFF" >&2; exit 1; }
 [[ "$BUDGET" =~ ^[0-9]+$ ]] || { printf '%sVERIFY_BUDGET must be a number of seconds, 0 for none (got %s)%s\n' "$RED" "$BUDGET" "$OFF" >&2; exit 1; }
 RUN_STARTED=$SECONDS
+PROGRESS="${VERIFY_PROGRESS:-60}"
+[[ "$PROGRESS" =~ ^[1-9][0-9]*$ ]] || { printf '%sVERIFY_PROGRESS must be a number of seconds, 1 or more (got %s)%s\n' "$RED" "$PROGRESS" "$OFF" >&2; exit 1; }
+
+# The one-minute load average, whole; "?" where uptime gives none.
+host_load() { LC_ALL=C uptime 2>/dev/null | awk -F'load averages?: *' 'NF > 1 { printf "%d", $2; f = 1 } END { if (!f) printf "?" }'; }
+LOAD_STARTED="$(host_load)"
 
 # The seconds a check may run: VERIFY_CHECK_TIMEOUT, or what is left of the
 # budget if that is less, so the budget stops a run rather than only judging
@@ -278,6 +290,33 @@ heading() {
     return 0
 }
 
+lane_pid=(); lane_check=(); LANE_DIR=""
+# Each check runs in a process group of its own (set -m below), in a lane or not, so one signal
+# reaches the whole check: its shell, the command it is waiting on, and that
+# command's children. Signalling only the check's shell left it waiting on
+# its foreground command, often a `make up`, before its cleanup could run,
+# and pkill cannot see processes in some sandboxes. Then wait for every
+# group to empty, so a check's cleanups (which may run the shared binary)
+# finish before the EXIT trap removes anything; past 130s, kill what is left.
+stop_lanes() {
+    local p deadline
+    for p in ${lane_pid[@]+"${lane_pid[@]}"}; do
+        [[ -n "$p" ]] || continue
+        kill -TERM -- "-$p" 2>/dev/null || kill -TERM "$p" 2>/dev/null || true
+    done
+    deadline=$(( SECONDS + 130 ))
+    for p in ${lane_pid[@]+"${lane_pid[@]}"}; do
+        [[ -n "$p" ]] || continue
+        wait "$p" 2>/dev/null || true
+        while kill -0 -- "-$p" 2>/dev/null && (( SECONDS < deadline )); do sleep 0.2; done
+        kill -KILL -- "-$p" 2>/dev/null || true
+    done
+    return 0
+}
+# HUP too: closing the terminal, or quitting the app that owns it, killed the run
+# and left its checks going with nothing to clean up after them (check 152).
+trap 'trap "" INT TERM HUP; stop_lanes; [[ -z "$LANE_DIR" ]] || rm -rf "$LANE_DIR"; printf "\n%sinterrupted%s\n" "$RED" "$OFF" || true; exit 130' INT TERM HUP
+
 # A check is shown as it prints, so a long one is visibly working. No check
 # reads the terminal: a stub or a prompt reading stdin would otherwise wait on
 # the keyboard for ever, where CI's empty stdin passes. And none runs for ever:
@@ -291,7 +330,12 @@ run_live() {
     if (( limit == 0 )); then
         rc=budget
     else
-        WITH_TIMEOUT_GRACE=120 with_timeout "$limit" "$c" </dev/null 2>&1 || rc=$?
+        set -m
+        ( WITH_TIMEOUT_GRACE=120 with_timeout "$limit" "$c" </dev/null 2>&1 ) &
+        lane_pid[0]=$!
+        set +m
+        wait "${lane_pid[0]}" || rc=$?
+        lane_pid[0]=""
     fi
     verdict "$name" "$(meta phase "$c")" "$rc" "$(( SECONDS - started ))" "$limit"
 }
@@ -328,40 +372,24 @@ elif (( ${#LANED[@]} > 0 )); then
     # one has finished. VERIFY_LANE (0 to JOBS-1) lets a scratch stack take
     # ports and a subnet no other lane can (lib.sh, scratch_stack).
     LANE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/mdb-verify-lanes.XXXXXX")"
-    lane_pid=(); lane_check=()
-    # Each lane runs in a process group of its own (set -m below), so one signal
-    # reaches the whole check: its shell, the command it is waiting on, and that
-    # command's children. Signalling only the check's shell left it waiting on
-    # its foreground command, often a `make up`, before its cleanup could run,
-    # and pkill cannot see processes in some sandboxes. Then wait for every
-    # group to empty, so a check's cleanups (which may run the shared binary)
-    # finish before the EXIT trap removes anything; past 130s, kill what is left.
-    stop_lanes() {
-        local p deadline
-        for p in ${lane_pid[@]+"${lane_pid[@]}"}; do
-            [[ -n "$p" ]] || continue
-            kill -TERM -- "-$p" 2>/dev/null || kill -TERM "$p" 2>/dev/null || true
-        done
-        deadline=$(( SECONDS + 130 ))
-        for p in ${lane_pid[@]+"${lane_pid[@]}"}; do
-            [[ -n "$p" ]] || continue
-            wait "$p" 2>/dev/null || true
-            while kill -0 -- "-$p" 2>/dev/null && (( SECONDS < deadline )); do sleep 0.2; done
-            kill -KILL -- "-$p" 2>/dev/null || true
-        done
-        return 0
-    }
-    trap 'trap "" INT TERM; stop_lanes; rm -rf "$LANE_DIR"; printf "\n%sinterrupted%s\n" "$RED" "$OFF"; exit 130' INT TERM
-    status_shown=0
+    status_shown=0; finished=0; early_fail=0; progress_due=$(( SECONDS + PROGRESS ))
     clear_status() { (( status_shown )) && printf '\r\033[K'; status_shown=0; return 0; }
     show_status() {
-        [[ -t 1 ]] || return 0
         local i list=""
         for i in "${!lane_pid[@]}"; do
             [[ -n "${lane_pid[i]}" ]] && list+=" ${lane_check[i]%%-*}"
         done
-        printf '\r\033[K%s  running:%s  (%ss)%s' "$DIM" "$list" "$(( SECONDS - RUN_STARTED ))" "$OFF"
-        status_shown=1
+        if [[ -t 1 ]]; then
+            printf '\r\033[K%s  %d of %d finished, %d failed, running:%s  (%ss)%s' \
+                "$DIM" "$finished" "$total" "$early_fail" "$list" "$(( SECONDS - RUN_STARTED ))" "$OFF"
+            status_shown=1
+        elif (( SECONDS >= progress_due )); then
+            # A log has no status line to rewrite: a line a minute, so one slow
+            # check holding the results back does not read as a hang (check 153).
+            progress_due=$(( SECONDS + PROGRESS ))
+            printf '%sprogress: %d of %d finished, %d failed, running:%s (%ss)%s\n' \
+                "$DIM" "$finished" "$total" "$early_fail" "$list" "$(( SECONDS - RUN_STARTED ))" "$OFF"
+        fi
     }
 
     # The order lanes take checks in: no record first, then slowest recorded.
@@ -382,9 +410,9 @@ elif (( ${#LANED[@]} > 0 )); then
             c="${QUEUE[next]}"; name="$(basename "$c" .sh)"
             limit="$(check_limit)"
             if ! on_backend "$c"; then
-                printf 'backend 0\n' > "$LANE_DIR/$name.rc"
+                printf 'backend 0\n' > "$LANE_DIR/$name.rc"; finished=$(( finished + 1 ))
             elif (( limit == 0 )); then
-                printf 'budget 0 0\n' > "$LANE_DIR/$name.rc"
+                printf 'budget 0 0\n' > "$LANE_DIR/$name.rc"; finished=$(( finished + 1 )); early_fail=$(( early_fail + 1 ))
             else
                 set -m
                 ( s=$SECONDS; rc=0
@@ -416,6 +444,16 @@ elif (( ${#LANED[@]} > 0 )); then
             fi
             [[ -n "${lane_pid[i]}" && -f "$LANE_DIR/${lane_check[i]}.rc" ]] || continue
             wait "${lane_pid[i]}" 2>/dev/null || true
+            finished=$(( finished + 1 ))
+            read -r rc _ < "$LANE_DIR/${lane_check[i]}.rc" || true
+            if [[ "${rc:-lost}" != 0 && "${rc:-lost}" != "$EXIT_SKIP" ]]; then
+                early_fail=$(( early_fail + 1 ))
+                # Named now when an earlier check is still holding its output.
+                if [[ "$(basename "${LANED[shown]}" .sh)" != "${lane_check[i]}" ]]; then
+                    clear_status
+                    printf '%s%s failed%s; its output follows in its turn\n' "$RED" "${lane_check[i]}" "$OFF"
+                fi
+            fi
             lane_pid[i]=""; lane_check[i]=""
         done
         # Print, in order, every finished check no earlier one is holding back.
@@ -442,8 +480,7 @@ elif (( ${#LANED[@]} > 0 )); then
         sleep 1
     done
     clear_status
-    trap - INT TERM
-    rm -rf "$LANE_DIR"
+    rm -rf "$LANE_DIR"; LANE_DIR=""
 fi
 
 # Record this run's laned durations for the next run's order, keeping the
@@ -505,7 +542,11 @@ fi
 # The run's own time, against its budget (owner, 2026-12-09: "it should never
 # take more than 30 mins"). Over it, the run fails even when every check passed.
 elapsed=$(( SECONDS - RUN_STARTED ))
-printf '\n%s%d check(s) in %dm%02ds, %d lane(s)%s\n' "$DIM" "$ran" $(( elapsed / 60 )) $(( elapsed % 60 )) "$JOBS" "$OFF"
+# The host's load beside it: a wait that timed out on a host at 20 times its CPUs
+# is worth running again before anything else is concluded from it.
+printf '\n%s%d check(s) in %dm%02ds, %d lane(s), host load %s at the start, %s at the end, %s CPUs%s\n' \
+    "$DIM" "$ran" $(( elapsed / 60 )) $(( elapsed % 60 )) "$JOBS" "$LOAD_STARTED" "$(host_load)" \
+    "$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo '?')" "$OFF"
 over=0
 if (( BUDGET > 0 && elapsed >= BUDGET )); then
     over=1

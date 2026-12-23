@@ -1006,6 +1006,12 @@ Not adopted: extending check 142 to pipes into `head`. Those producers print onc
 - **The mount follows the setting.** A descriptor may name a `MDB_ENGINE_DATA_MOUNT_KEY`; PostgreSQL's is `MDB_PG_DATA_MOUNT`. `compose.test.yml` and `helm-values` (`engines.pg.dataPath`) use it too, and `check-env` treats it unset as 17's path (checks 54 and 151).
 - **Unused declared paths are tmpfs**, not named volumes: they stay empty, and a named one would appear in every backup and destroy list (check 150, which renders all profiles for 17 and 18 and compares them with the images themselves).
 
+**D-145: a harness run can be stopped any way, says what it is doing, and does not judge a busy host too early (2026-12-23).** On the run that verified D-144 the Mac restarted, which hung up the terminal; the next run showed 22 results for half an hour; and its one failure was pgAdmin, on a host with a load near 300 on 12 CPUs. The spec says nothing about any of these; they are implementation decisions.
+- **One stop handler for every mode.** `run.sh` trapped INT and TERM, and only while its lanes ran. It now traps HUP too, for the whole run, and a check that runs alone gets a process group of its own as a laned one does, because a check started in the background by a script ignores Ctrl-C (POSIX), so nothing had stopped it. `lib.sh` traps HUP as well. A host that loses power or is force-stopped still leaves its containers; no trap can help that (check 152).
+- **Order kept, news early.** Results stay in numeric order, so a log reads the same from run to run. A held-back failure is named when it happens, and a log gets a progress line a minute, where only a terminal had a status line (check 153).
+- **The load is reported, not acted on.** The summary prints it. Waiting for a quiet host, or retrying a failure, would hide a real one.
+- **The UIs' start allowance is one number.** The chart's `startupProbe` gives 300 seconds; Compose gave 20, 30 and 120, plus its retries. All are 300 now. Docker ends the start period at the first success, so a healthy start is no slower (check 154).
+
 ## 8. arm64 deliverability
 
 **Nothing in the spec is undeliverable on arm64.** The named unknown anticipated gaps that do not exist:

@@ -393,6 +393,8 @@ trap mdb_cleanup EXIT
 # up: exit through the EXIT trap rather than dying with its stacks running.
 trap 'exit 143' TERM
 trap 'exit 130' INT
+# And when its terminal closes (check 152).
+trap 'exit 129' HUP
 
 # --- what a check may touch --------------------------------------------------
 #

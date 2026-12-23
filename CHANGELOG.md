@@ -484,6 +484,14 @@ waiving them.
   return just before that server stopped and the next command failed with "Can't connect to local MySQL
   server through socket". They now accept only the real server, and a first boot gets 300 seconds before it is
   called unhealthy, up from 90. Run `make build` to get it (check 149).
+- **A closed terminal no longer strands the harness's checks.** `make verify` handled Ctrl-C and TERM but not the
+  hangup a closing terminal sends, so its checks went on without it and left containers, volumes and networks
+  behind. A check marked `# alone:`, or any check with `VERIFY_JOBS=1`, was not stopped by TERM either (check 152).
+- **`make verify` shows progress in a log.** Results print in numeric order, so one slow check hid every finished
+  one, failures included. A failure is now named at once, a log gets a progress line a minute
+  (`VERIFY_PROGRESS`), and the summary gives the host's load (check 153).
+- **The web UIs get five minutes to start.** pgAdmin had three under Compose and five on Kubernetes, so `make up`
+  could fail on a busy host while it was still setting up its database (check 154).
 - **PostgreSQL 18 starts.** `MDB_PG_DATA_MOUNT` was documented and `check-env` insisted on it, but the generated
   Compose service, the test fixture and the Helm values all mounted the volume at PostgreSQL 17's path, where 18
   refuses to start. They now use the setting, and `check-env` also refuses 18 with the setting missing. A stack

@@ -56,7 +56,7 @@ services:
       interval: 15s
       timeout: 5s
       retries: 4
-      start_period: 30s
+      start_period: 300s
 
   # ---------------------------------------------------------------------------
   # Adminer — speaks PostgreSQL, MySQL, and MariaDB
@@ -81,7 +81,7 @@ services:
       interval: 15s
       timeout: 5s
       retries: 4
-      start_period: 20s
+      start_period: 300s
 
   # ---------------------------------------------------------------------------
   # pgAdmin — pre-provisioned with the toolkit's PostgreSQL
@@ -142,13 +142,14 @@ services:
     logging: *default-logging
     # /misc/ping is pgAdmin's own liveness route (it answers PING without a
     # login); wget is in the image (measured 2026-12-07 on 9.9, F-013). The
-    # first boot sets up its database, hence the long start period.
+    # first boot sets up its database. Every UI gets the 300s the chart's
+    # startupProbe gives, which delays no healthy start (check 154).
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:5050/misc/ping"]
       interval: 15s
       timeout: 5s
       retries: 4
-      start_period: 120s
+      start_period: 300s
 
   # ---------------------------------------------------------------------------
   # Caddy — the web front door, and in prod the only published service
