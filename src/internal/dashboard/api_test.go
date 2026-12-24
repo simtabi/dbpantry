@@ -151,7 +151,7 @@ func TestEveryActionIsGatedByScope(t *testing.T) {
 		"env.migrate":   {"from": "shop-dev", "to": "shop-uat", "engine": "pg", "db": "shop"},
 		"env.remove":    {"name": "shop-uat"},
 	}
-	confirm := map[string]string{"backup.restore": "app", "project.rotate": "app", "project.drop": "app", "secrets.rotate": "ROTATE", "ha.failover": "mdb-pg", "ha.reinit": "pg1", "destroy.volume": "mdb_pg_data", "env.copy": "shop", "env.migrate": "shop", "env.remove": "shop-uat"}
+	confirm := map[string]string{"backup.restore": "app", "project.rotate": "app", "project.drop": "app", "secrets.rotate": "ROTATE", "certs.prune": "PRUNE", "ha.failover": "mdb-pg", "ha.reinit": "pg1", "destroy.volume": "mdb_pg_data", "env.copy": "shop", "env.migrate": "shop", "env.remove": "shop-uat"}
 	n := 0
 	for _, sc := range []Scope{ScopeRead, ScopeOperate, ScopeAdmin} {
 		plain, _, err := m.tokens.Create("t"+sc.String(), sc, time.Hour, time.Now())

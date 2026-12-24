@@ -86,3 +86,18 @@ if ensure EXISTING="busy=172.29.0.0/16" "${fixture[@]}" >/dev/null; then
     vfail "a fixture subnet that overlaps a pool was moved instead of refused"
 fi
 vinfo "an overlapping fixture subnet is refused, not moved"
+
+# python3 does the address arithmetic. A host without it (a minimal server, a
+# fresh FreeBSD, 2026-12-24) was told its address space was exhausted.
+mkdir "$tmp/nopy"
+for t in bash env sed grep awk sort tr head cat dirname basename mktemp uname; do ln -s "$(command -v "$t")" "$tmp/nopy/$t"; done
+# shellcheck disable=SC2016  # expanded by the inner bash
+if out="$(env -i PATH="$tmp/nopy" HOME="$HOME" TMPDIR="$tmp" MDB_RT_ROOT="$tmp/root" bash -c '
+        . "$1/scripts/runtime-lib.sh"; . "$1/scripts/network-lib.sh"
+        mdb_runtime_init() { return 0; }
+        mdb_ctr() { [[ "$1 $2" != "network inspect" ]]; }
+        mdb_network_ensure_subnet' _ "$MDB_ROOT" 2>&1)"; then
+    vfail "a subnet was picked without python3: $out"
+fi
+[[ "$out" == *"python3 is required"* && "$out" != *exhausted* ]] || vfail "without python3 the failure does not name it: $out"
+vinfo "without python3 the failure names python3"

@@ -1014,6 +1014,21 @@ Not adopted: extending check 142 to pipes into `head`. Those producers print onc
 - **The load is reported, not acted on.** The summary prints it. Waiting for a quiet host, or retrying a failure, would hide a real one.
 - **A probe gets 30 seconds.** pgAdmin was serving 78 seconds after it started and answered every probe with 200 for the next nine minutes, yet Docker called it unhealthy. The recorded probes explain it: each took 6 to 15 seconds and ended at its 5-second timeout (exit -1), on every container on the host, other projects' included, because the timeout covers starting the probe's process. A first fix raised the UIs' start period to the chart's 300 seconds; the same failure returned, and it was withdrawn. Docker's own default is 30 seconds. The cost is that a service that hangs is noticed later, by at most the retries times the longer timeout, and nothing in Compose restarts on it. A failed scratch boot now prints each unhealthy service's last probe times and exits (check 154).
 
+**D-146: the web CA is proven on real trust stores, and leaves nothing behind (2026-12-24).** D-112's `certs --trust` had only run against stubs. Real stores confirmed the design and showed three gaps in it.
+- **Check 157 asks a client, not a log.** In the PostgreSQL (Debian) and MySQL (Oracle Linux) images it serves a certificate from the intermediate, and an HTTPS client given no CA must refuse it, accept it after `--trust`, refuse a name outside the constraints throughout, and refuse it again after `--untrust`. The images are ones the toolkit builds, so nothing is added. The Windows user store and the macOS login keychain passed the same sequence by hand.
+- **macOS keeps trust settings apart from the certificate.** `--untrust` now deletes both (`-t`), so importing the certificate again later does not find it already trusted.
+- **Debian has the store's directory without the tool.** Without the `ca-certificates` package, `--trust` copied the root and then failed on a missing command. It now looks for the tool first and names what is missing (check 92).
+- **A missing `python3` is named.** On a fresh FreeBSD, `up` blamed an exhausted address space (check 83).
+- **The sweep reads containers by id.** Two networks of a killed run would not go: Docker still listed four containers, without names and with nothing behind them, attached to both. The sweep (D-145) looked containers up by name and never saw them. It now works by id, detaches a network's endpoints before removing it, and does not let such a listing keep a record for ever (check 156).
+
+**D-147: old web CAs can be found and removed (2026-12-24).** `certs untrust` removes the CA of the home it runs in, found by fingerprint, so a CA whose home is gone could only be removed by hand. One from a demo was found in the owner's keychain.
+
+- **`certs list` and `certs prune`** read the platform's store: the login keychain, the Linux system and NSS stores, or the Windows user store under WSL. They create nothing in the home.
+- **A CA is dbpantry's only by its whole subject**, organization, unit and name, read from the certificate itself. One that copies the name is never listed (check 158).
+- **`prune` keeps this home's and removes the rest after a typed `PRUNE`.** It cannot know whether another home still exists, so it lists what goes and says how to trust one again. It reads the store back, so a cancelled dialog is a failure; `untrust` now does the same.
+- **The dashboard runs the same commands** (`certs.list`, `certs.trust`, `certs.untrust`, `certs.prune`). They act on the machine it runs on. A job has no terminal, so on Linux a `sudo` that needs a password fails at once and names the command to run, instead of waiting for one.
+- Check 157 prunes a second home's CA from real Debian and Oracle Linux stores.
+
 ## 8. arm64 deliverability
 
 **Nothing in the spec is undeliverable on arm64.** The named unknown anticipated gaps that do not exist:

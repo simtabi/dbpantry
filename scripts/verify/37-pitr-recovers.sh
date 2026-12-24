@@ -85,16 +85,18 @@ mdb_ctr exec -u postgres "$name" pgbackrest --stanza=mdb check >/dev/null 2>&1 \
     || vfail "pgBackRest check failed: archiving is not working"
 vinfo "WAL archiving verified by pgbackrest check"
 
-# Recover. The server must be stopped: restore overwrites the data directory.
-mdb_ctr exec -u postgres "$name" pg_ctl -D /var/lib/postgresql/data -m fast -w stop >/dev/null 2>&1 \
-    || vfail "could not stop PostgreSQL for recovery"
+# Recover. The server must be stopped: restore overwrites the data directory,
+# and pgBackRest refuses while it runs. Stopped through s6, which supervises it
+# and would restart a server stopped any other way before the restore began.
+out="$(mdb_ctr exec "$name" /command/s6-svc -wD -T 60000 -d /run/service/mdb-postgres 2>&1)" \
+    || vfail "could not stop PostgreSQL for recovery: $out"
 
-mdb_ctr exec -u postgres "$name" pgbackrest --stanza=mdb --delta \
-    --type=time --target="$target" --target-action=promote restore >/dev/null 2>&1 \
-    || vfail "pgbackrest restore failed"
+out="$(mdb_ctr exec -u postgres "$name" pgbackrest --stanza=mdb --delta \
+    --type=time --target="$target" --target-action=promote restore 2>&1)" \
+    || vfail "pgbackrest restore failed: $(tail -5 <<<"$out")"
 
-mdb_ctr exec -u postgres "$name" pg_ctl -D /var/lib/postgresql/data -w start >/dev/null 2>&1 \
-    || vfail "PostgreSQL did not start after the restore"
+out="$(mdb_ctr exec "$name" /command/s6-svc -u /run/service/mdb-postgres 2>&1)" \
+    || vfail "PostgreSQL could not be started after the restore: $out"
 
 wait_ready 120 "recovery to finish and the server to accept connections" \
     mdb_ctr exec -u postgres "$name" pg_isready -U postgres

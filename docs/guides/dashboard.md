@@ -103,7 +103,7 @@ The menu is five groups, not a flat list of every page:
 | Configuration | Instance summary (profiles, network, env file) plus every `MDB_` key with origin (`env` / `file` / `unset`) | Validate, render, set a key, add the prod overlay (admin; `config prod-overlay` on this instance's `.env`); switch profiles / subnet / project name |
 | Connect | Publish modes (`MDB_PUBLISH`) with mode alerts, engine addresses (copy in Quick access), equal-height join/TLS, scoped jobs | Switch publish mode, Start to apply, copy addresses, provision |
 | Status | Health %, services up/down, engines, images/projects, jobs, Live badge legend | Open JSON, verify, deep-link services/engines |
-| Operations | Security, topology, health, destroy, API tokens and webhooks (listed to admins) | Certs, secrets rotate, HA, pooler, verify, destroy; create and revoke API tokens; create and delete webhooks (the signing secret is shown once) |
+| Operations | Security, topology, health, destroy, API tokens and webhooks (listed to admins) | Issue and renew the engines' certificates; list, trust, untrust and clean up the browser certificates (`certs.prune`, typed PRUNE) on the machine the dashboard runs on; secrets rotate, HA, pooler, verify, destroy; create and revoke API tokens; create and delete webhooks (the signing secret is shown once) |
 | Jobs | In-memory jobs and the audit log | Re-open a job's output |
 
 Every button that **changes** something opens a confirm modal first (warning for

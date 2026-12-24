@@ -143,7 +143,12 @@ once and browsers accept every UI without a warning:
 make certs-trust        # dbpantry certs trust; macOS asks for your password
 ```
 
-`make certs-untrust` removes it. When `MDB_CADDY_HTTPS_PORT` moves HTTPS off 443, the UIs
+`make certs-untrust` removes it. A deleted home or an old demo leaves its own CA trusted:
+`make certs-list` shows every one this machine trusts, and `make certs-prune` removes those that
+are not this home's, after you type `PRUNE`. The dashboard has the same four actions under
+**Operations › Security**.
+
+When `MDB_CADDY_HTTPS_PORT` moves HTTPS off 443, the UIs
 are at `https://adminer.db.localhost:<port>/`, and `http://` on the HTTP port redirects there.
 
 ## 4. Isolation is real, and worth confirming

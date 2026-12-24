@@ -123,6 +123,10 @@ mdb_network_ensure_subnet() {
         return 0
     fi
 
+    command -v python3 >/dev/null 2>&1 || {
+        _mdb_rt_err "python3 is required to pick the stack's subnet; install it and run this again"
+        return 1
+    }
     used="$(mdb_network_used_subnets | sort -u | tr '\n' '\n')"
     pick="$(mdb_network_pick_subnet "$want" "$used")" || {
         _mdb_rt_err "could not pick a free MDB_NETWORK_SUBNET (engine address space exhausted?)"

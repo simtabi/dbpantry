@@ -86,15 +86,33 @@ sweep_dead_checks() {
     (( swept == 0 )) || printf 'removed what %d check(s) of a killed run left behind\n' "$swept"
 }
 
+# The ids of FILTER's containers whose name matches REGEX, or all of them when
+# REGEX is empty. By id, because a removal cut short can leave a container
+# listed with no name, still attached to its network (check 156).
+_sweep_containers() {
+    mdb_ctr ps -a --filter "$1" --format '{{.ID}} {{.Names}}' 2>/dev/null \
+        | while read -r id name; do
+            if [[ -z "$2" || "$name" =~ $2 ]]; then printf '%s\n' "$id"; fi
+        done
+}
+
 # _sweep_named FILTER REGEX: containers first, then volumes and networks.
 # Fails when any of them is still there.
 _sweep_named() {
-    local filter="$1" re="${2:-.}" n
-    for n in $(mdb_ctr ps -a --filter "$filter" --format '{{.Names}}' 2>/dev/null | grep -E "$re"); do mdb_ctr rm -f -v "$n" >/dev/null 2>&1 || true; done
+    local filter="$1" re="${2:-.}" n e
+    for n in $(_sweep_containers "$filter" "$2"); do mdb_ctr rm -f -v "$n" >/dev/null 2>&1 || true; done
     for n in $(mdb_ctr volume ls --filter "$filter" --format '{{.Name}}' 2>/dev/null | grep -E "$re"); do mdb_ctr volume rm -f "$n" >/dev/null 2>&1 || true; done
-    for n in $(mdb_ctr network ls --filter "$filter" --format '{{.Name}}' 2>/dev/null | grep -E "$re"); do mdb_ctr network rm "$n" >/dev/null 2>&1 || true; done
-    ! { mdb_ctr ps -a --filter "$filter" --format '{{.Names}}'
-        mdb_ctr volume ls --filter "$filter" --format '{{.Name}}'
+    for n in $(mdb_ctr network ls --filter "$filter" --format '{{.Name}}' 2>/dev/null | grep -E "$re"); do
+        for e in $(mdb_ctr network inspect "$n" --format '{{range .Containers}}{{.Name}} {{end}}' 2>/dev/null); do
+            mdb_ctr network disconnect -f "$n" "$e" >/dev/null 2>&1 || true
+        done
+        mdb_ctr network rm "$n" >/dev/null 2>&1 || true
+    done
+    for n in $(_sweep_containers "$filter" "$2"); do
+        # Listed with nothing behind it: only an engine restart clears that.
+        mdb_ctr container inspect "$n" >/dev/null 2>&1 && return 1
+    done
+    ! { mdb_ctr volume ls --filter "$filter" --format '{{.Name}}'
         mdb_ctr network ls --filter "$filter" --format '{{.Name}}'; } 2>/dev/null | grep -qE "$re"
 }
 

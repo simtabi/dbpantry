@@ -127,6 +127,14 @@ certs-trust: $(DBPANTRY) ## Trust the web CA in this machine's store so browsers
 certs-untrust: $(DBPANTRY) ## Remove the web CA from this machine's trust store
 	@$(DBPANTRY) certs untrust
 
+.PHONY: certs-list
+certs-list: $(DBPANTRY) ## List every dbpantry web CA this machine trusts
+	@$(DBPANTRY) certs list
+
+.PHONY: certs-prune
+certs-prune: $(DBPANTRY) ## Remove trusted dbpantry web CAs that are not this home's (typed PRUNE)
+	@$(DBPANTRY) certs prune
+
 .PHONY: rotate-secrets
 rotate-secrets: $(DBPANTRY) ## Rotate every database password and secret file, applied live
 	@$(DBPANTRY) secrets rotate $(if $(YES),--yes,)

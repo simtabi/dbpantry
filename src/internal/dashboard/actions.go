@@ -299,6 +299,26 @@ var Actions = []Action{
 		Command: func(Values) []string { return []string{"certs", "renew"} },
 	},
 	{
+		// The trust store is this machine's, the one the dashboard runs on.
+		// The OS asks for its own authorization there (macOS a dialog).
+		Name: "certs.list", Title: "List trusted browser certificates", Area: "security", Scope: ScopeRead,
+		Command: func(Values) []string { return []string{"certs", "list"} },
+	},
+	{
+		Name: "certs.trust", Title: "Trust the browser certificate", Area: "security", Scope: ScopeAdmin,
+		Command: func(Values) []string { return []string{"certs", "trust"} },
+	},
+	{
+		Name: "certs.untrust", Title: "Stop trusting the browser certificate", Area: "security", Scope: ScopeAdmin,
+		Command: func(Values) []string { return []string{"certs", "untrust"} },
+	},
+	{
+		Name: "certs.prune", Title: "Clean up old browser certificates", Area: "security", Scope: ScopeAdmin, Destructive: true,
+		ConfirmHint:  "PRUNE",
+		Command:      func(Values) []string { return []string{"certs", "prune"} },
+		ConfirmValue: func(Values, func(string) string) string { return "PRUNE" },
+	},
+	{
 		Name: "secrets.rotate", Title: "Rotate passwords", Area: "security", Scope: ScopeAdmin, Destructive: true,
 		Params:      []Param{{Name: "engine", Label: "Engine (empty: every running engine)", Kind: KindEngine}},
 		ConfirmHint: "ROTATE",

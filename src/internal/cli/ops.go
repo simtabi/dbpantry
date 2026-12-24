@@ -182,7 +182,35 @@ per home; a second run changes nothing.`,
 		Args:  cobra.NoArgs,
 		RunE:  func(c *cobra.Command, _ []string) error { return a.runSteps(c, script("scripts/certs", "--untrust")) },
 	}
-	cmd.AddCommand(initCmd, renew, trust, untrust)
+	list := &cobra.Command{
+		Use:   "list",
+		Short: "List every dbpantry web CA this machine trusts",
+		Args:  cobra.NoArgs,
+		RunE:  func(c *cobra.Command, _ []string) error { return a.runSteps(c, script("scripts/certs", "--list")) },
+	}
+	var yes bool
+	var confirm string
+	prune := &cobra.Command{
+		Use:   "prune",
+		Short: "Remove the dbpantry web CAs this machine trusts that are not this home's (typed confirmation: PRUNE)",
+		Long: `Remove every dbpantry web CA from this machine's trust store except this
+home's (scripts/certs --prune, design.md D-147): the ones left by a deleted
+home, a demo or a regenerated CA. It lists them and asks for PRUNE;
+--confirm=PRUNE answers it. Only certificates dbpantry made are touched. If
+another home still uses one, run certs trust there again. certs untrust
+removes this home's.`,
+		Args: cobra.NoArgs,
+		RunE: func(c *cobra.Command, _ []string) error {
+			in, err := a.confirmed("PRUNE", confirm, yes)
+			if err != nil {
+				return err
+			}
+			return a.runSteps(c, step{Args: append([]string{"scripts/certs", "--prune"}, boolArg(yes, "--yes")...), Input: in})
+		},
+	}
+	prune.Flags().BoolVar(&yes, "yes", false, "skip the prompt")
+	prune.Flags().StringVar(&confirm, "confirm", "", "the typed confirmation: PRUNE")
+	cmd.AddCommand(initCmd, renew, trust, untrust, list, prune)
 	return cmd
 }
 

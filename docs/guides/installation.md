@@ -11,6 +11,7 @@ What you need before `make up`, and what to do when the usual things go wrong.
 | Disk | 20 GB | Images are large; PostgreSQL alone with extensions is ~1 GB per major |
 | `make` | any | Preinstalled on macOS and Linux; on Windows see [windows.md](../runbooks/windows.md) |
 | `bash` | 3.2 | macOS ships 3.2 from 2007 and every script here supports it |
+| `python3` | any 3.x | Picks a free subnet for the stack; macOS's command line tools and most Linux distributions include it |
 | Go | the version in `src/go.mod` (1.27) | Every make target runs the `dbpantry` binary, which `make` builds from `src/` on first use ([Command line](../reference/cli.md)) |
 
 Check the first one:
@@ -114,7 +115,7 @@ URL on `127.0.0.1:8484`.
 | macOS (amd64, arm64, universal) | `dbpantry_macos_*` | a container runtime ([runtimes](runtimes.md)) |
 | Linux (amd64, arm64) | `dbpantry_linux_*` | bash and a container runtime |
 | Windows (amd64, arm64) | `dbpantry_windows_*.exe` | WSL 2 with the Linux binary inside it ([windows](../runbooks/windows.md)) |
-| FreeBSD (amd64, arm64) | `dbpantry_freebsd_*` | bash and Podman; not tested |
+| FreeBSD (amd64, arm64) | `dbpantry_freebsd_*` | bash, and an engine on another machine: PostgreSQL does not run under FreeBSD's Linux emulation ([follow-ups](../reference/follow-ups.md)) |
 
 On Windows, `dbpantry.exe` runs each command through the Linux `dbpantry` inside
 WSL 2 and tells you what to install when it cannot. `dbpantry.exe dashboard`
