@@ -58,7 +58,7 @@ vinfo "the $svc Service serves Cassandra's metrics"
 
 # 2. Prometheus scrapes it, and the cassandra job reports up.
 lport=$(( 44000 + $$ % 1000 ))
-k port-forward "svc/$rel-prometheus" "$lport:9090" >/dev/null 2>&1 &
+kubectl --context "$ctx" --namespace "$SCRATCH_PROJECT" port-forward "svc/$rel-prometheus" "$lport:9090" >/dev/null 2>&1 &
 pf=$!
 add_cleanup "kill $pf 2>/dev/null || true"
 ups=""

@@ -54,9 +54,9 @@ services:
     healthcheck:
       test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:80/"]
       interval: 15s
-      timeout: 5s
+      timeout: 30s
       retries: 4
-      start_period: 300s
+      start_period: 30s
 
   # ---------------------------------------------------------------------------
   # Adminer — speaks PostgreSQL, MySQL, and MariaDB
@@ -79,9 +79,9 @@ services:
     healthcheck:
       test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8080/"]
       interval: 15s
-      timeout: 5s
+      timeout: 30s
       retries: 4
-      start_period: 300s
+      start_period: 20s
 
   # ---------------------------------------------------------------------------
   # pgAdmin — pre-provisioned with the toolkit's PostgreSQL
@@ -142,14 +142,13 @@ services:
     logging: *default-logging
     # /misc/ping is pgAdmin's own liveness route (it answers PING without a
     # login); wget is in the image (measured 2026-12-07 on 9.9, F-013). The
-    # first boot sets up its database. Every UI gets the 300s the chart's
-    # startupProbe gives, which delays no healthy start (check 154).
+    # first boot sets up its database, hence the long start period.
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:5050/misc/ping"]
       interval: 15s
-      timeout: 5s
+      timeout: 30s
       retries: 4
-      start_period: 300s
+      start_period: 120s
 
   # ---------------------------------------------------------------------------
   # Caddy — the web front door, and in prod the only published service
@@ -203,7 +202,7 @@ services:
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2080/"]
       interval: 15s
-      timeout: 5s
+      timeout: 30s
       retries: 4
       start_period: 20s
 
@@ -252,7 +251,7 @@ services:
     healthcheck:
       test: ["CMD-SHELL", "grep -q backup /proc/1/cmdline"]
       interval: 10s
-      timeout: 5s
+      timeout: 30s
       retries: 6
       start_period: 30s
     environment:
@@ -318,7 +317,7 @@ services:
     healthcheck:
       test: ["CMD-SHELL", "grep -q backup /proc/1/cmdline"]
       interval: 10s
-      timeout: 5s
+      timeout: 30s
       retries: 6
       start_period: 30s
     environment:
@@ -383,7 +382,7 @@ services:
     healthcheck:
       test: ["CMD-SHELL", "grep -q backup /proc/1/cmdline"]
       interval: 10s
-      timeout: 5s
+      timeout: 30s
       retries: 6
       start_period: 30s
     environment:
@@ -460,7 +459,7 @@ services:
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9187/metrics"]
       interval: 15s
-      timeout: 5s
+      timeout: 30s
       retries: 4
       start_period: 15s
 
@@ -488,7 +487,7 @@ services:
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9104/metrics"]
       interval: 15s
-      timeout: 5s
+      timeout: 30s
       retries: 4
       start_period: 15s
 
@@ -513,7 +512,7 @@ services:
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9104/metrics"]
       interval: 15s
-      timeout: 5s
+      timeout: 30s
       retries: 4
       start_period: 15s
 
@@ -547,7 +546,7 @@ services:
     healthcheck:
       test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:9216/metrics"]
       interval: 15s
-      timeout: 5s
+      timeout: 30s
       retries: 4
       start_period: 15s
 
@@ -579,7 +578,7 @@ services:
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9090/-/ready"]
       interval: 15s
-      timeout: 5s
+      timeout: 30s
       retries: 4
       start_period: 20s
 

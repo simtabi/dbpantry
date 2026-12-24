@@ -137,7 +137,7 @@ ENV S6_CMD_WAIT_FOR_SERVICES_MAXTIME=0 \
 # Cassandra is slow to become queryable even on a healthy start: it has a JVM
 # to warm and a gossip round to complete. The start period reflects reality
 # rather than optimism.
-HEALTHCHECK --interval=15s --timeout=10s --start-period=180s --retries=6 \
+HEALTHCHECK --interval=15s --timeout=30s --start-period=180s --retries=6 \
     CMD test -f /run/mdb/provisioned && nodetool status | grep -q '^UN' || exit 1
 
 EXPOSE 9042

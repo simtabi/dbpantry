@@ -45,7 +45,7 @@ lport=$(( 41000 + $$ % 1000 ))
 for ui in adminer phpmyadmin pgadmin; do
     k rollout status "deployment/$rel-$ui" --timeout=300s >/dev/null 2>&1 \
         || vfail "the $ui Deployment did not roll out: $(k get pods -l app.kubernetes.io/component=$ui -o wide 2>&1 | tail -3)"
-    k port-forward "svc/$rel-$ui" "$lport:80" >/dev/null 2>&1 &
+    kubectl --context "$ctx" --namespace "$SCRATCH_PROJECT" port-forward "svc/$rel-$ui" "$lport:80" >/dev/null 2>&1 &
     pf=$!
     add_cleanup "kill $pf 2>/dev/null || true"
     code=""

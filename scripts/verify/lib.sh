@@ -329,6 +329,14 @@ CLEANUP_NETWORKS=()
 CLEANUP_PROJECTS=()
 CLEANUP_COMMANDS=()
 
+# This check's record for the next run, should this one be killed before its
+# cleanup (harness-lib.sh, sweep_dead_checks). Removed at the end of mdb_cleanup.
+MDB_LIVE_RECORD="$MDB_ROOT/run/verify-live/$$"
+live_note() { printf '%s %s\n' "$1" "$2" >> "$MDB_LIVE_RECORD" 2>/dev/null || true; }
+mkdir -p "${MDB_LIVE_RECORD%/*}" 2>/dev/null || true
+rm -f "$MDB_LIVE_RECORD" 2>/dev/null || true
+live_note start "$(process_start "$$")"
+
 track_container() { CLEANUP_CONTAINERS+=("$1"); }
 track_volume()    { require_test_name "$1" volume; CLEANUP_VOLUMES+=("$1"); }
 add_cleanup()     { CLEANUP_COMMANDS+=("$1"); }
@@ -387,6 +395,7 @@ mdb_cleanup() {
             mdb_ctr volume rm -f "$v" >/dev/null 2>&1 || true
         done
     done
+    rm -f "$MDB_LIVE_RECORD"
 }
 trap mdb_cleanup EXIT
 # A check stopped by the runner's time limit (TERM) or by Ctrl-C still cleans
@@ -445,6 +454,7 @@ use_test_project() {
     COMPOSE_PROJECT_NAME="$p"
     export COMPOSE_PROJECT_NAME
     CLEANUP_PROJECTS+=("$p")
+    live_note project "$p"
 }
 
 # Backups never go to the checkout's backups/ from a check. MDB_BACKUP_DIR (the
@@ -540,6 +550,7 @@ scratch_stack() {
     # Registered first, so a failure below still removes the tree.
     add_cleanup "scratch_stack_cleanup '$sdir' '$proj' '$home'"
     export SCRATCH_PROJECT SCRATCH_DIR SCRATCH_HOME
+    live_note project "$proj"; live_note dir "$sdir"; [[ -z "$home" ]] || live_note dir "$home"
     # Anchored: an unanchored "certs" also drops scripts/certs.
     # With a separate home the copy is only the kit, so the files the
     # instance generates are left out too: a check can then say they were
@@ -648,7 +659,13 @@ scratch_up() {
         [[ -n "$svc" ]] || continue
         health="$(scratch_call mdb_svc_health "$svc" 2>/dev/null || true)"
         [[ "$health" == healthy || "$health" == none ]] && continue
-        printf '      -- %s (%s), last 40 log lines --\n' "$svc" "${health:-unknown}" >&2
+        # Its last probes first: a service whose log shows it answering is
+        # unhealthy because the probe timed out (exit -1), not because it is down.
+        printf '      -- %s (%s), last probes (seconds/exit):' "$svc" "${health:-unknown}" >&2
+        mdb_ctr inspect --format '{{range .State.Health.Log}}{{.Start.Unix}} {{.End.Unix}} {{.ExitCode}}{{"\n"}}{{end}}' \
+            "$(scratch_call mdb_compose ps -aq "$svc" 2>/dev/null)" 2>/dev/null \
+            | awk 'NF == 3 { printf " %d/%s", $2 - $1, $3 }' >&2 || true
+        printf '; last 40 log lines --\n' >&2
         scratch_call mdb_compose logs --no-color --tail 40 "$svc" 2>&1 | sed 's/^/      /' >&2 || true
     done < <(scratch_call mdb_compose ps -a --services 2>/dev/null || true)
     return "$rc"

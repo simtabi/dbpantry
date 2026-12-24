@@ -490,8 +490,15 @@ waiving them.
 - **`make verify` shows progress in a log.** Results print in numeric order, so one slow check hid every finished
   one, failures included. A failure is now named at once, a log gets a progress line a minute
   (`VERIFY_PROGRESS`), and the summary gives the host's load (check 153).
-- **The web UIs get five minutes to start.** pgAdmin had three under Compose and five on Kubernetes, so `make up`
-  could fail on a busy host while it was still setting up its database (check 154).
+- **A run that was killed is cleaned up by the next one.** No trap can run when the machine restarts or the terminal's
+  app kills everything in it. Each check now records its test projects, and `make verify` starts by removing what
+  the checks of a dead run left (check 156).
+- **Stopping a Kubernetes port-forward stops `kubectl`.** On macOS's own Bash the command left one `kubectl`
+  running per engine, and so did three live checks (check 155).
+- **A busy host no longer reports a working service unhealthy.** Health probes had 3 or 5 seconds, which includes
+  starting the probe's process in the container. On an overloaded machine that alone took 6 to 15, so `make up`
+  failed with pgAdmin "unhealthy" while it was answering. Every probe now has 30 seconds. Run `make build` to get
+  it in the engine images (check 154).
 - **PostgreSQL 18 starts.** `MDB_PG_DATA_MOUNT` was documented and `check-env` insisted on it, but the generated
   Compose service, the test fixture and the Helm values all mounted the volume at PostgreSQL 17's path, where 18
   refuses to start. They now use the setting, and `check-env` also refuses 18 with the setting missing. A stack

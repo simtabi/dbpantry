@@ -109,7 +109,7 @@ ENV S6_CMD_WAIT_FOR_SERVICES_MAXTIME=0 \
     S6_BEHAVIOUR_IF_STAGE2_FAILS=2 \
     S6_KEEP_ENV=1
 
-HEALTHCHECK --interval=10s --timeout=5s --start-period=300s --retries=5 \
+HEALTHCHECK --interval=10s --timeout=30s --start-period=300s --retries=5 \
     CMD test ! -f /run/mdb/converge-failed && /usr/local/lib/mdb/healthy.sh || exit 1
 # healthy.sh: the real server, never the entrypoint's temporary one. The start
 # period is convergence's own readiness deadline and the chart's startupSeconds,

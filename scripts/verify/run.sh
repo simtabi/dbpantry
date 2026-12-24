@@ -192,6 +192,8 @@ skipped_names=()
 MDB_IMAGE_SNAPSHOT="$(mktemp "${TMPDIR:-/tmp}/mdb-verify-images.XXXXXX")"
 export MDB_IMAGE_SNAPSHOT
 trap 'rm -f "$MDB_IMAGE_SNAPSHOT"; [[ -n "${VERIFY_BIN_DIR:-}" ]] && rm -rf "$VERIFY_BIN_DIR"' EXIT
+# Leftovers of a run that was killed: they hold CPU, ports and subnets (check 156).
+sweep_dead_checks "$ROOT/run/verify-live"
 mdb_ctr images --format '{{.Repository}}:{{.Tag}}' > "$MDB_IMAGE_SNAPSHOT" 2>/dev/null || true
 
 # The width a check's description wraps to: the terminal's, at most 100 (the
