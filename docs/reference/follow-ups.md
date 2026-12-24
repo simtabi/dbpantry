@@ -1,6 +1,6 @@
 # Open follow-ups
 
-What has not been verified yet, what is left for later, and how to close each item. Updated 2026-12-22. Planned work is on the [roadmap](../roadmap.md).
+What has not been verified yet, what is left for later, and how to close each item. Updated 2026-12-24. Planned work is on the [roadmap](../roadmap.md).
 
 ## Not verified yet
 
@@ -11,7 +11,7 @@ What has not been verified yet, what is left for later, and how to close each it
 | Incus beyond PostgreSQL and MariaDB | **Verified live on 2026-12-08** (design.md D-137), each in a separate home, through restart, rebuild and down/up, with Docker as the builder and its `FORWARD` policy at DROP: MySQL, MongoDB and Cassandra 11 of 11 steps; PITR 18 of 19 (`pitr restore` is Compose-only); the HA topology 14 of 14, including failover and rejoin | Closed; rerun after an incus-compose upgrade |
 | `certs trust` in a real trust store | Every platform (macOS keychain, Linux system and NSS stores, Windows user store under WSL) is covered by check 92 against stub tools only; the UIs' certificates were verified against the web CA on the demo, but no real store has had the root added yet | Run `dbpantry certs trust` on macOS, Ubuntu, Fedora and WSL 2, then open a UI in a browser with no warning ([getting started](../guides/getting-started.md)) |
 | The release workflow | The shared `go-release.yml` and the provenance attestation are proven only on GitHub, at the first tag (design.md D-110) | Push the first `vX.Y.Z-rc.N` tag and check `gh attestation verify` against its assets |
-| CI on the latest changes | GitHub Actions did not start jobs from #45 on, so the work since `main` at `f8c0d69` has been verified locally only (full `make verify`: 86 passed, 1 skipped) | The first CI run of the pull request that carries it |
+| CI on the latest changes | GitHub Actions did not start jobs from #45 on, so the work since `main` at `f8c0d69` has been verified locally only. The last full run, for #74 on 2026-12-24: 151 passed, 0 failed, and the 5 Kubernetes checks passed on a kind cluster | The first CI run of the pull request that carries it |
 
 ## Waiting on the owner
 
@@ -19,7 +19,7 @@ Each of these needs a decision or a machine only the owner can provide; an agent
 
 | Item | What is needed | Then |
 |---|---|---|
-| GitHub Actions starts no job | **NEEDS-USER:** the account is locked for billing: every job of the 2026-12-21 scheduled run was refused with "your account is locked due to a billing issue", which reaches this public repository too. Until it is lifted, a pull request is merged on a full local `make verify` recorded as a `manual-ci` commit status | Settle the invoice under the account's Billing and plans; the next pull request's CI then runs again |
+| GitHub Actions starts no job | **NEEDS-USER:** the account is locked for billing: every job of #74 on 2026-12-24 was refused, as on #70 to #73, with "your account is locked due to a billing issue", which reaches this public repository too. Until it is lifted, a pull request is merged on a full local `make verify` recorded as a `manual-ci` commit status | Settle the invoice under the account's Billing and plans; the next pull request's CI then runs again |
 
 ## Left for later, on purpose
 

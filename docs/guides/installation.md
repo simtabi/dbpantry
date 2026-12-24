@@ -178,6 +178,19 @@ exempts 7.0.14 and later, but by the version `uname -r` reports, and Ubuntu's
 7.0 kernels all report 7.0.0 (SERVER-136848). Check with
 `scripts/runtime ctr run --rm docker.io/library/alpine uname -r`. On an affected kernel, use the default, 7.0.
 
+**A service is `unhealthy`, but its log shows it working.** Look at its last
+health probes:
+
+```bash
+docker inspect --format '{{range .State.Health.Log}}{{.Start}} {{.End}} exit {{.ExitCode}}{{println}}{{end}}' CONTAINER
+```
+
+`exit -1` means the probe ran out of time, not that the service failed. That time
+includes starting the probe inside the container, which can take many seconds on
+an overloaded host. Every probe has 30 seconds. If yours stop at 3 or 5, the
+image is older than that change: run `make build`, then `make up`. If they stop
+at 30, the host is short of CPU or disk.
+
 **Cassandra never becomes healthy.** It is almost always memory. Cassandra needs
 about 2 GB to itself; give the runtime 8 GB or raise `MDB_CASSANDRA_HEAP`.
 
