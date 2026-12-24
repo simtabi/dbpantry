@@ -14,23 +14,38 @@ cd "$MDB_ROOT" || exit 1
 grep -Eq '^with_runtime sweep_dead_checks ' scripts/verify/run.sh || vfail "run.sh does not sweep what a killed run left"
 [[ -s "$MDB_ROOT/run/verify-live/$$" ]] || vfail "a check does not record itself in run/verify-live"
 
+# Records come and go while other checks copy the checkout, and rsync fails on a
+# file that vanishes under it (check 150, 2026-12-23): no copy may include run/.
+copies=0; bad=""
+# shellcheck disable=SC2016  # $MDB_ROOT is matched as text
+for f in scripts/verify/*.sh; do
+    while IFS= read -r line; do
+        copies=$(( copies + 1 ))
+        [[ "$line" == *"--exclude /run "* ]] || bad+=" ${f##*/}"
+    done < <(sed -e ':a' -e '/\\$/N; s/\\\n//; ta' "$f" | grep -E '^[[:space:]]*rsync .*"\$MDB_ROOT/"')
+done
+(( copies >= 5 )) || vfail "only $copies copies of the checkout found; the scan no longer sees them"
+[[ -z "$bad" ]] || vfail "copies the checkout with its run/ folder, whose records vanish mid-copy:$bad"
+
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/mdb-sweep.XXXXXX")"
 add_cleanup "rm -rf '$tmp'"
 mkdir "$tmp/live"
 sleep 0 & dead=$!; wait "$dead"
 alive="$$"; proj="mdbscratchdead$dead"; keep="mdb-keep-$$-$dead"
-add_cleanup "mdb_ctr network rm mdb-verify-sweep-$dead ${proj}_net; mdb_ctr volume rm -f mdb-verify-sweep-$dead ${proj}_data mdb-verify-sweep-$alive"
-add_cleanup "mdb_ctr volume rm -f $keep"
+track_network "mdb-verify-sweep-$dead"; track_network "${proj}_net"
 scratch="$(mktemp -d "${TMPDIR:-/tmp}/mdb-scratch.XXXXXX")"; add_cleanup "rm -rf '$scratch'"; touch "$scratch/f"
 other="$tmp/not-a-scratch"; mkdir "$other"
 
+track_volume "${proj}_data"
 mdb_ctr volume create --label "com.docker.compose.project=$proj" "${proj}_data" >/dev/null || vfail "could not create a volume"
 mdb_ctr network create --label "com.docker.compose.project=$proj" "${proj}_net" >/dev/null || vfail "could not create a network"
-for v in "mdb-verify-sweep-$dead" "mdb-verify-sweep-$alive"; do mdb_ctr volume create "$v" >/dev/null; done
-mdb_ctr volume create --label "com.docker.compose.project=$keep" "$keep" >/dev/null
+for v in "mdb-verify-sweep-$dead" "mdb-verify-sweep-$alive"; do
+    track_volume "$v"
+    mdb_ctr volume create "$v" >/dev/null
+done
 mdb_ctr network create "mdb-verify-sweep-$dead" >/dev/null
 
-printf 'start Thu Jan  1 00:00:00 1970\nproject %s\nproject %s\ndir %s\ndir %s\n' "$proj" "$keep" "$scratch" "$other" > "$tmp/live/$dead"
+printf 'start Thu Jan  1 00:00:00 1970\nproject %s\ndir %s\ndir %s\n' "$proj" "$scratch" "$other" > "$tmp/live/$dead"
 cp "$MDB_ROOT/run/verify-live/$$" "$tmp/live/$alive"
 sweep_dead_checks "$tmp/live" > "$tmp/out" || vfail "the sweep failed: $(cat "$tmp/out")"
 
@@ -41,7 +56,12 @@ for gone in "${proj}_net" "mdb-verify-sweep-$dead"; do grep -qx "$gone" <<<"$net
 [[ ! -e "$tmp/live/$dead" ]] || vfail "the dead check's record is still there"
 grep -qx "mdb-verify-sweep-$alive" <<<"$vols" || vfail "the sweep removed a running check's volume"
 [[ -e "$tmp/live/$alive" ]] || vfail "the sweep removed a running check's record"
-grep -qx "$keep" <<<"$vols" || vfail "the sweep removed a volume without a test name"
+# A name without a test prefix is never even looked up. Recorded, not run: no
+# check may own such a volume (check 60).
+printf 'start Thu Jan  1 00:00:00 1970\nproject %s\n' "$keep" > "$tmp/live/$dead"
+( mdb_ctr() { printf '%s\n' "$*" >> "$tmp/calls"; }; sweep_dead_checks "$tmp/live" ) >/dev/null 2>&1 || true
+[[ -s "$tmp/calls" ]] || vfail "the recorded sweep made no container call, so it proves nothing"
+grep -qF "$keep" "$tmp/calls" && vfail "the sweep acts on a project without a test name: $(grep -F "$keep" "$tmp/calls")"
 [[ -d "$other" ]] || vfail "the sweep removed a directory that is not a scratch tree"
 grep -q '1 check' "$tmp/out" || vfail "the sweep does not say what it did: $(cat "$tmp/out")"
 

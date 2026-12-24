@@ -105,7 +105,9 @@ via_pooler() {
         -h "$bouncer" -p 6432 -U "$2" -d "$3" -qtAX -c "$4" 2>&1
 }
 
-wait_ready 60 "the pooler to accept connections" \
+# Each probe is a new container and three in a row must pass: at load 87 that took
+# longer than 60s in check 68 (2026-12-23).
+wait_ready 180 "the pooler to accept connections" \
     mdb_ctr run --rm --network "$net" -e PGPASSWORD="${TW_APP}" \
         --entrypoint psql "$img" \
         -h "$bouncer" -p 6432 -U poolapp -d poolapp -qtAX -c 'SELECT 1'

@@ -559,7 +559,7 @@ scratch_stack() {
     [[ -n "$home" ]] && generated=(--exclude /compose.engines.yml --exclude /compose.prod.engines.yml
         --exclude /compose.proxy.yml --exclude /config/caddy/Caddyfile
         --exclude /config/caddy/servers.json --exclude /config/caddy/layer4.caddy)
-    rsync -a --exclude /.git --exclude /backups --exclude /secrets --exclude /certs \
+    rsync -a --exclude /.git --exclude /run --exclude /backups --exclude /secrets --exclude /certs \
         --exclude /.env --exclude /.env.prod --exclude /keys --exclude /secrets.refs --exclude /overrides/local ${generated[@]+"${generated[@]}"} \
         "$MDB_ROOT/" "$sdir/" \
         || vfail "could not copy the checkout to $sdir"

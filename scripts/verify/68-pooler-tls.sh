@@ -159,9 +159,22 @@ if ! running "$prod"; then
     vfail "the enforcing pooler is not running"
 fi
 
-wait_ready 60 "the enforcing pooler to accept TLS connections" \
-    mdb_ctr run --rm --network "$net" -e PGPASSWORD="${TW_APP}" --entrypoint psql "$img" \
-        "connect_timeout=5 host=$prod port=6432 user=poolapp dbname=poolapp sslmode=require" -qtAX -c 'SELECT 1'
+# wait_pooler NAME SSLMODE WHAT: probes from the running PostgreSQL container. A
+# container per probe, three times in a row, took longer than the wait on a busy
+# host (load 87, 2026-12-23). On failure it shows the last answer and the log.
+pooler_answers() {
+    mdb_ctr exec -e PGPASSWORD="${TW_APP}" "$pg" psql \
+        "connect_timeout=5 host=$1 port=6432 user=poolapp dbname=poolapp sslmode=$2" \
+        -qtAX -c 'SELECT 1' > "$secrets.probe" 2>&1
+}
+add_cleanup "rm -f '$secrets.probe'"
+wait_pooler() {
+    ( wait_ready 120 "$3" pooler_answers "$1" "$2" ) && return 0
+    printf '      last answer: %s\n' "$(cat "$secrets.probe" 2>/dev/null)" >&2
+    mdb_ctr logs "$1" 2>&1 | tail -15 >&2
+    exit 1
+}
+wait_pooler "$prod" require "the enforcing pooler to accept TLS connections"
 
 conf="$(mdb_ctr exec "$prod" cat /etc/pgbouncer/pgbouncer.ini 2>/dev/null)" \
     || vfail "could not read the enforcing pooler's generated config"
@@ -208,9 +221,7 @@ vinfo "enforcement without a certificate refuses to start"
 start_pooler "$dev" false yes || vfail "the dev pooler failed to start"
 sleep 3
 running "$dev" || { mdb_ctr logs "$dev" 2>&1 | tail -15 >&2; vfail "the dev pooler is not running"; }
-wait_ready 60 "the dev pooler to accept connections" \
-    mdb_ctr run --rm --network "$net" -e PGPASSWORD="${TW_APP}" --entrypoint psql "$img" \
-        "connect_timeout=5 host=$dev port=6432 user=poolapp dbname=poolapp sslmode=disable" -qtAX -c 'SELECT 1'
+wait_pooler "$dev" disable "the dev pooler to accept connections"
 
 # 5. Plaintext still works in dev, and TLS is offered to a client that asks.
 psql_to "$dev" disable 'SELECT 44' || true; got="$out"
@@ -310,7 +321,8 @@ mtls_psql() {
         ' sh "$host" "$port" "$user" "$sql" 2>&1)"
 }
 
-wait_ready 60 "the mTLS pooler to accept a certified client" \
+# Each probe is a new container, for the certificate it mounts, so allow for that.
+wait_ready 180 "the mTLS pooler to accept a certified client" \
     mdb_ctr run --rm --network "$mnet" -e PGPASSWORD="${TW_APP}" \
         -v "$MDB_ROOT/certs/ca.crt:/ca.crt:ro" -v "$certs_tmp/poolapp:/in:ro" \
         --entrypoint sh "$img" -c 'install -m 0600 /in/client.key /tmp/k; exec psql "connect_timeout=5 host=pg-pooler port=6432 user=poolapp dbname=poolapp sslmode=verify-full sslrootcert=/ca.crt sslcert=/in/client.crt sslkey=/tmp/k" -qtAX -c "SELECT 1"'

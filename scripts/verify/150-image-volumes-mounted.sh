@@ -19,7 +19,7 @@ need_image "$(mdb_image pg 18)"
 tmpbase="${TMPDIR:-/tmp}"
 s="$(mktemp -d "${tmpbase%/}/mdb-volumes.XXXXXX")"
 add_cleanup "rm -rf '$s'"
-rsync -a --exclude /.git --exclude /backups --exclude /secrets --exclude /certs --exclude /.env \
+rsync -a --exclude /.git --exclude /run --exclude /backups --exclude /secrets --exclude /certs --exclude /.env \
     --exclude /.env.prod --exclude /keys --exclude /build --exclude /overrides/local "$MDB_ROOT/" "$s/"
 ( cd "$s" && MDB_HOME="$s" MDB_RT_ROOT="$s" scripts/gen-compose >/dev/null 2>&1 ) || vfail "gen-compose failed in the scratch copy"
 
