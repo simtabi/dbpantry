@@ -54,7 +54,7 @@ services:
     healthcheck:
       test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:80/"]
       interval: 15s
-      timeout: 5s
+      timeout: 30s
       retries: 4
       start_period: 30s
 
@@ -79,7 +79,7 @@ services:
     healthcheck:
       test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8080/"]
       interval: 15s
-      timeout: 5s
+      timeout: 30s
       retries: 4
       start_period: 20s
 
@@ -146,7 +146,7 @@ services:
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:5050/misc/ping"]
       interval: 15s
-      timeout: 5s
+      timeout: 30s
       retries: 4
       start_period: 120s
 
@@ -202,7 +202,7 @@ services:
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2080/"]
       interval: 15s
-      timeout: 5s
+      timeout: 30s
       retries: 4
       start_period: 20s
 
@@ -251,7 +251,7 @@ services:
     healthcheck:
       test: ["CMD-SHELL", "grep -q backup /proc/1/cmdline"]
       interval: 10s
-      timeout: 5s
+      timeout: 30s
       retries: 6
       start_period: 30s
     environment:
@@ -317,7 +317,7 @@ services:
     healthcheck:
       test: ["CMD-SHELL", "grep -q backup /proc/1/cmdline"]
       interval: 10s
-      timeout: 5s
+      timeout: 30s
       retries: 6
       start_period: 30s
     environment:
@@ -382,7 +382,7 @@ services:
     healthcheck:
       test: ["CMD-SHELL", "grep -q backup /proc/1/cmdline"]
       interval: 10s
-      timeout: 5s
+      timeout: 30s
       retries: 6
       start_period: 30s
     environment:
@@ -459,7 +459,7 @@ services:
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9187/metrics"]
       interval: 15s
-      timeout: 5s
+      timeout: 30s
       retries: 4
       start_period: 15s
 
@@ -487,7 +487,7 @@ services:
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9104/metrics"]
       interval: 15s
-      timeout: 5s
+      timeout: 30s
       retries: 4
       start_period: 15s
 
@@ -512,7 +512,7 @@ services:
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9104/metrics"]
       interval: 15s
-      timeout: 5s
+      timeout: 30s
       retries: 4
       start_period: 15s
 
@@ -546,7 +546,7 @@ services:
     healthcheck:
       test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:9216/metrics"]
       interval: 15s
-      timeout: 5s
+      timeout: 30s
       retries: 4
       start_period: 15s
 
@@ -578,7 +578,7 @@ services:
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9090/-/ready"]
       interval: 15s
-      timeout: 5s
+      timeout: 30s
       retries: 4
       start_period: 20s
 

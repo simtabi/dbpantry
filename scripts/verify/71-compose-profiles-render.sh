@@ -38,7 +38,7 @@ command -v python3 >/dev/null 2>&1 || vfail "python3 is required to read the ren
 # scripts/backup does not, so strip it or the backup cases compare T// with T/.
 tmpbase="${TMPDIR:-/tmp}"
 s="$(mktemp -d "${tmpbase%/}/mdb-render.XXXXXX")"; add_cleanup "rm -rf '$s'"
-rsync -a --exclude /.git --exclude /backups --exclude /secrets --exclude /certs \
+rsync -a --exclude /.git --exclude /run --exclude /backups --exclude /secrets --exclude /certs \
     --exclude /build --exclude /.env --exclude /.env.prod "$MDB_ROOT/" "$s/" \
     || vfail "could not copy the checkout"
 mkdir -p "$s/secrets" "$s/certs"

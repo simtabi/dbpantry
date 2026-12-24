@@ -484,6 +484,23 @@ waiving them.
   return just before that server stopped and the next command failed with "Can't connect to local MySQL
   server through socket". They now accept only the real server, and a first boot gets 300 seconds before it is
   called unhealthy, up from 90. Run `make build` to get it (check 149).
+- **A closed terminal no longer strands the harness's checks.** `make verify` handled Ctrl-C and TERM but not the
+  hangup a closing terminal sends, so its checks went on without it and left containers, volumes and networks
+  behind. A check marked `# alone:`, or any check with `VERIFY_JOBS=1`, was not stopped by TERM either (check 152).
+- **`make verify` shows progress in a log.** Results print in numeric order, so one slow check hid every finished
+  one, failures included. A failure is now named at once, a log gets a progress line a minute
+  (`VERIFY_PROGRESS`), and the summary gives the host's load (check 153).
+- **A run that was killed is cleaned up by the next one.** No trap can run when the machine restarts or the terminal's
+  app kills everything in it. Each check now records its test projects, and `make verify` starts by removing what
+  the checks of a dead run left (check 156).
+- **A run knows which images it started with.** The list was always empty, so an image Docker reclaimed mid-run was
+  reported as never built instead of being rebuilt (check 156).
+- **Stopping a Kubernetes port-forward stops `kubectl`.** On macOS's own Bash the command left one `kubectl`
+  running per engine, and so did three live checks (check 155).
+- **A busy host no longer reports a working service unhealthy.** Health probes had 3 or 5 seconds, which includes
+  starting the probe's process in the container. On an overloaded machine that alone took 6 to 15, so `make up`
+  failed with pgAdmin "unhealthy" while it was answering. Every probe now has 30 seconds. Run `make build` to get
+  it in the engine images (check 154).
 - **PostgreSQL 18 starts.** `MDB_PG_DATA_MOUNT` was documented and `check-env` insisted on it, but the generated
   Compose service, the test fixture and the Helm values all mounted the volume at PostgreSQL 17's path, where 18
   refuses to start. They now use the setting, and `check-env` also refuses 18 with the setting missing. A stack

@@ -16,7 +16,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 cd "$MDB_ROOT" || vfail "no repository root"
 tmpbase="${TMPDIR:-/tmp}"
 s="$(mktemp -d "${tmpbase%/}/mdb-publish.XXXXXX")"; add_cleanup "rm -rf '$s'"
-rsync -a --exclude /.git --exclude /backups --exclude /secrets --exclude /certs \
+rsync -a --exclude /.git --exclude /run --exclude /backups --exclude /secrets --exclude /certs \
     --exclude /build --exclude /.env --exclude /.env.prod "$MDB_ROOT/" "$s/" \
     || vfail "could not copy the checkout"
 mkdir -p "$s/secrets" "$s/certs"

@@ -75,7 +75,7 @@ vinfo "pooler sync restarts mysql-pooler, which then lets the new user through"
 
 # 3. Prometheus scrapes both exporters, and each reports up.
 lport=$(( 43000 + $$ % 1000 ))
-k port-forward "svc/$rel-prometheus" "$lport:9090" >/dev/null 2>&1 &
+kubectl --context "$ctx" --namespace "$SCRATCH_PROJECT" port-forward "svc/$rel-prometheus" "$lport:9090" >/dev/null 2>&1 &
 pf=$!
 add_cleanup "kill $pf 2>/dev/null || true"
 ups=""

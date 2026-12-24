@@ -65,7 +65,7 @@ EXPOSE 6432
 # the kernel's socket table rather than connecting: a LISTEN socket (state 0A)
 # on LISTEN_PORT. It catches the failure that matters most -- a pooler that
 # generated its config and exited, or never bound -- without a credential.
-HEALTHCHECK --interval=10s --timeout=3s --start-period=15s --retries=3 \
+HEALTHCHECK --interval=10s --timeout=30s --start-period=15s --retries=3 \
     CMD sh -c 'p="$(printf "%04X" "${LISTEN_PORT:-6432}")"; grep -qE ":${p} [0-9A-F]+:0000 0A" /proc/net/tcp /proc/net/tcp6 2>/dev/null'
 
 # Self-contained: `docker run` on this image starts a pooler, without compose

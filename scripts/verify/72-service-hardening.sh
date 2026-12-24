@@ -27,7 +27,7 @@ cd "$MDB_ROOT" || vfail "no repository root"
 command -v python3 >/dev/null 2>&1 || vfail "python3 is required to read the rendered JSON"
 
 s="$(mktemp -d "${TMPDIR:-/tmp}/mdb-harden.XXXXXX")"; add_cleanup "rm -rf '$s'"
-rsync -a --exclude /.git --exclude /backups --exclude /secrets --exclude /certs \
+rsync -a --exclude /.git --exclude /run --exclude /backups --exclude /secrets --exclude /certs \
     --exclude /build --exclude /.env --exclude /.env.prod "$MDB_ROOT/" "$s/" \
     || vfail "could not copy the checkout"
 cp "$MDB_ROOT/.env.example" "$s/.env"

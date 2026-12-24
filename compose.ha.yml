@@ -58,7 +58,7 @@ x-etcd: &etcd
   healthcheck:
     test: ["CMD", "etcdctl", "endpoint", "health"]
     interval: 5s
-    timeout: 3s
+    timeout: 30s
     retries: 12
 
 x-patroni: &patroni
@@ -110,7 +110,7 @@ x-patroni: &patroni
     # leadership would mark two of three nodes unhealthy by design.
     test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8008/health || exit 1"]
     interval: 5s
-    timeout: 3s
+    timeout: 30s
     # The window is generous because /health answers 503 until the node is a
     # running member, and a replica is not one until it has finished cloning the
     # leader with pg_basebackup. On a two-core CI runner bootstrapping three
@@ -231,7 +231,7 @@ services:
     healthcheck:
       test: ["CMD-SHELL", "haproxy -c -f /usr/local/etc/haproxy/haproxy.cfg || exit 1"]
       interval: 10s
-      timeout: 5s
+      timeout: 30s
       retries: 6
 
   # ---------------------------------------------------------------------------

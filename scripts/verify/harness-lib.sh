@@ -42,6 +42,61 @@ with_timeout() {
     return "$rc"
 }
 
+# When a process started, the same text for as long as it lives; empty when it
+# is gone (or ps is not allowed here).
+process_start() { LC_ALL=C ps -o lstart= -p "$1" 2>/dev/null | sed 's/[[:space:]]*$//'; }
+
+# sweep_dead_checks DIR: remove what the checks of a killed run left. Each check
+# keeps a record DIR/<pid> while it runs (lib.sh, live_note): when it started, its
+# test projects and its scratch trees. A record whose process is gone, or is
+# another process by now, belongs to a check that never cleaned up: the machine
+# restarted, or its terminal's app killed it. Only test names are touched.
+sweep_dead_checks() {
+    local dir="$1" f pid started kind name swept=0 left
+    [[ -d "$dir" ]] || return 0
+    # Where ps answers nothing every check would look dead: leave them all.
+    [[ -n "$(process_start "$$")" ]] || return 0
+    # And where the runtime does not answer, nothing can be removed.
+    mdb_ctr ps -q >/dev/null 2>&1 || return 0
+    for f in "$dir"/*; do
+        pid="${f##*/}"
+        [[ -f "$f" && "$pid" =~ ^[0-9]+$ ]] || continue
+        started="$(sed -n 's/^start //p' "$f")"
+        [[ -n "$started" && "$(process_start "$pid")" != "$started" ]] || continue
+        left=0
+        while read -r kind name; do
+            case "$kind" in
+                project)
+                    [[ "$name" =~ ^(mdbverify|mdbscratch)[A-Za-z0-9]+$ ]] || continue
+                    _sweep_named "label=com.docker.compose.project=$name" "" || left=1 ;;
+                dir)
+                    # shellcheck disable=SC2115  # the pattern below pins the path
+                    [[ "$name" =~ /mdb-scratch(-home)?\.[A-Za-z0-9]+$ && -d "$name" ]] && rm -rf "$name" ;;
+            esac
+        done < "$f"
+        # A check's own containers, volumes and networks end in its pid.
+        _sweep_named "name=mdb-verify-" "^mdb-verify-.*-$pid\$" || left=1
+        if (( left )); then
+            printf 'could not remove everything check %s of a killed run left; the next run tries again\n' "$pid"
+            continue
+        fi
+        rm -f "$f"
+        swept=$(( swept + 1 ))
+    done
+    (( swept == 0 )) || printf 'removed what %d check(s) of a killed run left behind\n' "$swept"
+}
+
+# _sweep_named FILTER REGEX: containers first, then volumes and networks.
+# Fails when any of them is still there.
+_sweep_named() {
+    local filter="$1" re="${2:-.}" n
+    for n in $(mdb_ctr ps -a --filter "$filter" --format '{{.Names}}' 2>/dev/null | grep -E "$re"); do mdb_ctr rm -f -v "$n" >/dev/null 2>&1 || true; done
+    for n in $(mdb_ctr volume ls --filter "$filter" --format '{{.Name}}' 2>/dev/null | grep -E "$re"); do mdb_ctr volume rm -f "$n" >/dev/null 2>&1 || true; done
+    for n in $(mdb_ctr network ls --filter "$filter" --format '{{.Name}}' 2>/dev/null | grep -E "$re"); do mdb_ctr network rm "$n" >/dev/null 2>&1 || true; done
+    ! { mdb_ctr ps -a --filter "$filter" --format '{{.Names}}'
+        mdb_ctr volume ls --filter "$filter" --format '{{.Name}}'
+        mdb_ctr network ls --filter "$filter" --format '{{.Name}}'; } 2>/dev/null | grep -qE "$re"
+}
 
 # verify_build_dbpantry ROOT OUT: build the dbpantry binary from ROOT's src/
 # into OUT. The kit first (design.md D-85), so the binary embeds the scripts as
