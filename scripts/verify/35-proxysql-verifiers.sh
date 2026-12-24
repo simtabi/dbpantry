@@ -47,7 +47,16 @@ scratch_run ./scripts/new-project --name "$proj" --engine "$engine" </dev/null >
     || vfail "could not provision a project to test with"
 
 # The pooler mirrors on start, so it has to see a user created after it booted.
-scratch_call mdb_compose restart "${engine}-pooler" >/dev/null 2>&1
+# It says "mirrored" once per start, last, when it is serving; the log keeps the
+# line from the first start, so only one more than before means it is back.
+mirror_count() {
+    local log
+    log="$(scratch_call mdb_compose logs "${engine}-pooler" 2>/dev/null)" || return 1
+    grep -c 'proxysql: mirrored' <<<"$log" || true
+}
+before="$(mirror_count)" || vfail "could not read the ${engine}-pooler log"
+out="$(scratch_call mdb_compose restart "${engine}-pooler" 2>&1)" \
+    || vfail "could not restart ${engine}-pooler: $out"
 # In a SUBSHELL, because wait_ready exits through vfail on timeout and would
 # take the whole check with it before the log dump below ever ran. The subshell
 # contains the exit; its FAIL line still prints, and the dump follows it.
@@ -55,9 +64,9 @@ scratch_call mdb_compose restart "${engine}-pooler" >/dev/null 2>&1
 # pipefail fails whenever grep exits on its match before logs has finished
 # writing (SIGPIPE), which on a slower runner is most of the time.
 pooler_mirrored() {
-    local log
-    log="$(scratch_call mdb_compose logs "${engine}-pooler" 2>/dev/null)" || return 1
-    [[ "$log" == *mirrored* ]]
+    local now
+    now="$(mirror_count)" || return 1
+    (( now > before ))
 }
 if ! ( wait_ready 120 "the pooler to finish mirroring" pooler_mirrored ); then
     # The timeout names a wait, not a cause. The pooler's own log distinguishes
@@ -84,7 +93,7 @@ proxy_admin() {
 got="$(mdb_ctr run --rm --network "${SCRATCH_PROJECT}_net" \
     -e MYSQL_PWD="$app_pw" --entrypoint mysql "$img" \
     -h "${engine}-pooler" -P 6033 -u "${proj}_user" --protocol=TCP -N -B \
-    -e "SELECT 42" "$proj" 2>/dev/null | tr -d ' \r')"
+    -e "SELECT 42" "$proj" 2>&1 | tr -d ' \r')" || true
 [[ "$got" == "42" ]] || vfail "query through the pooler returned '$got', expected 42"
 vinfo "application user authenticated through ProxySQL"
 
