@@ -84,6 +84,31 @@ env -i PATH="$PATH" HOME="$HOME" TMPDIR="${TMPDIR:-/tmp}" MDB_RUNTIME="${MDB_RUN
 mdb_ctr volume inspect "mdb-verify-sweep-$dead" >/dev/null 2>&1 && vfail "run.sh said '$(grep removed "$tmp/out")' and removed nothing"
 grep -Eq 'snapshot lines: [1-9]' "$tmp/out" || vfail "run.sh gives the checks an empty image list"
 
+# A forced removal can leave Docker listing a container with no name and no
+# object behind it, still attached to its network (2026-12-23). The network has
+# to go anyway, and the listing alone must not keep the record for ever.
+printf 'start Thu Jan  1 00:00:00 1970\nproject %s\n' "$proj" > "$tmp/live/$dead"
+: > "$tmp/calls"; rm -f "$tmp/freed" "$tmp/netgone"
+(
+    # shellcheck disable=SC2317  # called by the sweep
+    mdb_ctr() {
+        printf '%s\n' "$*" >> "$tmp/calls"
+        case "$1 ${2:-}" in
+            "ps -a") [[ "$*" == *"project=$proj"* ]] && if [[ "$*" == *'{{.ID}}'* ]]; then printf 'feedc0de \n'; else echo; fi ;;
+            "container inspect") return 1 ;;
+            "network ls") [[ "$*" == *"project=$proj"* && ! -e "$tmp/netgone" ]] && printf '%s\n' "${proj}_net" ;;
+            "network inspect") printf '%s\n' "$proj-pg-1" ;;
+            "network disconnect") [[ "$*" == "network disconnect -f ${proj}_net $proj-pg-1" ]] && touch "$tmp/freed" ;;
+            "network rm") [[ -e "$tmp/freed" ]] && touch "$tmp/netgone" ;;
+        esac
+        return 0
+    }
+    sweep_dead_checks "$tmp/live"
+) > "$tmp/out" 2>&1 || true
+[[ -e "$tmp/netgone" ]] || vfail "a network held by a container Docker no longer has was not removed: $(tr '\n' ';' < "$tmp/calls")"
+grep -q '^rm -f -v feedc0de' "$tmp/calls" || vfail "a container listed without a name was not removed by its id"
+[[ ! -e "$tmp/live/$dead" ]] || vfail "a listing with no container behind it keeps the record for ever"
+
 # With no answer from the runtime nothing is known to be gone: keep the record.
 printf 'start Thu Jan  1 00:00:00 1970\n' > "$tmp/live/$dead"
 ( mdb_ctr() { return 1; }; sweep_dead_checks "$tmp/live" ) > "$tmp/out" 2>&1 || true

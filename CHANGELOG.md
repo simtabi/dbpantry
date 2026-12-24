@@ -474,6 +474,13 @@ waiving them.
   maintained menu. Each still runs through `MDB_<ENGINE>_BASE_IMAGE`, unsupported.
 
 ### Fixed
+- **`dbpantry certs untrust` on macOS also removes the trust settings.** It removed the certificate only, so
+  importing it again later found it already trusted. On Debian without the `ca-certificates` package,
+  `certs trust` now says no trust store was found instead of copying the certificate and failing halfway.
+  Trusting and untrusting is now tested on real Debian and Oracle Linux stores (checks 92 and 157, design.md D-146).
+- **`dbpantry up` names `python3` when it is missing**, instead of blaming an exhausted address space (check 83).
+- **`make verify` removes a killed run's networks** even when Docker still lists containers on them that no
+  longer exist (check 156).
 - **`make verify` no longer waits for ever on a lane that died.** A lane killed before it wrote its
   check's verdict (out of memory, a signal, a full TMPDIR) left the run waiting, because the budget bounds
   only checks not yet started. Such a check now fails as "no verdict": what is left of its lane gets a

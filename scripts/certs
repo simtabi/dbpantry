@@ -175,7 +175,8 @@ trust_macos() {
             security add-trusted-cert -r trustRoot -p ssl -k "$kc" "$WEB_DIR/root.crt"
         fi
     else
-        security delete-certificate -Z "$fp" "$kc" 2>/dev/null \
+        # -t: the trust settings live apart from the certificate and outlive it.
+        security delete-certificate -t -Z "$fp" "$kc" 2>/dev/null \
             && printf 'removed from the login keychain\n' || printf 'not in the login keychain\n'
     fi
 }
@@ -184,7 +185,10 @@ trust_linux() {
     # system, a scratch tree in check 92 (or a chroot).
     local name dst="" sys="${MDB_TRUST_SYSROOT:-}"
     name="dbpantry-$(web_project)-web-ca"
-    if [[ -d "$sys/usr/local/share/ca-certificates" ]]; then
+    # Debian has the directory without the ca-certificates package too, and the
+    # tool is in /usr/sbin, which is not on every user's PATH.
+    if [[ -d "$sys/usr/local/share/ca-certificates" ]] \
+       && PATH="$PATH:$sys/usr/sbin" command -v update-ca-certificates >/dev/null; then
         dst="$sys/usr/local/share/ca-certificates/$name.crt"
         if [[ "$TRUST" == add ]]; then sudo cp "$WEB_DIR/root.crt" "$dst"; else sudo rm -f "$dst"; fi
         sudo update-ca-certificates >/dev/null

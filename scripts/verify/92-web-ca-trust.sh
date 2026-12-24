@@ -68,7 +68,7 @@ out="$(trust Darwin trust STUB_HAVE="$fp")"
 calls | grep -q 'add-trusted-cert' && vfail "macOS: a second trust added the root again"
 [[ "$out" == *"already in the login keychain"* ]] || vfail "macOS: a second trust did not say it was already trusted: $out"
 trust Darwin untrust >/dev/null
-calls | grep -qxF "security delete-certificate -Z $fp $kc" || vfail "macOS: untrust did not delete by fingerprint: $(calls)"
+calls | grep -qxF "security delete-certificate -t -Z $fp $kc" || vfail "macOS: untrust did not delete the certificate and its trust settings (-t) by fingerprint: $(calls)"
 vinfo "macOS: added to the login keychain as a trusted TLS root once, removed by fingerprint"
 
 # --- Linux, Debian family, with a browser NSS database ------------------------------
@@ -99,6 +99,16 @@ if out="$(trust Linux trust MDB_TRUST_SYSROOT="$tmp/sys-none")"; then
 fi
 [[ "$out" == *"no system trust store found"* ]] || vfail "no store: the failure does not say why: $out"
 
+# --- Debian without the ca-certificates package: the directory exists, the tool does not --
+sys="$tmp/sys-bare"; mkdir -p "$sys/usr/local/share/ca-certificates"
+mv "$stubs/update-ca-certificates" "$tmp/held"
+if out="$(trust Linux trust MDB_TRUST_SYSROOT="$sys")"; then
+    vfail "Debian without update-ca-certificates reported success: $out"
+fi
+calls | grep -q '^sudo' && vfail "Debian without update-ca-certificates: the root was copied into a store nothing rebuilds: $(calls | tr '\n' ';')"
+[[ "$out" == *"no system trust store found"* ]] || vfail "Debian without update-ca-certificates: the failure does not say why: $out"
+mv "$tmp/held" "$stubs/update-ca-certificates"
+
 # --- WSL: the Windows user store ------------------------------------------------------
 trust Linux trust STUB_R="6.6.36-microsoft-standard-WSL2" >/dev/null
 calls | grep -qxF 'certutil.exe -user -addstore Root C:\dbp\root.crt' \
@@ -119,5 +129,5 @@ done
 trust Darwin trust >/dev/null
 calls | grep -qE '\.key( |$)' && vfail "a key file was passed to a trust tool: $(calls)"
 scenarios="$(grep -c . "$tmp/scenarios")"
-(( scenarios >= 11 )) || vfail "only $scenarios trust scenarios ran"
+(( scenarios >= 12 )) || vfail "only $scenarios trust scenarios ran"
 vinfo "$scenarios scenarios: no key is ever handed to a trust store"
