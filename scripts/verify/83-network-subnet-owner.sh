@@ -91,6 +91,7 @@ vinfo "an overlapping fixture subnet is refused, not moved"
 # fresh FreeBSD, 2026-12-24) was told its address space was exhausted.
 mkdir "$tmp/nopy"
 for t in bash env sed grep awk sort tr head cat dirname basename mktemp uname; do ln -s "$(command -v "$t")" "$tmp/nopy/$t"; done
+# shellcheck disable=SC2016  # expanded by the inner bash
 if out="$(env -i PATH="$tmp/nopy" HOME="$HOME" TMPDIR="$tmp" MDB_RT_ROOT="$tmp/root" bash -c '
         . "$1/scripts/runtime-lib.sh"; . "$1/scripts/network-lib.sh"
         mdb_runtime_init() { return 0; }
