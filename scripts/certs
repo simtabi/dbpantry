@@ -10,6 +10,8 @@
 # Usage: scripts/certs [--renew]
 #        scripts/certs --client NAME [--out DIR] [--renew]
 #        scripts/certs --trust | --untrust   (the web CA, in this OS's trust store)
+#        scripts/certs --list                (every dbpantry web CA this machine trusts)
+#        scripts/certs --prune [--yes]       (remove those that are not this home's)
 #
 # Client certificates (design.md D-74), for mutual TLS (MDB_MTLS=true):
 #   - the pooler's own, certs/pooler/client.{crt,key}, CN=pgbouncer, which
@@ -34,6 +36,7 @@ HEAL=0
 CLIENT=""
 OUT=""
 TRUST=""
+YES=0
 while (( $# )); do
     case "$1" in
         --renew) RENEW=1; shift ;;
@@ -42,6 +45,9 @@ while (( $# )); do
         --out) OUT="${2:?--out needs a directory}"; shift 2 ;;
         --trust) TRUST=add; shift ;;
         --untrust) TRUST=remove; shift ;;
+        --list) TRUST=list; shift ;;
+        --prune) TRUST=prune; shift ;;
+        --yes) YES=1; shift ;;
         *) printf 'certs: unknown argument %s\n' "$1" >&2; exit 2 ;;
     esac
 done
@@ -57,12 +63,18 @@ EXTRA_SANS="$(get MDB_EXTRA_SANS)"
 
 command -v openssl >/dev/null 2>&1 || { printf 'openssl is required\n' >&2; exit 1; }
 
-mkdir -p "$CERT_DIR"
+# Listing and pruning read this machine's store, and create nothing in the home.
+READ_ONLY=0
+case "$TRUST" in list|prune) READ_ONLY=1 ;; esac
+
+(( READ_ONLY )) || mkdir -p "$CERT_DIR"
 
 # -----------------------------------------------------------------------------
 # The CA, created once.
 # -----------------------------------------------------------------------------
-if [[ ! -s "$CERT_DIR/ca.crt" ]]; then
+if (( READ_ONLY )); then
+    :
+elif [[ ! -s "$CERT_DIR/ca.crt" ]]; then
     printf 'creating the toolkit CA\n'
     openssl req -x509 -newkey rsa:4096 -nodes \
         -days 3650 \
@@ -142,7 +154,7 @@ web_ca() {
     fi
     return 0
 }
-if [[ -z "$CLIENT" ]]; then
+if [[ -z "$CLIENT" ]] && (( ! READ_ONLY )); then
     web_ca
 fi
 
@@ -155,6 +167,125 @@ fi
 # dialog, Linux sudo) -- this script never sees a password.
 # -----------------------------------------------------------------------------
 web_fp() { openssl x509 -in "$WEB_DIR/root.crt" -noout -fingerprint -sha1 | sed 's/.*=//; s/://g'; }
+# trusted_macos -- "FINGERPRINT<TAB>NAME" for each dbpantry web CA in the login
+# keychain; the other two functions do the same for their platform's store.
+# The name is read from the certificate itself, in full: a certificate that
+# only mentions dbpantry, or anyone else's, is never listed, so never removed.
+web_ca_line() { # reads a PEM certificate on stdin
+    local pem subject name
+    pem="$(cat)"
+    subject="$(openssl x509 -noout -subject -nameopt multiline <<<"$pem" 2>/dev/null)" || return 0
+    name="$(sed -n 's/^ *commonName *= //p' <<<"$subject")"
+    grep -q '^ *organizationName *= Simtabi LLC$' <<<"$subject" || return 0
+    grep -q '^ *organizationalUnitName *= dbpantry$' <<<"$subject" || return 0
+    [[ "$name" =~ ^dbpantry\ local\ web\ CA\ \([^\(\)]+\)$ ]] || return 0
+    printf '%s\t%s\n' "$(openssl x509 -noout -fingerprint -sha1 <<<"$pem" | sed 's/.*=//; s/://g')" "$name"
+}
+trusted_macos() {
+    local line pem="" all
+    all="$(security find-certificate -a -c 'dbpantry local web CA' -p "$HOME/Library/Keychains/login.keychain-db" 2>/dev/null)" || true
+    while IFS= read -r line; do
+        pem="$pem$line"$'\n'
+        [[ "$line" == *"END CERTIFICATE"* ]] || continue
+        web_ca_line <<<"$pem"
+        pem=""
+    done <<<"$all"
+}
+trusted_linux() {
+    local f nick sys="${MDB_TRUST_SYSROOT:-}"
+    for f in "$sys"/usr/local/share/ca-certificates/dbpantry-*-web-ca.crt \
+             "$sys"/etc/pki/ca-trust/source/anchors/dbpantry-*-web-ca.crt; do
+        [[ -f "$f" ]] && web_ca_line <"$f"
+    done
+    if command -v certutil >/dev/null 2>&1 && [[ -d "$HOME/.pki/nssdb" ]]; then
+        while IFS= read -r nick; do
+            [[ -n "$nick" ]] && certutil -d "sql:$HOME/.pki/nssdb" -L -n "$nick" -a 2>/dev/null | web_ca_line
+        done <<<"$(nss_names)"
+    fi
+    return 0
+}
+nss_names() { certutil -d "sql:$HOME/.pki/nssdb" -L 2>/dev/null | grep -oE '^dbpantry-[A-Za-z0-9_.-]+-web-ca' || true; }
+trusted_wsl() {
+    # PowerShell, not certutil.exe -store: certutil's labels are translated.
+    # shellcheck disable=SC2016  # expanded by PowerShell
+    powershell.exe -NoProfile -Command 'Get-ChildItem Cert:\CurrentUser\Root | ForEach-Object { if ($_.Subject -match "^CN=(dbpantry local web CA \([^()]+\)), OU=dbpantry, O=Simtabi LLC$") { $_.Thumbprint + [char]9 + $Matches[1] } }' \
+        | tr -d '\r'
+}
+# untrust_one FINGERPRINT -- remove that certificate, and no other.
+untrust_macos() { security delete-certificate -t -Z "$1" "$HOME/Library/Keychains/login.keychain-db" >/dev/null; }
+untrust_wsl() { certutil.exe -user -delstore Root "$1" >/dev/null; }
+untrust_linux() {
+    local f nick sys="${MDB_TRUST_SYSROOT:-}"
+    for f in "$sys"/usr/local/share/ca-certificates/dbpantry-*-web-ca.crt \
+             "$sys"/etc/pki/ca-trust/source/anchors/dbpantry-*-web-ca.crt; do
+        [[ -f "$f" && "$(web_ca_line <"$f" | cut -f1)" == "$1" ]] || continue
+        can_sudo || return 1
+        sudo rm -f "$f"
+        case "$f" in
+            */ca-certificates/*) sudo update-ca-certificates >/dev/null ;;
+            *) sudo update-ca-trust ;;
+        esac
+    done
+    if command -v certutil >/dev/null 2>&1 && [[ -d "$HOME/.pki/nssdb" ]]; then
+        while IFS= read -r nick; do
+            [[ -n "$nick" ]] || continue
+            [[ "$(certutil -d "sql:$HOME/.pki/nssdb" -L -n "$nick" -a 2>/dev/null | web_ca_line | cut -f1)" == "$1" ]] || continue
+            certutil -d "sql:$HOME/.pki/nssdb" -D -n "$nick"
+        done <<<"$(nss_names)"
+    fi
+}
+# can_sudo -- a dashboard job has no terminal to ask for a password on, so say
+# what to run instead of waiting for an answer nobody can type.
+can_sudo() {
+    [[ -t 0 || -t 2 ]] && return 0
+    sudo -n true 2>/dev/null && return 0
+    local verb=prune
+    [[ "$TRUST" == add ]] && verb=trust
+    [[ "$TRUST" == remove ]] && verb=untrust
+    printf 'changing the system trust store needs your sudo password, and there is no terminal to ask on; run this in one: dbpantry certs %s\n' "$verb" >&2
+    return 1
+}
+web_list_or_prune() {
+    local platform="$1" here="" all fp name old=() left failed=0 answer
+    [[ -s "$WEB_DIR/root.crt" ]] && here="$(web_fp)"
+    all="$("trusted_$platform" | sort -u)" || { printf 'could not read the trust store\n' >&2; return 1; }
+    if [[ -z "$all" ]]; then
+        printf 'this machine trusts no dbpantry web CA\n'
+        return 0
+    fi
+    printf 'dbpantry web CAs this machine trusts:\n'
+    while IFS=$'\t' read -r fp name; do
+        if [[ "$fp" == "$here" ]]; then
+            printf '  %s  %s  (this home)\n' "$fp" "$name"
+        else
+            printf '  %s  %s  (not this home)\n' "$fp" "$name"
+            old+=("$fp")
+        fi
+    done <<<"$all"
+    [[ "$TRUST" == prune ]] || return 0
+    if (( ${#old[@]} == 0 )); then
+        printf 'nothing to remove\n'
+        return 0
+    fi
+    printf 'Removing the %s not of this home. If another dbpantry home on this machine still uses one,\n' "${#old[@]}"
+    printf 'its pages show a warning until you run dbpantry certs trust there.\n'
+    if (( ! YES )); then
+        printf 'Type PRUNE to continue: '
+        read -r answer || answer=""
+        [[ "$answer" == PRUNE ]] || { printf '\nconfirmation did not match; nothing was removed\n' >&2; return 1; }
+    fi
+    for fp in "${old[@]}"; do "untrust_$platform" "$fp" || failed=1; done
+    # Read back: a dialog the user cancels is not a removal.
+    left="$("trusted_$platform")" || failed=1
+    for fp in "${old[@]}"; do
+        if grep -q "^$fp" <<<"$left"; then
+            printf '  %s  still trusted\n' "$fp" >&2; failed=1
+        else
+            printf '  %s  removed\n' "$fp"
+        fi
+    done
+    return "$failed"
+}
 web_platform() {
     case "$(uname -s)" in
         Darwin) printf macos ;;
@@ -176,8 +307,14 @@ trust_macos() {
         fi
     else
         # -t: the trust settings live apart from the certificate and outlive it.
-        security delete-certificate -t -Z "$fp" "$kc" 2>/dev/null \
-            && printf 'removed from the login keychain\n' || printf 'not in the login keychain\n'
+        if security delete-certificate -t -Z "$fp" "$kc" 2>/dev/null; then
+            printf 'removed from the login keychain\n'
+        elif grep -qi "SHA-1 hash: $fp" <<<"$(security find-certificate -a -Z "$kc" 2>/dev/null)"; then
+            printf 'still in the login keychain: macOS did not remove it (was its dialog cancelled?)\n' >&2
+            return 1
+        else
+            printf 'not in the login keychain\n'
+        fi
     fi
 }
 trust_linux() {
@@ -190,10 +327,12 @@ trust_linux() {
     if [[ -d "$sys/usr/local/share/ca-certificates" ]] \
        && PATH="$PATH:$sys/usr/sbin" command -v update-ca-certificates >/dev/null; then
         dst="$sys/usr/local/share/ca-certificates/$name.crt"
+        can_sudo || return 1
         if [[ "$TRUST" == add ]]; then sudo cp "$WEB_DIR/root.crt" "$dst"; else sudo rm -f "$dst"; fi
         sudo update-ca-certificates >/dev/null
     elif [[ -d "$sys/etc/pki/ca-trust/source/anchors" ]]; then
         dst="$sys/etc/pki/ca-trust/source/anchors/$name.crt"
+        can_sudo || return 1
         if [[ "$TRUST" == add ]]; then sudo cp "$WEB_DIR/root.crt" "$dst"; else sudo rm -f "$dst"; fi
         sudo update-ca-trust
     else
@@ -222,6 +361,12 @@ trust_wsl() {
         certutil.exe -user -delstore Root "$(web_fp)" >/dev/null && printf 'removed from the Windows user Root store\n'
     fi
 }
+if (( READ_ONLY )); then
+    platform="$(web_platform)"
+    [[ "$platform" != other ]] || { printf 'this system has no supported trust store\n' >&2; exit 1; }
+    web_list_or_prune "$platform"
+    exit $?
+fi
 if [[ -n "$TRUST" ]]; then
     printf 'web CA: %s\n' "${WEB_DIR#"$MDB_HOME"/}/root.crt"
     case "$(web_platform)" in

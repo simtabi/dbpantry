@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# verify: certs --trust makes a real Debian and a real Oracle Linux trust store accept the UIs' certificates, for their names only, and --untrust takes it back
+# verify: certs --trust makes a real Debian and a real Oracle Linux trust store accept the UIs' certificates, for their names only, --untrust takes it back, and --prune removes only another home's
 # tags: security
 # phase: 1
 
@@ -17,7 +17,7 @@ cd "$MDB_ROOT" || exit 1
 inner='
 set -euo pipefail
 mkdir -p /tmp/bin /tmp/home; cp /src/.env.example /tmp/home/.env; cd /tmp
-printf "#!/bin/sh\nexec \"\$@\"\n" > /tmp/bin/sudo; chmod +x /tmp/bin/sudo
+printf "#!/bin/sh\n[ \"\$1\" = -n ] && shift\nexec \"\$@\"\n" > /tmp/bin/sudo; chmod +x /tmp/bin/sudo
 export PATH="/tmp/bin:$PATH" MDB_HOME=/tmp/home
 certs() { bash /src/scripts/certs "$@" > /tmp/out 2>&1 || { echo "certs $* failed:"; tail -5 /tmp/out; exit 1; }; }
 certs
@@ -38,6 +38,14 @@ accepts adminer.db.localhost 8443 || { echo "refused after trust"; exit 1; }
 accepts bank.example.com 8444 && { echo "a name outside the constraints was accepted"; exit 1; }
 certs --untrust
 accepts adminer.db.localhost 8443 && { echo "still accepted after untrust"; exit 1; }
+# certs --prune (D-147): a CA another home left behind goes, this home keeps its own.
+certs --trust
+mkdir -p /tmp/old; sed "s/^COMPOSE_PROJECT_NAME=.*//" /src/.env.example > /tmp/old/.env; echo COMPOSE_PROJECT_NAME=olddemo >> /tmp/old/.env
+MDB_HOME=/tmp/old certs; MDB_HOME=/tmp/old certs --trust
+certs --list; grep -q "(olddemo)  (not this home)" /tmp/out || { echo "list misses the old CA:"; cat /tmp/out; exit 1; }
+certs --prune --yes
+certs --list; grep -q olddemo /tmp/out && { echo "the old CA is still trusted"; exit 1; }
+accepts adminer.db.localhost 8443 || { echo "prune removed this home CA too"; exit 1; }
 . /etc/os-release; echo "ok: $PRETTY_NAME"
 '
 prefix="$(mdb_image_prefix)"
@@ -50,7 +58,7 @@ for img in "$prefix/dbpantry-pg:17" "$prefix/dbpantry-mysql:8.4"; do
     out="$(mdb_ctr run --rm --name "$name" --user 0 --network none -v "$MDB_ROOT:/src:ro" \
         --entrypoint bash "$img" -c "$inner" 2>&1)" || vfail "$engine: $out"
     [[ "$out" == *"ok: "* ]] || vfail "$engine: the container ended without a verdict: $out"
-    vinfo "${out##*ok: }: accepted after trust, for its own names only, refused after untrust"
+    vinfo "${out##*ok: }: accepted after trust, for its own names only, refused after untrust; prune removed only the old CA"
     seen=$(( seen + 1 ))
 done
 (( seen == 2 )) || vfail "only $seen stores were tested"

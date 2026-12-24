@@ -5,7 +5,7 @@
 </div></div></div>
 <div class="page-body"><div class="container-xl">
   <div class="row row-cards">
-    <div class="col-lg-6" id="security">{{template "area-card" (areaCard . "security" "Security" "Certificates and passwords. Rotating restarts the poolers that mirror credentials.")}}</div>
+    <div class="col-lg-6" id="security">{{template "area-card" (areaCard . "security" "Security" "Certificates and passwords. The browser certificate is trusted on the machine this dashboard runs on, which may ask for your password there. Rotating restarts the poolers that mirror credentials.")}}</div>
     <div class="col-lg-6" id="topology">{{template "area-card" (areaCard . "topology" "Topology" "Primary/replicas (Patroni), poolers and add-ons. Guide: /ha.")}}</div>
     <div class="col-lg-6" id="environments">{{template "area-card" (areaCard . "environments" "Environments" "Named instance homes by type (localdev, dev, test, qa, uat, trn, spt, stg, preprod, demo, sandbox, prod). Copy/migrate export then restore between homes.")}}</div>
     <div class="col-lg-6" id="health">{{template "area-card" (areaCard . "health" "Health" "The acceptance harness: the fast subset, or chosen checks.")}}</div>

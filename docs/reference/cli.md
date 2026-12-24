@@ -127,6 +127,7 @@ These follow the table dbpantry shares with mesobia (refactor plan §7). Codes 2
 | `ha status\|failover\|reinit` | `scripts/ha` | `ha-status`, `ha-failover`, `ha-reinit` |
 | `pooler sync ENGINE` | restarts the engine's pooler when it mirrors credentials at start (a rollout restart on Kubernetes) | none |
 | `certs init\|renew\|trust\|untrust` | `scripts/certs`, `scripts/certs-renew`, `scripts/certs --trust\|--untrust` | `certs`, `certs-renew`, `certs-trust`, `certs-untrust` |
+| `certs list`, `certs prune [--yes] [--confirm PRUNE]` | `scripts/certs --list\|--prune`: the dbpantry web CAs this machine trusts, and removing those that are not this home's | `certs-list`, `certs-prune` |
 | `secrets pull` | `scripts/secrets-pull`: fill `secrets/` from the references in `secrets.refs`; exit 3 when a store value differs from its file ([secret stores](../guides/secret-stores.md)) | `secrets-pull` |
 | `secrets rotate [--yes] [--confirm ROTATE] [--engine pg\|mysql\|mariadb]` | `scripts/rotate-secrets [--engine E]`, then `pooler sync` (only E's pooler with `--engine`) | `rotate-secrets` |
 | `images build [IMAGE…]`, `images scan [IMAGE]` | `scripts/build`, `scripts/scan` | `build`, `scan` |

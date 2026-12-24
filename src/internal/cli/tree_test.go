@@ -32,6 +32,8 @@ var wantTree = []string{
 	"backup verify",
 	"certs",
 	"certs init",
+	"certs list",
+	"certs prune",
 	"certs renew",
 	"certs trust",
 	"certs untrust",
