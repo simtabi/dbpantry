@@ -11,7 +11,7 @@ cd "$MDB_ROOT" || exit 1
 # A trap cannot run when the machine restarts or the app that owns the terminal
 # kills everything in it: 2026-12-23 left eight containers, eight volumes and
 # four networks, still using the CPU the next run needed.
-grep -q '^sweep_dead_checks' scripts/verify/run.sh || vfail "run.sh does not sweep what a killed run left"
+grep -Eq '^with_runtime sweep_dead_checks ' scripts/verify/run.sh || vfail "run.sh does not sweep what a killed run left"
 [[ -s "$MDB_ROOT/run/verify-live/$$" ]] || vfail "a check does not record itself in run/verify-live"
 
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/mdb-sweep.XXXXXX")"
@@ -44,4 +44,28 @@ grep -qx "mdb-verify-sweep-$alive" <<<"$vols" || vfail "the sweep removed a runn
 grep -qx "$keep" <<<"$vols" || vfail "the sweep removed a volume without a test name"
 [[ -d "$other" ]] || vfail "the sweep removed a directory that is not a scratch tree"
 grep -q '1 check' "$tmp/out" || vfail "the sweep does not say what it did: $(cat "$tmp/out")"
+
+# The same through run.sh, in a copy of the harness. Called directly the sweep
+# worked while run.sh had no mdb_ctr: it dropped the record and removed nothing
+# (2026-12-23). The image list it takes for the checks was empty for the same
+# reason, so an image reclaimed mid-run was never told from one never built.
+mkdir -p "$tmp/tree/scripts/verify" "$tmp/tree/run/verify-live"
+cp scripts/*.sh "$tmp/tree/scripts/"; cp -R scripts/runtimes "$tmp/tree/scripts/"
+cp scripts/verify/run.sh scripts/verify/harness-lib.sh "$tmp/tree/scripts/verify/"
+# shellcheck disable=SC2016  # expanded by the planted check
+printf '#!/usr/bin/env bash\n# verify: planted\n# tags: structure\n# phase: 1\necho "snapshot lines: $(grep -c . "$MDB_IMAGE_SNAPSHOT")"\n' > "$tmp/tree/scripts/verify/21-planted.sh"
+chmod +x "$tmp/tree/scripts/verify/21-planted.sh"
+mdb_ctr volume create "mdb-verify-sweep-$dead" >/dev/null
+printf 'start Thu Jan  1 00:00:00 1970\n' > "$tmp/tree/run/verify-live/$dead"
+# From a clean environment, as from a terminal: this check exports functions and
+# variables that would hide the defect.
+env -i PATH="$PATH" HOME="$HOME" TMPDIR="${TMPDIR:-/tmp}" MDB_RUNTIME="${MDB_RUNTIME:-}" DOCKER_HOST="${DOCKER_HOST:-}" \
+    NO_COLOR=1 VERIFY_BUDGET=0 bash "$tmp/tree/scripts/verify/run.sh" > "$tmp/out" 2>&1 || vfail "the planted run failed: $(cat "$tmp/out")"
+mdb_ctr volume inspect "mdb-verify-sweep-$dead" >/dev/null 2>&1 && vfail "run.sh said '$(grep removed "$tmp/out")' and removed nothing"
+grep -Eq 'snapshot lines: [1-9]' "$tmp/out" || vfail "run.sh gives the checks an empty image list"
+
+# With no answer from the runtime nothing is known to be gone: keep the record.
+printf 'start Thu Jan  1 00:00:00 1970\n' > "$tmp/live/$dead"
+( mdb_ctr() { return 1; }; sweep_dead_checks "$tmp/live" ) > "$tmp/out" 2>&1 || true
+[[ -e "$tmp/live/$dead" ]] || vfail "the sweep dropped a record while the runtime did not answer"
 vinfo "a dead check's leftovers are removed; a running check's, and anything without a test name, are not"

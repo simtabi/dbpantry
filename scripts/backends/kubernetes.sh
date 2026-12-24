@@ -66,9 +66,9 @@ _mdb_k8s_kubectl() {
     local ctx ns
     ctx="$(_mdb_k8s_ctx)" || return
     ns="$(_mdb_k8s_ns)"
-    # MDB_K8S_EXEC: for a caller that puts this in the background and stops it by
+    # _mdb_k8s_replace: for a caller that puts this in the background and stops it by
     # $!, which names the subshell; without exec kubectl outlives it (check 155).
-    ${MDB_K8S_EXEC:+exec} kubectl --context "$ctx" --namespace "$ns" "$@"
+    ${_mdb_k8s_replace:+exec} kubectl --context "$ctx" --namespace "$ns" "$@"
 }
 _mdb_k8s_helm() {
     local ctx ns
@@ -536,7 +536,7 @@ _mdb_be_kubernetes_forward() {
         ENG="$(printf '%s' "$svc" | tr '[:lower:]-' '[:upper:]_')"
         hp="$(_mdb_k8s_var "MDB_${ENG}_HOST_PORT")"
         printf 'dbpantry: %s on 127.0.0.1:%s\n' "$svc" "${hp:-$port}"
-        MDB_K8S_EXEC=1 _mdb_k8s_kubectl port-forward --address 127.0.0.1 "pod/$(_mdb_k8s_pod "$svc")" "${hp:-$port}:$port" >/dev/null &
+        _mdb_k8s_replace=1 _mdb_k8s_kubectl port-forward --address 127.0.0.1 "pod/$(_mdb_k8s_pod "$svc")" "${hp:-$port}:$port" >/dev/null &
         pids+=("$!")
     done < <(_mdb_be_kubernetes_running)
     (( ${#pids[@]} )) || { _mdb_rt_err "nothing is running to forward"; return 1; }

@@ -493,6 +493,8 @@ waiving them.
 - **A run that was killed is cleaned up by the next one.** No trap can run when the machine restarts or the terminal's
   app kills everything in it. Each check now records its test projects, and `make verify` starts by removing what
   the checks of a dead run left (check 156).
+- **A run knows which images it started with.** The list was always empty, so an image Docker reclaimed mid-run was
+  reported as never built instead of being rebuilt (check 156).
 - **Stopping a Kubernetes port-forward stops `kubectl`.** On macOS's own Bash the command left one `kubectl`
   running per engine, and so did three live checks (check 155).
 - **A busy host no longer reports a working service unhealthy.** Health probes had 3 or 5 seconds, which includes

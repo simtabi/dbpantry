@@ -192,9 +192,17 @@ skipped_names=()
 MDB_IMAGE_SNAPSHOT="$(mktemp "${TMPDIR:-/tmp}/mdb-verify-images.XXXXXX")"
 export MDB_IMAGE_SNAPSHOT
 trap 'rm -f "$MDB_IMAGE_SNAPSHOT"; [[ -n "${VERIFY_BIN_DIR:-}" ]] && rm -rf "$VERIFY_BIN_DIR"' EXIT
+# Run COMMAND with the runtime library loaded. In a subshell, so what the library
+# exports does not reach the checks, which load it themselves.
+with_runtime() (
+    [[ -f "$ROOT/scripts/runtime-lib.sh" ]] || exit 1
+    # shellcheck source=../runtime-lib.sh
+    . "$ROOT/scripts/runtime-lib.sh"
+    "$@"
+)
 # Leftovers of a run that was killed: they hold CPU, ports and subnets (check 156).
-sweep_dead_checks "$ROOT/run/verify-live"
-mdb_ctr images --format '{{.Repository}}:{{.Tag}}' > "$MDB_IMAGE_SNAPSHOT" 2>/dev/null || true
+with_runtime sweep_dead_checks "$ROOT/run/verify-live" || true
+with_runtime mdb_ctr images --format '{{.Repository}}:{{.Tag}}' 2>/dev/null | grep -v '<none>' > "$MDB_IMAGE_SNAPSHOT" || true
 
 # The width a check's description wraps to: the terminal's, at most 100 (the
 # CLI's own column), and 100 off a terminal.
@@ -527,7 +535,7 @@ if (( fail )); then
         reclaimed=0
         while IFS= read -r img; do
             [[ -n "$img" ]] || continue
-            mdb_ctr image inspect "$img" >/dev/null 2>&1 || reclaimed=$(( reclaimed + 1 ))
+            with_runtime mdb_ctr image inspect "$img" >/dev/null 2>&1 || reclaimed=$(( reclaimed + 1 ))
         done < "$MDB_IMAGE_SNAPSHOT"
         if (( reclaimed > 0 )); then
             printf '\n%s%d image(s) that existed when this run started are gone.%s\n' \
