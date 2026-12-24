@@ -565,7 +565,28 @@ this; a single-node Cassandra with RF=1 is a development setup, not a cluster.
 make self-update      # the toolkit itself; never touches project data
 ```
 
+It pulls the toolkit, lists the changes and rebuilds the engine images. If you
+update the checkout another way, such as `git pull`, run `make build` yourself:
+health checks and boot scripts are baked into the images, so an old image keeps
+the old ones. Then `make up` recreates what changed.
+
 Database version upgrades are [their own runbook](upgrade.md).
+
+## Disk space
+
+On Docker, the build cache is the first thing to clear: nothing running needs
+it, and the next build is slower because it starts again.
+
+```bash
+docker system df          # images, containers, volumes and build cache
+docker builder prune -a   # the build cache only
+```
+
+The cache and unused images belong to every project on the host, not only
+dbpantry, and an image you built yourself cannot be downloaded again.
+
+> **Never run `docker volume prune -a`.** After `make down` no container holds the
+> data volumes, so Docker counts your databases as unused and deletes them.
 
 ## When something breaks
 

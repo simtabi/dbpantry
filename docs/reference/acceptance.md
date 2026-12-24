@@ -138,23 +138,23 @@ existed. Recorded here so the harness's size is explained rather than assumed.
 
 ## A note on running the harness
 
-Every check has been observed green — individually or in a clean run. A full
-`make verify` completed on OrbStack on 2026-12-09: 136 passed, 0 failed and 5
-skipped (the Kubernetes checks below), 141 checks in 26m07s in 4 lanes. The last
-measured, the same day after check 142 was added, ran 142 checks in 29m27s: 137
-passed, 0 failed, 5 skipped. A run's length moves by several minutes with the
-machine's load, so the 1800s budget has little margin. Earlier
-full runs on the development machine did not complete, because Docker reclaimed
-images partway through a ~40 minute run: one run logged eight images present at
-build time and one at the end.
+Every check has been observed green, individually or in a clean run. The last
+full `make verify`, on OrbStack on 2026-12-24, ran 156 checks in 72m51s in 4
+lanes: 151 passed, 0 failed and 5 skipped (the Kubernetes checks below, which
+passed on their own the same day). Other projects were using the machine, whose
+load average reached 164 on 12 CPUs, so that run was given a larger budget
+(`VERIFY_BUDGET=5400`). On a quieter machine, 142 checks took 29m27s on
+2026-12-09, which leaves the default 1800s budget little margin.
 
-The harness now says so itself rather than leaving it to be worked out. It
-snapshots the image list at start, and a check whose image has since vanished
-reports a reclaim — "environment failure, not a build failure" — instead of the
-misleading "run: make build" that sent this project diagnosing builds which had
-already succeeded. The summary counts it once.
+Docker can reclaim unused images partway through a long run when the disk is
+short: one run logged eight images present at build time and one at the end.
 
-If a full run matters to you, free disk space first. CI's runners do not share
+The harness says so itself. It lists the images at the start, and a check whose
+image has since vanished rebuilds it; if that fails, it reports an environment
+failure rather than the misleading "run: make build". The summary counts the
+images that went missing (check 156).
+
+If a full run matters to you, free disk space first ([Disk space](../runbooks/operations.md#disk-space)). CI's runners do not share
 this limit.
 
 ### Bounds and progress
@@ -167,7 +167,6 @@ No step of a run can wait for ever, and none waits silently (design.md D-127):
 - **A stack that never turns healthy fails `compose up --wait`** after `MDB_WAIT_TIMEOUT` seconds (600 in the harness). `make up` itself sets no limit unless you set one.
 - **The dbpantry binary is built once per run** and shared, where each check that needed it used to build its own.
 - **Checks run in lanes, and a run has a budget** (design.md D-139). `VERIFY_JOBS` checks run at once (4 by default; `VERIFY_JOBS=1 make verify` runs them one by one). Their output is printed in numeric order as each finishes. A check that shares anything with another (the operator's stack, the checkout's files, the images, a fixed port) carries `# alone: <why>` under its `# phase:` line and runs first, with no other check beside it; check 141 fails a check that changes shared state without one. `VERIFY_JOBS` is 1 to 8, because a lane takes its ports and subnets from one of eight blocks. A whole run that reaches `VERIFY_BUDGET` seconds (1800) fails, even when every check passed: no check runs past what is left of the budget, and one that would start with none left is failed as not run. Ctrl-C, a TERM or closing the terminal stops every running check, in a lane or alone, waits for its cleanup, then exits 130 (check 152). If the run itself is killed, the next one starts by removing what its checks left (check 156). A check that fails while an earlier one still holds the output back is named at once, and a run writing to a file prints a progress line every `VERIFY_PROGRESS` seconds (60); the summary gives the host's load average at the start and end beside its CPU count (check 153). A lane that ends without writing its check's verdict (killed, out of memory, a full disk) fails that check as "no verdict" once its process group has been stopped (TERM, then KILL after `VERIFY_LOST_GRACE` seconds, 130), so the run still ends (design.md D-143, check 143). Lanes start the checks that took longest last run first (`run/verify-durations.tsv`, or `VERIFY_DURATIONS`; design.md D-141), so a slow check numbered late does not finish alone at the end.
-
 
 ### Kubernetes checks
 
