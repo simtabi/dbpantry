@@ -1029,6 +1029,13 @@ Not adopted: extending check 142 to pipes into `head`. Those producers print onc
 - **The dashboard runs the same commands** (`certs.list`, `certs.trust`, `certs.untrust`, `certs.prune`). They act on the machine it runs on. A job has no terminal, so on Linux a `sudo` that needs a password fails at once and names the command to run, instead of waiting for one.
 - Check 157 prunes a second home's CA from real Debian and Oracle Linux stores.
 
+**D-148: the harness holds its lanes back while the engine is slow (2026-12-25).** Overloaded runs kept leaving containers that Docker lists without a name and nothing can remove (D-146). OrbStack's log ties 8 of the 15 seen to load: each was started after `container prestart timed out, proceeding with start; old rootfs mount may be stale`. The log has nothing on the other 7. `docker ps` took up to five minutes then, and four lanes went on starting databases on top of it, so checks timed out one after another.
+
+- **While another check runs, no more start as long as listing containers takes over `VERIFY_ENGINE_SLOW` seconds** (5; 0 never waits). With every lane idle the next check always starts, so an engine that stays slow gets one check at a time and the run ends or reaches its budget. Only a timeout counts: an absent engine is the checks' to report.
+- **The engine is asked, not the host's load average.** At a load of 290 from other projects, `docker ps` still answered in 3s and checks passed.
+- **The summary says when lanes were held**, and names any container listed without a name with what clears it: a restart of the engine. The harness restarts nothing itself, since other projects' containers run there.
+- This makes the leftovers less likely; the fault is the engine's, and another project's load can still cause it. Check 159 proves the behaviour on a stub engine.
+
 ## 8. arm64 deliverability
 
 **Nothing in the spec is undeliverable on arm64.** The named unknown anticipated gaps that do not exist:

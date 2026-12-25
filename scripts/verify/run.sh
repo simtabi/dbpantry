@@ -44,6 +44,10 @@
 # (run/verify-durations.tsv by default, gitignored): "name<TAB>seconds" lines.
 # A check with no record keeps its numeric place ahead of the recorded ones.
 #
+# While other checks run, no more start as long as the container engine takes over
+# VERIFY_ENGINE_SLOW seconds (5; 0 never waits) to list its containers: piling
+# more on it only makes every check time out (design.md D-148, check 159).
+#
 # Until then a failed check is named at once, and output that is not a terminal
 # gets a progress line every VERIFY_PROGRESS seconds (60).
 #
@@ -242,6 +246,17 @@ BUDGET="${VERIFY_BUDGET:-1800}"
 RUN_STARTED=$SECONDS
 PROGRESS="${VERIFY_PROGRESS:-60}"
 [[ "$PROGRESS" =~ ^[1-9][0-9]*$ ]] || { printf '%sVERIFY_PROGRESS must be a number of seconds, 1 or more (got %s)%s\n' "$RED" "$PROGRESS" "$OFF" >&2; exit 1; }
+ENGINE_SLOW="${VERIFY_ENGINE_SLOW:-5}"
+[[ "$ENGINE_SLOW" =~ ^[0-9]+$ ]] || { printf '%sVERIFY_ENGINE_SLOW must be a number of seconds, 0 to never wait (got %s)%s\n' "$RED" "$ENGINE_SLOW" "$OFF" >&2; exit 1; }
+
+# Does the engine take longer than ENGINE_SLOW to list its containers? Only a
+# timeout counts: an engine that is absent or refuses is the checks' to report.
+engine_slow() {
+    local rc=0
+    (( ENGINE_SLOW > 0 )) || return 1
+    with_runtime with_timeout "$ENGINE_SLOW" mdb_ctr ps -q >/dev/null 2>&1 || rc=$?
+    (( rc == 124 ))
+}
 
 # The one-minute load average, whole; "?" where uptime gives none.
 host_load() { LC_ALL=C uptime 2>/dev/null | awk -F'load averages?: *' 'NF > 1 { printf "%d", $2; f = 1 } END { if (!f) printf "?" }'; }
@@ -411,12 +426,15 @@ elif (( ${#LANED[@]} > 0 )); then
                 '$1 == n && $2 ~ /^[0-9]+$/ { s = $2 } END { print (s == "" ? 999999 : s) }' "$DURATIONS")"
             printf '%s\t%s\n' "$secs" "$idx"
         done | sort -t$'\t' -k1,1nr -k2,2n)
-    total=${#LANED[@]}; next=0; shown=0
+    total=${#LANED[@]}; next=0; shown=0; held=0
+    lanes_busy() { local p; for p in "${lane_pid[@]}"; do [[ -z "$p" ]] || return 0; done; return 1; }
     for (( i = 0; i < JOBS; i++ )); do lane_pid[i]=""; lane_check[i]=""; done
     while (( shown < total )); do
         # Fill every free lane with the next check.
         for (( i = 0; i < JOBS && next < total; i++ )); do
             [[ -z "${lane_pid[i]}" ]] || continue
+            # Never with every lane idle: a check at a time still gets there.
+            if lanes_busy && engine_slow; then held=1; break; fi
             c="${QUEUE[next]}"; name="$(basename "$c" .sh)"
             limit="$(check_limit)"
             if ! on_backend "$c"; then
@@ -557,6 +575,17 @@ elapsed=$(( SECONDS - RUN_STARTED ))
 printf '\n%s%d check(s) in %dm%02ds, %d lane(s), host load %s at the start, %s at the end, %s CPUs%s\n' \
     "$DIM" "$ran" $(( elapsed / 60 )) $(( elapsed % 60 )) "$JOBS" "$LOAD_STARTED" "$(host_load)" \
     "$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo '?')" "$OFF"
+if (( ${held:-0} )); then
+    printf '%sthe container engine answered slowly (over %ss), so checks waited for it: a timeout above may be the host, not the code%s\n' \
+        "$YLW" "$ENGINE_SLOW" "$OFF"
+fi
+# Containers the engine lists with no name and nothing behind them, left by a
+# removal it lost under load. No command removes them (design.md D-146, D-148).
+lost="$(with_runtime with_timeout 30 mdb_ctr ps -a --format '{{.ID}}|{{.Names}}|{{.Image}}' 2>/dev/null | awk -F'|' 'NF == 3 && $2 == "" { printf " %s", $1 }' || true)"
+if [[ -n "$lost" ]]; then
+    printf '%s%d container(s) without a name are listed by the engine:%s. Only restarting it clears them%s\n' \
+        "$YLW" "$(wc -w <<<"$lost")" "$lost" "$OFF"
+fi
 over=0
 if (( BUDGET > 0 && elapsed >= BUDGET )); then
     over=1
