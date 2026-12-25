@@ -45,8 +45,9 @@
 # A check with no record keeps its numeric place ahead of the recorded ones.
 #
 # While other checks run, no more start as long as the container engine takes over
-# VERIFY_ENGINE_SLOW seconds (5; 0 never waits) to list its containers: piling
-# more on it only makes every check time out (design.md D-148, check 159).
+# VERIFY_ENGINE_SLOW seconds (5; 0 never waits) to list its containers, except
+# checks that only read files: piling more on it only makes every check time out
+# (design.md D-148, check 159).
 #
 # Until then a failed check is named at once, and output that is not a terminal
 # gets a progress line every VERIFY_PROGRESS seconds (60).
@@ -430,6 +431,8 @@ elif (( ${#LANED[@]} > 0 )); then
             printf '%s\t%s\n' "$secs" "$idx"
         done | sort -t$'\t' -k1,1nr -k2,2n)
     total=${#LANED[@]}; next=0; shown=0; held=0
+    # Tagged "structure", and none of the few of those that use the engine too.
+    files_only() { in_list structure "$(meta tags "$1")" && ! grep -qE '^(need_runtime|need_image|scratch_stack)' "$1"; }
     lanes_busy() { local p; for p in "${lane_pid[@]}"; do [[ -z "$p" ]] || return 0; done; return 1; }
     for (( i = 0; i < JOBS; i++ )); do lane_pid[i]=""; lane_check[i]=""; done
     while (( shown < total )); do
@@ -437,7 +440,15 @@ elif (( ${#LANED[@]} > 0 )); then
         for (( i = 0; i < JOBS && next < total; i++ )); do
             [[ -z "${lane_pid[i]}" ]] || continue
             # Never with every lane idle: a check at a time still gets there.
-            if lanes_busy && engine_slow; then held=1; break; fi
+            # One that only reads files does not wait: the first of those goes next.
+            if lanes_busy && ! files_only "${QUEUE[next]}" && engine_slow; then
+                held=1
+                for (( j = next + 1; j < total; j++ )); do files_only "${QUEUE[j]}" && break; done
+                (( j < total )) || break
+                c="${QUEUE[j]}"
+                for (( ; j > next; j-- )); do QUEUE[j]="${QUEUE[j-1]}"; done
+                QUEUE[next]="$c"
+            fi
             c="${QUEUE[next]}"; name="$(basename "$c" .sh)"
             limit="$(check_limit)"
             if ! on_backend "$c"; then
