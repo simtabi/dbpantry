@@ -34,7 +34,21 @@ done
 cat > "$stubs/security" <<'STUB'
 #!/usr/bin/env bash
 printf 'security %s\n' "$*" >> "$STUB_LOG"
-[[ "$1" == find-certificate && -n "${STUB_HAVE:-}" ]] && printf 'SHA-1 hash: %s\n' "$STUB_HAVE"
+# STUB_KC, when set, holds the keychain's state: "cert" once the certificate is
+# in it, "trusted" once its trust settings are too. As on macOS 27, a cancelled
+# dialog (STUB_CANCEL) leaves the certificate there with no trust settings.
+have="${STUB_HAVE:-}"
+[[ -n "${STUB_KC:-}" && -s "$STUB_KC" ]] && have="$STUB_FP"
+case "$1" in
+    find-certificate) [[ -n "$have" ]] && printf 'SHA-1 hash: %s\n' "$have" ;;
+    verify-cert) [[ -n "${STUB_HAVE:-}" ]] || grep -q trusted "${STUB_KC:-/dev/null}"; exit $? ;;
+    add-trusted-cert)
+        [[ -n "${STUB_KC:-}" ]] || exit 0
+        printf 'cert\n' > "$STUB_KC"
+        [[ -z "${STUB_CANCEL:-}" ]] || exit 1
+        printf 'trusted\n' > "$STUB_KC" ;;
+    delete-certificate) [[ -z "${STUB_KC:-}" ]] || : > "$STUB_KC" ;;
+esac
 exit 0
 STUB
 cat > "$stubs/uname" <<'STUB'
@@ -67,6 +81,16 @@ calls | grep -qxF "security add-trusted-cert -r trustRoot -p ssl -k $kc $root" \
 out="$(trust Darwin trust STUB_HAVE="$fp")"
 calls | grep -q 'add-trusted-cert' && vfail "macOS: a second trust added the root again"
 [[ "$out" == *"already in the login keychain"* ]] || vfail "macOS: a second trust did not say it was already trusted: $out"
+# A cancelled password dialog is a failure that leaves nothing behind, and a
+# certificate left in the keychain without trust (older versions did that) is
+# trusted by the next run instead of passing as "already" there (D-149).
+state="$tmp/keychain"; : > "$state"
+out="$(trust Darwin trust STUB_KC="$state" STUB_FP="$fp" STUB_CANCEL=1)" && vfail "macOS: a cancelled dialog reported success: $out"
+[[ ! -s "$state" ]] || vfail "macOS: a cancelled dialog left the root in the keychain, untrusted: $out"
+[[ "$out" == *"not trusted"* ]] || vfail "macOS: a cancelled dialog does not say the CA is not trusted: $out"
+printf 'cert\n' > "$state"
+out="$(trust Darwin trust STUB_KC="$state" STUB_FP="$fp")" || vfail "macOS: trusting a root left untrusted in the keychain failed: $out"
+grep -q trusted "$state" || vfail "macOS: a root in the keychain without trust passed as trusted: $out"
 trust Darwin untrust >/dev/null
 calls | grep -qxF "security delete-certificate -t -Z $fp $kc" || vfail "macOS: untrust did not delete the certificate and its trust settings (-t) by fingerprint: $(calls)"
 vinfo "macOS: added to the login keychain as a trusted TLS root once, removed by fingerprint"
@@ -129,5 +153,5 @@ done
 trust Darwin trust >/dev/null
 calls | grep -qE '\.key( |$)' && vfail "a key file was passed to a trust tool: $(calls)"
 scenarios="$(grep -c . "$tmp/scenarios")"
-(( scenarios >= 12 )) || vfail "only $scenarios trust scenarios ran"
+(( scenarios >= 14 )) || vfail "only $scenarios trust scenarios ran"
 vinfo "$scenarios scenarios: no key is ever handed to a trust store"

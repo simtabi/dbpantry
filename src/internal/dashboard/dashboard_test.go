@@ -1097,6 +1097,32 @@ func TestJobDrawerUsesTablerComponents(t *testing.T) {
 	}
 }
 
+// A restart of an action that needs a typed word is refused without it
+// (controlAllowed), so Retry and Restart must ask for it and send it.
+func TestRestartAsksForTheTypedConfirmation(t *testing.T) {
+	js, err := os.ReadFile(filepath.Join("resources", "assets", "js", "manage.js")) // #nosec G304 -- fixed path in this package
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(js)
+	for _, want := range []string{
+		"function restartJob(",
+		"restartJob().catch(",                                // Retry, in the failure banner
+		"(op === 'restart' ? restartJob() : jobControl(op))", // the drawer's buttons
+		"jobControl('restart', confirm)",
+		"{ op: op, confirm: confirm || '' }",
+		// The open drawer pulls the focus back until the form is fully shown.
+		"modalEl.addEventListener('shown.bs.modal', focusFirst)",
+	} {
+		if got := strings.Count(s, want); got != 1 {
+			t.Errorf("manage.js has %d of %q, want 1", got, want)
+		}
+	}
+	if strings.Contains(s, "jobControl('restart').") {
+		t.Error("manage.js restarts a job without its confirmation")
+	}
+}
+
 func TestInstanceSummaryShowsValues(t *testing.T) {
 	cfg := body(t, serve(t, fixture, nil, "/config", ""))
 	for _, want := range []string{

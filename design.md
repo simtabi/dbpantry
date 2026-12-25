@@ -1039,6 +1039,11 @@ Not adopted: extending check 142 to pipes into `head`. Those producers print onc
 - **Ctrl-C during the setup now ends the run** (check 152). The lanes' trap was set only after the binary's build; a build that ends on INT with an exit code does not stop bash, so the run went on to start its checks.
 - **D-142 now covers the harness's long pipes.** Its checks were left out as writing once, but check 05 piped 227 names into `grep -q` and read `MDB_BACKEND` as undocumented on a busy host; a loop missed 1 of 1500. Eight checks match a variable or a here-string instead, and check 142 refuses a whole array or filtered file piped into `grep -q` or `-m`.
 
+**D-149: a cancelled trust leaves nothing, and Retry asks again (2026-12-25).** The dashboard's certificate actions were run on a throwaway macOS 27.3.1 VM, with the real password dialog, both cancelled and answered. The cleanup did what D-147 says. Two defects around it did not show against stand-ins.
+
+- **On macOS a certificate in the keychain is not yet trusted.** `security add-trusted-cert` adds the certificate first and asks for the password second, so a cancelled dialog left it there without trust settings, and the next `certs trust` said "already in the login keychain" while browsers still refused the page. `trust` now asks `security verify-cert` too, which also repairs a certificate left that way, and on a failure it removes what it added and says the CA is not trusted (check 92).
+- **Retry and Restart ask for the typed word.** The server refuses to restart a destructive job without its confirmation, and the job drawer never asked for it, so both buttons failed for every such action. They now open the same form as the first run. The form takes the focus once it is fully shown: before that, the drawer behind it pulls the focus back and typing goes nowhere.
+
 ## 8. arm64 deliverability
 
 **Nothing in the spec is undeliverable on arm64.** The named unknown anticipated gaps that do not exist:
