@@ -42,7 +42,7 @@ for (( i = 0; i < ${#words[@]}; i++ )); do
     [[ "${words[$i]}" == -f ]] && files+=(-f "${words[$((i + 1))]}")
 done
 (( ${#files[@]} >= 6 )) || vfail "the fixture names ${#files[@]} compose arguments, expected -f for three files: $up_line"
-printf '%s\n' "${files[@]}" | grep -qx compose.test.yml || vfail "the fixture does not use compose.test.yml: $up_line"
+grep -qx compose.test.yml <<<"$(printf '%s\n' "${files[@]}")" || vfail "the fixture does not use compose.test.yml: $up_line"
 
 render() { COMPOSE_PROFILES="$profiles" mdb_compose "$@" config --format json 2>&1; }
 

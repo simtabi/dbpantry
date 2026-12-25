@@ -1029,6 +1029,16 @@ Not adopted: extending check 142 to pipes into `head`. Those producers print onc
 - **The dashboard runs the same commands** (`certs.list`, `certs.trust`, `certs.untrust`, `certs.prune`). They act on the machine it runs on. A job has no terminal, so on Linux a `sudo` that needs a password fails at once and names the command to run, instead of waiting for one.
 - Check 157 prunes a second home's CA from real Debian and Oracle Linux stores.
 
+**D-148: the harness holds its lanes back while the engine is slow (2026-12-25).** Overloaded runs kept leaving containers that Docker lists without a name and nothing can remove (D-146). OrbStack's log ties 8 of the 15 seen to load: each was started after `container prestart timed out, proceeding with start; old rootfs mount may be stale`. The log has nothing on the other 7. `docker ps` took up to five minutes then, and four lanes went on starting databases on top of it, so checks timed out one after another.
+
+- **While another check runs, no more start as long as listing containers takes over `VERIFY_ENGINE_SLOW` seconds** (5; 0 never waits). Checks tagged `structure` that never touch the engine go on: held with the rest, 60 of them waited 17 minutes behind one restore and the run spent its budget. With every lane idle the next check always starts, so an engine that stays slow gets one check at a time and the run ends or reaches its budget. Only a timeout counts: an absent engine is the checks' to report.
+- **The engine is asked, not the host's load average.** At a load of 290 from other projects, `docker ps` still answered in 3s and checks passed.
+- **The summary says when lanes were held**, and names any container listed without a name with what clears it: a restart of the engine. The harness restarts nothing itself, since other projects' containers run there.
+- **What slowed the engine was a client, not the load.** Podman Desktop held 73 of the 76 connections traced to Docker's socket while `dockerd` and `containerd` used 5.5 CPUs and the containers next to nothing. `docker ps` took 16 to 42s; with the app closed and the host as busy, 0 to 1s.
+- This makes the leftovers less likely; the fault is the engine's, and another client can still cause it. Check 159 proves the behaviour on a stub engine.
+- **Ctrl-C during the setup now ends the run** (check 152). The lanes' trap was set only after the binary's build; a build that ends on INT with an exit code does not stop bash, so the run went on to start its checks.
+- **D-142 now covers the harness's long pipes.** Its checks were left out as writing once, but check 05 piped 227 names into `grep -q` and read `MDB_BACKEND` as undocumented on a busy host; a loop missed 1 of 1500. Eight checks match a variable or a here-string instead, and check 142 refuses a whole array or filtered file piped into `grep -q` or `-m`.
+
 ## 8. arm64 deliverability
 
 **Nothing in the spec is undeliverable on arm64.** The named unknown anticipated gaps that do not exist:

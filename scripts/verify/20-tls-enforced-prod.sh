@@ -77,7 +77,8 @@ mdb_ctr run -d --name "$name" -e POSTGRES_PASSWORD="${TW_VERIFY}" -e MDB_TLS_ENF
     || vfail "PG failed to start with TLS enforcement"
 wait_ready 60 "postgres to accept connections" mdb_ctr exec "$name" pg_isready -U postgres
 
-if mdb_ctr exec "$name" sh -c "grep -E '^host[[:space:]]' /var/lib/postgresql/data/pg_hba.conf | grep -v replication" 2>/dev/null | grep -q .; then
+plain="$(mdb_ctr exec "$name" sh -c "grep -E '^host[[:space:]]' /var/lib/postgresql/data/pg_hba.conf | grep -v replication" 2>/dev/null || true)"
+if [[ -n "$plain" ]]; then
     vfail "pg_hba.conf still has plain 'host' rules; TLS enforcement requires hostssl only"
 fi
 vinfo "pg_hba.conf is hostssl-only"

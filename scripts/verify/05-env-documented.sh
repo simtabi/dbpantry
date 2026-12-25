@@ -72,13 +72,16 @@ done < <(
 (( ${#read_keys[@]} >= 30 )) || vfail "found only ${#read_keys[@]} key(s) read from the env file; the scan is broken"
 for v in "${read_keys[@]}"; do
     printf '%s\n' "$v" | grep -qxE "$INTERNAL_VARS" && continue
-    printf '%s\n' "${used[@]}" | grep -qx "$v" || used+=("$v")
+    grep -qx "$v" <<<"$(printf '%s\n' "${used[@]}")" || used+=("$v")
 done
 
 missing=0
+# Matched from a variable: through a pipe, grep -q leaves at its match while
+# printf still writes, and pipefail then reads a documented name as missing.
+documented_names="$(printf '%s\n' "${documented[@]}")"
 for v in "${used[@]}"; do
     [[ "$v" == "MDB_ROOT" ]] && continue
-    if ! printf '%s\n' "${documented[@]}" | grep -qx "$v"; then
+    if ! grep -qx "$v" <<<"$documented_names"; then
         printf '      %s is used but not documented in .env.example\n' "$v" >&2
         (( missing++ )) || true
     fi

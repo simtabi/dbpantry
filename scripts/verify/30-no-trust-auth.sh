@@ -50,7 +50,8 @@ fi
 vinfo "pg_hba.conf contains no trust rules"
 
 # ...and the same for empty-password auth.
-if printf '%s\n' "$hba" | grep -vE '^\s*#|^\s*$' | awk '$NF == "password"' | grep -q .; then
+cleartext="$(printf '%s\n' "$hba" | grep -vE '^\s*#|^\s*$' | awk '$NF == "password"' || true)"
+if [[ -n "$cleartext" ]]; then
     vfail "pg_hba.conf uses cleartext 'password' auth; scram-sha-256 is required"
 fi
 vinfo "no cleartext password auth"

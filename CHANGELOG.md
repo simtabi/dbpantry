@@ -478,6 +478,14 @@ waiving them.
   maintained menu. Each still runs through `MDB_<ENGINE>_BASE_IMAGE`, unsupported.
 
 ### Fixed
+- **`make verify` no longer piles checks onto a container engine that has stopped answering.** While other
+  checks run, it starts no more until the engine lists its containers within `VERIFY_ENGINE_SLOW` seconds
+  (5). The summary says when it waited, and names containers the engine lists without a name, which only
+  restarting it clears (check 159, design.md D-148).
+- **Ctrl-C while `make verify` builds its binary stops the run.** It ended only the build, and the checks
+  then started (check 152).
+- **Eight checks no longer pipe a whole array or file into `grep -q`.** On a busy host check 05 read a documented
+  variable as undocumented (check 142).
 - **`dbpantry certs untrust` says so when macOS did not remove the certificate**, such as a cancelled
   password dialog. It said "not in the login keychain" and succeeded (check 158, design.md D-147).
 - **`dbpantry certs untrust` on macOS also removes the trust settings.** It removed the certificate only, so
