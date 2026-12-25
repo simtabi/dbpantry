@@ -418,11 +418,17 @@
     showError('');
     var m = modal();
     if (m) { m.show(); }
-    var first = fields.querySelector('input, select') || (d.confirmHint ? confirmInput : submit);
-    setTimeout(function () { first.focus(); }, 200);
+    firstField = fields.querySelector('input, select') || (d.confirmHint ? confirmInput : submit);
+    setTimeout(focusFirst, 200);
   }
 
+  var firstField = null;
+  function focusFirst() { if (firstField) { firstField.focus(); } }
+
   if (modalEl) {
+    // Over the open job drawer, the drawer's focus trap takes the focus back
+    // until the form is fully shown, so set it again then.
+    modalEl.addEventListener('shown.bs.modal', focusFirst);
     modalEl.addEventListener('hide.bs.modal', function (e) {
       if (!modalBusy) { return; }
       e.preventDefault();
@@ -1471,9 +1477,33 @@
     }
   }
 
-  function jobControl(op) {
+  // restartJob runs the job again. An action that needs a typed word needs it
+  // again (the server refuses a restart without it), so ask in the same form.
+  function restartJob() {
+    var job = currentJob;
+    var args = (job && job.args) || [];
+    var at = args.indexOf('--confirm');
+    if (at < 0) { return jobControl('restart'); }
+    return api('GET', '/api/v1/actions').then(function (list) {
+      var a = list.filter(function (x) { return x.name === job.action; })[0];
+      if (!a || !a.destructive) { return jobControl('restart'); }
+      openForm({
+        title: a.title,
+        command: 'dbpantry ' + args.slice(0, at).join(' '),
+        fields: [],
+        danger: true,
+        confirmHint: a.confirm_hint || '',
+        confirmValue: args[at + 1],
+        submitLabel: 'I understand, run it',
+        submit: function (values, confirm) { return jobControl('restart', confirm); }
+      });
+      return job;
+    });
+  }
+
+  function jobControl(op, confirm) {
     if (!currentJobId) { return Promise.reject(new Error('no job')); }
-    return api('POST', '/api/v1/jobs/' + encodeURIComponent(currentJobId) + '/control', { op: op }).then(function (job) {
+    return api('POST', '/api/v1/jobs/' + encodeURIComponent(currentJobId) + '/control', { op: op, confirm: confirm || '' }).then(function (job) {
       if (op === 'restart') {
         openJob(job.id, job);
         return job;
@@ -1647,7 +1677,7 @@
         return;
       }
       if (e.target.closest('[data-job-retry]')) {
-        jobControl('restart').catch(function (err) { toast(err.message || String(err), 'danger'); });
+        restartJob().catch(function (err) { toast(err.message || String(err), 'danger'); });
         return;
       }
       var tg = e.target.closest('[data-run-toggle]');
@@ -1697,7 +1727,7 @@
       if (!btn) { return; }
       btn.addEventListener('click', function () {
         btn.disabled = true;
-        jobControl(op).then(function () {
+        (op === 'restart' ? restartJob() : jobControl(op)).then(function () {
           btn.disabled = false;
         }, function (err) {
           btn.disabled = false;

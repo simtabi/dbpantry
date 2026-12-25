@@ -486,6 +486,11 @@ waiving them.
   then started (check 152).
 - **Eight checks no longer pipe a whole array or file into `grep -q`.** On a busy host check 05 read a documented
   variable as undocumented (check 142).
+- **`dbpantry certs trust` works again after a cancelled macOS password dialog.** The certificate stayed in the
+  keychain without being trusted, and the next run said it was already there. A cancelled dialog now leaves
+  nothing behind, and a certificate left that way is trusted by the next run (check 92, design.md D-149).
+- **Retry and Restart in the dashboard ask for the typed word again** when the action needs one. The server
+  refused both without it (design.md D-149).
 - **`dbpantry certs untrust` says so when macOS did not remove the certificate**, such as a cancelled
   password dialog. It said "not in the login keychain" and succeeded (check 158, design.md D-147).
 - **`dbpantry certs untrust` on macOS also removes the trust settings.** It removed the certificate only, so

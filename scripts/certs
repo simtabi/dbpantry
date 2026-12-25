@@ -299,11 +299,19 @@ trust_macos() {
     if [[ "$TRUST" == add ]]; then
         # Captured first: the keychain dump runs to many writes, and under
         # pipefail `| grep -q` can read a trusted CA as missing (check 142).
-        if grep -qi "SHA-1 hash: $fp" <<<"$(security find-certificate -a -Z "$kc" 2>/dev/null)"; then
+        # In the keychain is not trusted: the trust settings live apart from the
+        # certificate, so ask macOS whether it accepts it (D-149).
+        if grep -qi "SHA-1 hash: $fp" <<<"$(security find-certificate -a -Z "$kc" 2>/dev/null)" \
+           && security verify-cert -c "$WEB_DIR/root.crt" -l -L -p ssl >/dev/null 2>&1; then
             printf 'already in the login keychain (%s)\n' "$fp"
         else
             printf 'adding the web CA to the login keychain; macOS asks for your password\n'
-            security add-trusted-cert -r trustRoot -p ssl -k "$kc" "$WEB_DIR/root.crt"
+            if ! security add-trusted-cert -r trustRoot -p ssl -k "$kc" "$WEB_DIR/root.crt"; then
+                # A cancelled dialog still leaves the certificate behind.
+                security delete-certificate -Z "$fp" "$kc" >/dev/null 2>&1 || true
+                printf 'the web CA is not trusted: macOS did not accept it (was its dialog cancelled?)\n' >&2
+                return 1
+            fi
         fi
     else
         # -t: the trust settings live apart from the certificate and outlive it.

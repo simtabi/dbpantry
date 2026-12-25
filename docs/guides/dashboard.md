@@ -108,7 +108,7 @@ The menu is five groups, not a flat list of every page:
 
 Every button that **changes** something opens a confirm modal first (warning for
 operate actions; typed confirmation for destructive ones — the same value the
-CLI checks). Missing parameters are collected in that modal. Output streams in
+CLI checks). **Retry** and **Restart** in the job drawer ask for that value again. Missing parameters are collected in that modal. Output streams in
 a slide-in job drawer as the same step tree, progress bars, percentage and ETA
 the CLI draws on a terminal (jobs run with `--pretty`, not a BuildKit wall).
 The drawer bar tracks `%` from those lines. The drawer opens on **Steps** for
