@@ -484,6 +484,8 @@ waiving them.
   restarting it clears (check 159, design.md D-148).
 - **Ctrl-C while `make verify` builds its binary stops the run.** It ended only the build, and the checks
   then started (check 152).
+- **Eight checks no longer pipe a whole array or file into `grep -q`.** On a busy host check 05 read a documented
+  variable as undocumented (check 142).
 - **`dbpantry certs untrust` says so when macOS did not remove the certificate**, such as a cancelled
   password dialog. It said "not in the login keychain" and succeeded (check 158, design.md D-147).
 - **`dbpantry certs untrust` on macOS also removes the trust settings.** It removed the certificate only, so

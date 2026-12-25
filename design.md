@@ -1037,6 +1037,7 @@ Not adopted: extending check 142 to pipes into `head`. Those producers print onc
 - **What slowed the engine was a client, not the load.** Podman Desktop held 73 of the 76 connections traced to Docker's socket while `dockerd` and `containerd` used 5.5 CPUs and the containers next to nothing. `docker ps` took 16 to 42s; with the app closed and the host as busy, 0 to 1s.
 - This makes the leftovers less likely; the fault is the engine's, and another client can still cause it. Check 159 proves the behaviour on a stub engine.
 - **Ctrl-C during the setup now ends the run** (check 152). The lanes' trap was set only after the binary's build; a build that ends on INT with an exit code does not stop bash, so the run went on to start its checks.
+- **D-142 now covers the harness's long pipes.** Its checks were left out as writing once, but check 05 piped 227 names into `grep -q` and read `MDB_BACKEND` as undocumented on a busy host; a loop missed 1 of 1500. Eight checks match a variable or a here-string instead, and check 142 refuses a whole array or filtered file piped into `grep -q` or `-m`.
 
 ## 8. arm64 deliverability
 

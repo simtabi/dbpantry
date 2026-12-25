@@ -121,7 +121,7 @@ PY
 # (DAC_OVERRIDE, SETUID, SETGID, CHOWN). `install -o OWNER -m MODE` chowns and
 # then chmods a file root no longer owns, which needs FOWNER: it exited the
 # Compose pooler before pgBouncer started while every docker-run test passed.
-if grep -vE '^[[:space:]]*#' images/pgbouncer/bootstrap.sh | grep -qE 'install[[:space:]].*-o[[:space:]]'; then
+if grep -qE 'install[[:space:]].*-o[[:space:]]' <<<"$(grep -vE '^[[:space:]]*#' images/pgbouncer/bootstrap.sh)"; then
     vfail "images/pgbouncer/bootstrap.sh uses install -o, which needs FOWNER the Compose pooler does not have; install -m, then chown last"
 fi
 

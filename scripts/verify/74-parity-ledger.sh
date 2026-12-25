@@ -76,9 +76,10 @@ targets="$(grep -oE '^[a-zA-Z_-]+:.*## ' Makefile | cut -d: -f1 | sort -u)"
 ntargets="$(printf '%s\n' "$targets" | grep -c .)"
 (( ntargets >= 45 )) || vfail "read $ntargets make target(s); expected at least 45"
 missing=""
+rows="$(cut -f1 "$ledger")"
 for t in $targets; do
     [[ " $LEDGER_EXEMPT " == *" $t "* ]] && continue
-    cut -f1 "$ledger" | grep -qxF "$t" || missing+="$t "
+    grep -qxF "$t" <<<"$rows" || missing+="$t "
 done
 [[ -z "$missing" ]] || vfail "make target(s) with no ledger row: $missing"
 for t in $LEDGER_EXEMPT; do

@@ -66,7 +66,7 @@ kept="$(printf '%s\n' "$out" | sed -n 's/^PATHS //p' | awk '{print $2}')"
 [[ -n "$spare" && -n "$kept" ]] || vfail "could not run new_secret_tmp and rotate_altering on their own: $out"
 [[ ! -e "$spare" ]] || vfail "the trap left $spare, whose ALTER was never sent"
 [[ -e "$kept" ]] || vfail "the trap removed the file whose ALTER was sent; the role would be locked out"
-printf '%s\n' "$out" | grep -v '^PATHS ' | grep -qF "$kept" || vfail "the trap kept the file but did not name it"
+grep -qF "$kept" <<<"$(printf '%s\n' "$out" | grep -v '^PATHS ')" || vfail "the trap kept the file but did not name it"
 vinfo "an interrupt after an ALTER keeps that new password in secrets/ and names it; any other leftover is removed"
 
 # The project scan reads secrets/ by suffix, so the temporary name is never

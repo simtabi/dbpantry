@@ -52,10 +52,10 @@ for df in images/*/Dockerfile; do
             || vfail "$df: the final stage never runs mdb-os-upgrade"
         upgraded=$(( upgraded + 1 ))
     fi
-    if grep -vE '^[[:space:]]*#' "$df" | grep -q -- '--only-upgrade'; then
+    if grep -q -- '--only-upgrade' <<<"$(grep -vE '^[[:space:]]*#' "$df")"; then
         vfail "$df upgrades packages by name; mdb-os-upgrade takes the whole distribution's updates"
     fi
-    if folded "$df" | grep -qE '(^|[;&|[:space:]])(curl|wget)[[:space:]]+-'; then
+    if grep -qE '(^|[;&|[:space:]])(curl|wget)[[:space:]]+-' <<<"$(folded "$df")"; then
         vfail "$df downloads with curl or wget directly; use mdb-fetch (retried and verified)"
     fi
 done
