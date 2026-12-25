@@ -61,6 +61,31 @@ plant 23-alone '# alone: planted'
 stops alone HUP 2 1
 stops alone TERM 2 1
 
+# Ctrl-C while the run still builds its binary. The build ends on it by itself,
+# with an exit code, and bash then carries on unless the runner traps INT: a run
+# stopped there went on to start its checks (2026-12-25).
+mkdir -p "$tmp/src" "$tmp/bin"
+printf 'kit:\n\t@true\n' > "$tmp/Makefile"
+# shellcheck disable=SC2016  # expanded by the stub
+printf '#!/usr/bin/env bash\ntrap "exit 1" INT\ntouch "$PLANT_LOG.building"\nfor _ in $(seq 100); do sleep 0.1; done\n' > "$tmp/bin/go"
+chmod +x "$tmp/bin/go"
+export PLANT_LOG="$tmp/log-build"; : > "$PLANT_LOG"; rc=0
+# A harness started in the background inherits INT ignored, and bash cannot undo
+# that for what it starts; a terminal's run has it at the default.
+set -m
+env -u VERIFY_CHECKS -u VERIFY_TAGS -u VERIFY_LANE -u DBPANTRY_BIN PATH="$tmp/bin:$PATH" VERIFY_BUDGET=0 \
+    python3 -c 'import os, signal, sys; signal.signal(signal.SIGINT, signal.SIG_DFL); os.execvp("bash", ["bash", sys.argv[1]])' \
+    "$tmp/scripts/verify/run.sh" > "$tmp/out" 2>&1 &
+runner=$!
+set +m
+wait_for 20 "the planted build to start" test -e "$PLANT_LOG.building"
+kill -INT -- "-$runner"
+for _ in $(seq 25); do kill -0 "$runner" 2>/dev/null && [[ ! -s "$PLANT_LOG" ]] || break; sleep 0.2; done
+[[ ! -s "$PLANT_LOG" ]] || { kill -TERM "$runner"; vfail "Ctrl-C while the binary was building did not stop the run: it started a check"; }
+wait "$runner" || rc=$?
+(( rc == 130 )) || vfail "Ctrl-C while the binary was building: exit $rc, expected 130"
+vinfo "Ctrl-C while the binary is building stops the run before any check"
+
 # A check itself: lib.sh runs its cleanups when its terminal goes.
 # shellcheck disable=SC2016  # expanded by the inner shell
 bash -c 'source scripts/verify/lib.sh; add_cleanup "touch \"$1\""; echo up > "$2"; sleep 30 & s=$!; add_cleanup "kill $s"; wait' \

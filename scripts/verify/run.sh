@@ -196,6 +196,9 @@ skipped_names=()
 MDB_IMAGE_SNAPSHOT="$(mktemp "${TMPDIR:-/tmp}/mdb-verify-images.XXXXXX")"
 export MDB_IMAGE_SNAPSHOT
 trap 'rm -f "$MDB_IMAGE_SNAPSHOT"; [[ -n "${VERIFY_BIN_DIR:-}" ]] && rm -rf "$VERIFY_BIN_DIR"' EXIT
+# Until the lanes set theirs below: without it a Ctrl-C during the binary's build
+# ended only the build, and the run went on (check 152).
+trap 'exit 130' INT TERM HUP
 # Run COMMAND with the runtime library loaded. In a subshell, so what the library
 # exports does not reach the checks, which load it themselves.
 with_runtime() (

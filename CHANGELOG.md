@@ -482,6 +482,8 @@ waiving them.
   checks run, it starts no more until the engine lists its containers within `VERIFY_ENGINE_SLOW` seconds
   (5). The summary says when it waited, and names containers the engine lists without a name, which only
   restarting it clears (check 159, design.md D-148).
+- **Ctrl-C while `make verify` builds its binary stops the run.** It ended only the build, and the checks
+  then started (check 152).
 - **`dbpantry certs untrust` says so when macOS did not remove the certificate**, such as a cancelled
   password dialog. It said "not in the login keychain" and succeeded (check 158, design.md D-147).
 - **`dbpantry certs untrust` on macOS also removes the trust settings.** It removed the certificate only, so

@@ -1035,6 +1035,7 @@ Not adopted: extending check 142 to pipes into `head`. Those producers print onc
 - **The engine is asked, not the host's load average.** At a load of 290 from other projects, `docker ps` still answered in 3s and checks passed.
 - **The summary says when lanes were held**, and names any container listed without a name with what clears it: a restart of the engine. The harness restarts nothing itself, since other projects' containers run there.
 - This makes the leftovers less likely; the fault is the engine's, and another project's load can still cause it. Check 159 proves the behaviour on a stub engine.
+- **Ctrl-C during the setup now ends the run** (check 152). The lanes' trap was set only after the binary's build; a build that ends on INT with an exit code does not stop bash, so the run went on to start its checks.
 
 ## 8. arm64 deliverability
 
