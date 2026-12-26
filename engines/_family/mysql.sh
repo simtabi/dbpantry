@@ -13,20 +13,35 @@ _mysql_host_args() {
     if [ "${IN_CONTAINER:-0}" = "1" ]; then printf '%s\n%s\n' '-h' "$MDB_ENGINE_NAME"; fi
 }
 
-_mysql_args() {
+# Run CLIENT as root in the engine's container, the password in MYSQL_PWD. It
+# travels as the first line of stdin and is read inside the container: as -p it
+# sat on the exec's command line, in the host's process list, for every backup
+# and restore (design.md D-159, check 87). An -e NAME would not reach a pod.
+# _mysql_client gives the client no input of its own; _mysql_client_in passes
+# the caller's stdin on, for SQL and for a dump being restored.
+# shellcheck disable=SC2016  # expanded by sh -c in the container
+_MYSQL_AS_ROOT='IFS= read -r MYSQL_PWD; export MYSQL_PWD; exec "$@"'
+
+_mysql_as_root() {
+    local client="$1" hargs=() a; shift
+    while IFS= read -r a; do [ -n "$a" ] && hargs+=("$a"); done < <(_mysql_host_args)
+    engine_exec "$MDB_ENGINE_NAME" sh -c "$_MYSQL_AS_ROOT" sh "$client" ${hargs[@]+"${hargs[@]}"} -uroot "$@"
+}
+
+_mysql_client() {
     # _mdb_pw, not pw: `local pw` would shadow a caller's own $pw, and a
     # caller whose secret() returns "$pw" would read this empty local instead.
     local _mdb_pw; _mdb_pw="$(secret "$MDB_ENGINE_ROOT_SECRET")"
-    local hargs=()
-    while IFS= read -r a; do [ -n "$a" ] && hargs+=("$a"); done < <(_mysql_host_args)
-    printf '%s\n' ${hargs[@]+"${hargs[@]}"} "-uroot" "-p$_mdb_pw"
+    printf '%s\n' "$_mdb_pw" | _mysql_as_root "$@"
 }
 
-_mysql_run() {
-    local args=()
-    while IFS= read -r a; do [ -n "$a" ] && args+=("$a"); done < <(_mysql_args)
-    engine_exec "$MDB_ENGINE_NAME" "$MDB_ENGINE_CLIENT" ${args[@]+"${args[@]}"} "$@"
+_mysql_client_in() {
+    local _mdb_pw; _mdb_pw="$(secret "$MDB_ENGINE_ROOT_SECRET")"
+    { printf '%s\n' "$_mdb_pw"; cat; } | _mysql_as_root "$@"
 }
+
+_mysql_run()    { _mysql_client "$MDB_ENGINE_CLIENT" "$@"; }
+_mysql_run_in() { _mysql_client_in "$MDB_ENGINE_CLIENT" "$@"; }
 
 # Readiness. Deliberately NOT hook_list_databases: that answers "are there
 # user databases", and a healthy fresh server has none, so using it as a
@@ -61,9 +76,8 @@ hook_list_databases() {
 # --routines and --events are the two the defaults silently omit, so a
 # "complete" dump without them is quietly incomplete until you need a procedure.
 hook_dump_database() {
-    local db="$1" out="$2" dumper args=() pitr_args=()
+    local db="$1" out="$2" dumper pitr_args=()
     dumper="$(printf '%s' "$MDB_ENGINE_DUMP" | awk '{print $1}')"
-    while IFS= read -r a; do [ -n "$a" ] && args+=("$a"); done < <(_mysql_args)
 
     # Record the binary-log coordinates the dump was taken at.
     #
@@ -79,12 +93,12 @@ hook_dump_database() {
     fi
 
     if [ -n "$(compress_ext)" ]; then
-        engine_exec "$MDB_ENGINE_NAME" "$dumper" ${args[@]+"${args[@]}"} \
+        _mysql_client "$dumper" \
             --single-transaction --routines --triggers --events --quick \
             ${pitr_args[@]+"${pitr_args[@]}"} "$db" \
             | zstd -q -T0 -"${MDB_BACKUP_ZSTD_LEVEL:-9}" -o "$out" -f
     else
-        engine_exec "$MDB_ENGINE_NAME" "$dumper" ${args[@]+"${args[@]}"} \
+        _mysql_client "$dumper" \
             --single-transaction --routines --triggers --events --quick \
             ${pitr_args[@]+"${pitr_args[@]}"} "$db" > "$out"
     fi
@@ -102,9 +116,7 @@ hook_recreate_database() {
 
 hook_restore_database() {
     local db="$1"
-    local args=()
-    while IFS= read -r a; do [ -n "$a" ] && args+=("$a"); done < <(_mysql_args)
-    engine_exec "$MDB_ENGINE_NAME" "$MDB_ENGINE_CLIENT" ${args[@]+"${args[@]}"} "$db"
+    _mysql_run_in "$db"
 }
 
 # Tables present, as distinct from rows. A database with no tables was empty
@@ -154,7 +166,7 @@ hook_provision_project() {
     local db="$1" user="$2" pw="$3" ro_pw="${5:-$3}"
     local esc_pw="${pw//\'/\'\'}" esc_ro="${ro_pw//\'/\'\'}"
 
-    _mysql_run <<SQL 2>/dev/null || return 1
+    _mysql_run_in <<SQL 2>/dev/null || return 1
 CREATE DATABASE IF NOT EXISTS \`${db}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 CREATE USER IF NOT EXISTS '${user}'@'%' IDENTIFIED BY '${esc_pw}';
 ALTER USER '${user}'@'%' IDENTIFIED BY '${esc_pw}';
@@ -170,7 +182,7 @@ SQL
 # half-dropped project can be dropped again.
 hook_drop_project() {
     local db="$1" user="$2"
-    _mysql_run <<SQL 2>/dev/null || return 1
+    _mysql_run_in <<SQL 2>/dev/null || return 1
 DROP DATABASE IF EXISTS \`${db}\`;
 DROP USER IF EXISTS '${user}'@'%';
 DROP USER IF EXISTS '${user}_readonly'@'%';
