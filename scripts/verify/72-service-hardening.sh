@@ -18,6 +18,11 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 #   3. a resource limit on every service under the prod overlay;
 #   4. secrets as files: an environment key that names a credential holds a
 #      /run/secrets path or ends in _FILE.
+#   5. a service that starts as root keeps the capability its mounts need. The
+#      operator owns secrets/ (0700) and backups/, and root without
+#      DAC_OVERRIDE is refused both on Linux. The three backup sidecars lacked
+#      it, so no scheduled backup could run on a Linux server; Docker on macOS
+#      does not enforce those modes (2026-12-26, check 93).
 #
 # The exceptions below are each a ceiling, not a licence: an exception that is
 # no longer needed fails the check, so it cannot quietly outlive its reason.
@@ -83,6 +88,7 @@ EXEMPT = {
     },
 }
 bad, used = [], set()
+writers = supervised = 0
 
 def gap(rule, key, msg):
     if key in EXEMPT[rule]:
@@ -108,6 +114,27 @@ for name, d in sorted(svc.items()):
                 and not str(v).startswith("/run/secrets/"):
             gap("secrets", f"{name}:{k}", f"{name}: {k} holds a value, not a /run/secrets path")
 
+    if str(d.get("user") or "0").split(":")[0] in ("0", "root"):
+        caps = set(d.get("cap_add") or [])
+        mounts = {v.get("target"): v for v in d.get("volumes") or [] if v.get("type") == "bind"}
+        if "/run/secrets" in mounts and not caps & {"DAC_OVERRIDE", "DAC_READ_SEARCH"}:
+            bad.append(f"{name}: mounts secrets/ and cannot read it on Linux (no DAC_OVERRIDE or DAC_READ_SEARCH)")
+        if "/backups" in mounts:
+            writers += 1
+            if "DAC_OVERRIDE" not in caps:
+                bad.append(f"{name}: mounts the dump directory and cannot write to it on Linux (no DAC_OVERRIDE)")
+        # An engine image starts as root and runs its server as another user:
+        # without KILL root cannot signal it, so every stop is a kill at the
+        # end of the grace period (design.md D-156, check 15).
+        if m and not d.get("entrypoint") and "SETUID" in caps:
+            supervised += 1
+            if "KILL" not in caps:
+                bad.append(f"{name}: its supervisor cannot stop its server, which runs as another user (no KILL)")
+if supervised < 5:
+    bad.append(f"only {supervised} service(s) run an engine image's supervisor, expected at least the five engines")
+if writers < 3:
+    bad.append(f"only {writers} service(s) mount /backups, expected the three backup sidecars")
+
 for rule, entries in EXEMPT.items():
     for key, reason in entries.items():
         if (rule, key) not in used:
@@ -124,6 +151,18 @@ PY
 if grep -qE 'install[[:space:]].*-o[[:space:]]' <<<"$(grep -vE '^[[:space:]]*#' images/pgbouncer/bootstrap.sh)"; then
     vfail "images/pgbouncer/bootstrap.sh uses install -o, which needs FOWNER the Compose pooler does not have; install -m, then chown last"
 fi
+
+# The chart gives its pods the same list; the backup jobs run no server.
+charts=0
+for f in engines pg-ha-patroni verify-cronjobs; do
+    t="deploy/helm/dbpantry/templates/$f.yaml"
+    adds="$(grep -E '^[[:space:]]*add: \[.*SETUID' "$t")" || vfail "$t adds no capabilities; this rule reads nothing"
+    while IFS= read -r line; do
+        charts=$(( charts + 1 ))
+        [[ "$line" == *KILL* ]] || vfail "$t: the supervisor cannot stop its server, which runs as another user (no KILL)"
+    done <<< "$adds"
+done
+vinfo "$charts chart pod(s) can stop the server they supervise"
 
 head="$(head -1 <<< "$out")"; rest="$(tail -n +2 <<< "$out")"
 read -r services exceptions <<< "${head#\#}"

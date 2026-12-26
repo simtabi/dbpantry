@@ -73,6 +73,11 @@ readonly C_DIM C_OFF
 # Informational line inside a check.
 vinfo() { printf '      %s%s%s\n' "$C_DIM" "$*" "$C_OFF"; }
 
+# file_mode PATH -- its permission bits, e.g. 600. GNU's form first: GNU stat
+# reads `-f` as "the file system", prints that and only then fails, so trying
+# BSD's form first adds its output to the answer (check 160).
+file_mode() { stat -c '%a' "$1" 2>/dev/null || stat -f '%Lp' "$1"; }
+
 # Fail this check with a reason.
 vfail() { printf '      FAIL: %s\n' "$*" >&2; exit 1; }
 
@@ -361,6 +366,10 @@ cleanup_new_backups() {
 }
 
 mdb_cleanup() {
+    # Only in the check itself. A process bash has just forked has the check's
+    # traps for an instant, and a signal in that instant ran this under a check
+    # that was still running (check 161).
+    [[ "${BASHPID:-$$}" == "$$" ]] || return 0
     local item
     for item in ${CLEANUP_COMMANDS[@]+"${CLEANUP_COMMANDS[@]}"}; do
         eval "$item" >/dev/null 2>&1 || true

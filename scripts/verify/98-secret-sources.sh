@@ -69,7 +69,6 @@ pull() {
     env PATH="$stubs:/usr/bin:/bin" HOME="$tmp" MDB_HOME="$home" STUB_LOG="$log" STUB_STORE="$store" \
         STUB_DOWN="${STUB_DOWN:-}" bash scripts/secrets-pull "$@" 2>&1
 }
-mode() { stat -f '%Lp' "$1" 2>/dev/null || stat -c '%a' "$1"; }
 
 # 1. An empty secrets/ is filled with each store's value, exactly, and no value
 # appears among any command's arguments.
@@ -78,8 +77,8 @@ out="$(pull)" || vfail "secrets-pull failed on an empty secrets/: $out"
 [[ "$(cat "$home/secrets/alert_webhook_token.txt")" == "$tok_val" ]] || vfail "the Vault value was not written exactly"
 [[ "$(cat "$home/secrets/pgadmin_password.txt")" == "$ui_val" ]] || vfail "the SOPS value was not written exactly"
 [[ "$(wc -c < "$home/secrets/pgadmin_password.txt" | tr -d ' ')" == 40 ]] || vfail "the SOPS value kept its trailing newline"
-[[ "$(mode "$home/secrets/pg_superuser_password.txt")" == 600 ]] || vfail "a pulled secret is not 0600"
-[[ "$(mode "$home/secrets/pgadmin_password.txt")" == 644 ]] || vfail "pgadmin_password.txt is not 0644 (pgAdmin reads it as uid 5050, as init writes it)"
+[[ "$(file_mode "$home/secrets/pg_superuser_password.txt")" == 600 ]] || vfail "a pulled secret is not 0600"
+[[ "$(file_mode "$home/secrets/pgadmin_password.txt")" == 644 ]] || vfail "pgadmin_password.txt is not 0644 (pgAdmin reads it as uid 5050, as init writes it)"
 grep -q 'op read --no-newline op://Prod/pg/password' "$log" || vfail "op was not asked with op read: $(tr '\n' ';' < "$log")"
 grep -q 'vault kv get -mount=secret -field=token dbpantry/alerts' "$log" || vfail "vault was not asked with kv get -mount -field"
 grep -q "sops decrypt --extract \[\"pgadmin\"\] $home/secrets.sops.yaml" "$log" || vfail "sops was not asked with decrypt --extract against the home's file"

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# verify: no check pipes a container's logs, or a page it fetched with curl, into an early-exiting grep, which under pipefail reads a found line as missing (no container)
+# verify: no check pipes a container's logs, a file it prints with cat, or a page it fetched with curl, into an early-exiting grep, which under pipefail reads a found line as missing (no container)
 # tags: structure fast
 # phase: 1
 
@@ -67,3 +67,39 @@ done
 ${bad%$'\n'}
        match it with a here-string: grep -q PATTERN <<<\"\$page\""
 vinfo "$fetchers checks fetch a page into a variable: none pipes it into grep -q or -m"
+
+# And a file printed by cat, on its own or as a check's helper function. Not
+# every cat hands a small file over in one write: on Ubuntu 26.04 it writes
+# again after grep has left, takes the SIGPIPE, and a third of check 97's runs
+# under load read a call that was logged as missing (2026-12-26). A line that
+# forbids a call passed when it should not.
+cat_pipes() {   # FILE -- LINE:TEXT for each cat, or function that is one, piped into grep -q or -m
+    awk '
+        /^[[:space:]]*#/ { next }
+        match($0, /^[[:space:]]*[A-Za-z_][A-Za-z0-9_]*\(\)[[:space:]]*\{[[:space:]]*cat[[:space:]]/) {
+            v = $0; sub(/^[[:space:]]*/, "", v); sub(/\(.*/, "", v); cats[v] = 1
+        }
+        /\|[[:space:]]*grep[[:space:]]+-[a-zA-Z]*[qm]/ {
+            if ($0 ~ /(^|[^A-Za-z0-9_-])cat[[:space:]][^|]*[|][[:space:]]*grep/) { print FNR ":" $0; next }
+            for (v in cats)
+                if ($0 ~ ("(^|[^A-Za-z0-9_-])" v "[[:space:]]*[|][[:space:]]*grep")) { print FNR ":" $0; break }
+        }' "$1"
+}
+# shellcheck disable=SC2016  # literals: the planted scripts
+{
+    printf '%s\n' 'calls() { cat "$log"; }' 'calls | grep -q sudo' 'cat "$log" | grep -qx y' > "$t/bad.sh"
+    printf '%s\n' 'calls() { cat "$log"; }' 'grep -q sudo <<<"$(calls)"' 'calls | grep -c sudo' > "$t/good.sh"
+}
+[[ "$(cat_pipes "$t/bad.sh" | cut -d: -f1 | tr '\n' ' ')" == "2 3 " ]] || vfail "control: a cat piped into grep -q was not found"
+[[ -z "$(cat_pipes "$t/good.sh")" ]] || vfail "control: a safe match was reported: $(cat_pipes "$t/good.sh")"
+bad="" n=0
+for f in [0-9]*.sh; do
+    [[ "$f" == "${BASH_SOURCE[0]##*/}" ]] && continue
+    n=$(( n + 1 ))
+    while IFS= read -r hit; do bad+="      $f:$hit"$'\n'; done < <(cat_pipes "$f")
+done
+(( n >= 100 )) || vfail "inspected only $n checks for cat pipes"
+[[ -z "$bad" ]] || vfail "a check pipes cat into an early-exiting grep (-q or -m), which pipefail turns into a missed match:
+${bad%$'\n'}
+       match it with a here-string: grep -q PATTERN <<<\"\$(cat FILE)\""
+vinfo "$n checks inspected: none pipes cat into grep -q or -m"

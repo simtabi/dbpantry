@@ -144,6 +144,7 @@ run_case() {
 wait_case() {   # $1: postmaster.pid (pm), $2: TCP up|down, $3: converges|waits, $4: what it is
     rm -rf "$work/run"; mkdir -p "$work/run"
     pm "$1"
+    touch -t "${5:-200001010000}" "$work/run/boot"
     out="$(PATH="$work/bin:$PATH" PGDATA="$work/pgdata" STUB_TCP="$2" STUB_BACKUP=ok MDB_PG_PITR=true \
         with_timeout $(( deadline * 3 )) bash "$work/conv-wait.sh" 2>&1)" || true
     if [[ "$3" == converges ]]; then
@@ -160,6 +161,13 @@ wait_case() {   # $1: postmaster.pid (pm), $2: TCP up|down, $3: converges|waits,
 wait_case init     down waits     "the init server (another PID, socket only)"
 wait_case starting down waits     "the real server, still starting"
 wait_case none     down waits     "no postmaster.pid yet"
+# Escaped bug (check 15 on Linux, 2026-12-26): a server that was killed leaves
+# its postmaster.pid, saying ready. A new container numbers its processes the
+# same way, so that PID was already the run script on its way to being the
+# postmaster, child of s6-supervise: psql ran before the socket existed, and
+# mdb-converge's exit 2 stopped the container. Every start after a crash
+# failed. The file counts only if it was written since this boot began.
+wait_case real     down waits     "a postmaster.pid left by a killed server, with this boot's PID" 203001010000
 wait_case real     down converges "the real server, ready, with listen_addresses = '' (no TCP)"
 wait_case real     up   converges "the real server, ready, on TCP too"
 

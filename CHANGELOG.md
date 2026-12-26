@@ -486,6 +486,29 @@ waiving them.
   then started (check 152).
 - **Eight checks no longer pipe a whole array or file into `grep -q`.** On a busy host check 05 read a documented
   variable as undocumented (check 142).
+- **`make down` stops the databases instead of killing them.** PostgreSQL, MySQL, MariaDB and Cassandra
+  could not receive the stop signal, so each stop took 60 seconds, ended in a kill, and left crash recovery
+  for the next start. The ProxySQL poolers and the PostgreSQL backup service were killed too. Run `make up`
+  once to recreate the services, or upgrade the chart (checks 15, 72 and 162, design.md D-156).
+- **PostgreSQL comes back on the first start after a crash.** After a power cut or a kill, the first start
+  stopped with `mdb-converge` failed, and only the next one worked. Rebuild the image to get this:
+  `make build`, then `make up` (checks 10 and 138, design.md D-155).
+- **Scheduled backups work on Linux servers.** The backup containers could not read `secrets/` or write to
+  `backups/` there, so every scheduled PostgreSQL, MySQL and MariaDB backup failed (with an alert);
+  `make backup` was not affected. Run `make up` after upgrading to recreate them (checks 72 and 93,
+  design.md D-153).
+- **`make verify` no longer fails or stalls at random.** Stopping a finished probe's watchdog could be missed,
+  which cost its whole time limit, or could run a check's cleanup while it was still working (check 161,
+  design.md D-154).
+- **`make verify`'s live checks pass on plain Linux.** Checks 18, 78, 93, 98 and 116 relied on macOS's `stat`,
+  on the engine's DNS answering `*.localhost`, or on `age` being installed (check 160, design.md D-152).
+- **`make init-prod` and `up` work on a server without `age`.** The backup key is made in the `cli` image
+  there, which nothing had built yet, so both stopped. It is now built when needed (check 147, design.md
+  D-151).
+- **`dbpantry certs trust` makes Chrome on Linux accept the UIs.** It missed the store new Chrome versions use
+  (`~/.local/share/pki/nssdb`), and skipped the browser silently when `certutil` was not installed, as on
+  Ubuntu. It now covers both of Chrome's stores, and fails naming the package when `certutil` is missing
+  (check 92, design.md D-150).
 - **`dbpantry certs trust` works again after a cancelled macOS password dialog.** The certificate stayed in the
   keychain without being trusted, and the next run said it was already there. A cancelled dialog now leaves
   nothing behind, and a certificate left that way is trusted by the next run (check 92, design.md D-149).

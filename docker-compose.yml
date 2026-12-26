@@ -225,6 +225,12 @@ services:
     image: ${MDB_IMAGE_PREFIX:-localhost}/dbpantry-pg:${MDB_PG_VERSION:-17}
     restart: unless-stopped
     <<: *hardening
+    # It starts as root, and on Linux root without this capability can neither
+    # read the operator's secrets/ (0700) nor write to backups/ (check 72).
+    cap_add: [DAC_OVERRIDE]
+    # The image asks for SIGINT, which is for PostgreSQL. This is a shell in a
+    # day-long sleep, and it answers SIGTERM only (check 162).
+    stop_signal: SIGTERM
     entrypoint: ["/mdb/scripts/backup", "--engine", "pg", "--schedule"]
     # The sidecar runs on the engine's image but is NOT the engine, so the
     # inherited healthcheck (pg_isready / mysqladmin ping) would probe a server
@@ -291,6 +297,8 @@ services:
     image: ${MDB_IMAGE_PREFIX:-localhost}/dbpantry-mysql:${MDB_MYSQL_VERSION:-8.4}
     restart: unless-stopped
     <<: *hardening
+    # As for backup-pg: secrets/ and backups/ belong to the operator.
+    cap_add: [DAC_OVERRIDE]
     entrypoint: ["/mdb/scripts/backup", "--engine", "mysql", "--schedule"]
     # The sidecar runs on the engine's image but is NOT the engine, so the
     # inherited healthcheck (pg_isready / mysqladmin ping) would probe a server
@@ -356,6 +364,8 @@ services:
     image: ${MDB_IMAGE_PREFIX:-localhost}/dbpantry-mariadb:${MDB_MARIADB_VERSION:-11.8}
     restart: unless-stopped
     <<: *hardening
+    # As for backup-pg: secrets/ and backups/ belong to the operator.
+    cap_add: [DAC_OVERRIDE]
     entrypoint: ["/mdb/scripts/backup", "--engine", "mariadb", "--schedule"]
     # The sidecar runs on the engine's image but is NOT the engine, so the
     # inherited healthcheck (pg_isready / mysqladmin ping) would probe a server

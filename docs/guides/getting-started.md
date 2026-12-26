@@ -143,6 +143,10 @@ once and browsers accept every UI without a warning:
 make certs-trust        # dbpantry certs trust; macOS asks for your password
 ```
 
+On Linux, Chrome keeps its own store, which `certs-trust` writes with `certutil`: install
+`libnss3-tools` (Debian, Ubuntu) or `nss-tools` (Fedora, Oracle Linux) first. In Firefox, and in
+Chromium installed as a snap, import `certs/web/root.crt` in the browser's certificate settings.
+
 `make certs-untrust` removes it. A deleted home or an old demo leaves its own CA trusted:
 `make certs-list` shows every one this machine trusts, and `make certs-prune` removes those that
 are not this home's, after you type `PRUNE`. The dashboard has the same four actions under

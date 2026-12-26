@@ -43,20 +43,30 @@ scratch_up || vfail "make up with the ui profile failed"
 
 wait_for 90 "caddy to start" scratch_call mdb_service_running caddy
 
-# Each UI must answer over HTTPS through Caddy. Caddy's internal CA is not in
-# any trust store, so --no-check-certificate is correct here; what is asserted
-# is that TLS is served and the app responds, not that the local CA chains to a
-# public root.
+https_port="$(mdb_env_get MDB_CADDY_HTTPS_PORT "$SCRATCH_HOME/.env")"
+http_port="$(mdb_env_get MDB_CADDY_HTTP_PORT "$SCRATCH_HOME/.env")"
+[[ -n "$https_port" && -n "$http_port" ]] || vfail "the scratch stack names no Caddy ports"
+command -v curl >/dev/null 2>&1 || vfail "curl is required"
+jar="$(mktemp)"
+add_cleanup "rm -f '$jar'"
+browse() {
+    local host="$1"; shift
+    curl -s --max-time 20 --resolve "$host:$https_port:127.0.0.1" --resolve "$host:$http_port:127.0.0.1" \
+        -c "$jar" -b "$jar" "$@"
+}
+
+# Each UI must answer over HTTPS through Caddy, asked from the host as a browser
+# asks. This ran wget inside the Caddy container, where *.localhost resolves
+# only if the engine's DNS answers it: OrbStack's does, plain Docker on Linux
+# does not, so the check failed there on UIs that worked (2026-12-26). -k: the
+# web CA is not trusted yet; that its certificates chain is asserted below.
 #
 # "Container running" is NOT readiness: pgAdmin's container reports running
 # roughly 25 seconds before gunicorn starts listening, and Caddy answers 502 in
 # the meantime. So each route is polled until it answers, with a budget -- a UI
 # that never comes up still fails.
 ui_status() {
-    scratch_exec caddy \
-        wget -qO /dev/null --no-check-certificate --server-response \
-        "https://${1}.${domain}/" 2>&1 \
-        | awk '$1 ~ /^HTTP\// {print $2}' | tail -1
+    browse "$1.$domain" -k -o /dev/null -w '%{http_code}' "https://$1.$domain:$https_port/"
 }
 
 for ui in adminer pgadmin pma; do
@@ -104,17 +114,6 @@ vinfo "pgAdmin servers.json present"
 # read configuration file", pgAdmin printed "Failed to load preferences", and
 # http:// redirected to port 443 instead of the published one. Each is
 # asserted here through the published ports, as a browser reaches them.
-https_port="$(mdb_env_get MDB_CADDY_HTTPS_PORT "$SCRATCH_HOME/.env")"
-http_port="$(mdb_env_get MDB_CADDY_HTTP_PORT "$SCRATCH_HOME/.env")"
-[[ -n "$https_port" && -n "$http_port" ]] || vfail "the scratch stack names no Caddy ports"
-command -v curl >/dev/null 2>&1 || vfail "curl is required"
-jar="$(mktemp)"
-add_cleanup "rm -f '$jar'"
-browse() {
-    local host="$1"; shift
-    curl -s --max-time 20 --resolve "$host:$https_port:127.0.0.1" --resolve "$host:$http_port:127.0.0.1" \
-        -c "$jar" -b "$jar" "$@"
-}
 
 # 1. Every UI's certificate chains to the web CA that scripts/certs generated in
 # the home -- the one `dbpantry certs trust` installs -- and that CA can sign

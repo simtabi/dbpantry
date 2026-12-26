@@ -79,7 +79,8 @@ x-patroni: &patroni
   security_opt:
     - no-new-privileges:true
   cap_drop: [ALL]
-  cap_add: [CHOWN, SETUID, SETGID, DAC_OVERRIDE, FOWNER]
+  # KILL: root stops a server that runs as postgres (design.md D-156).
+  cap_add: [CHOWN, SETUID, SETGID, DAC_OVERRIDE, FOWNER, KILL]
   environment: &patroni_env
     # The data directory is a CHILD of the mounted volume, never the mount
     # point itself. Bootstrapping a replica makes Patroni remove or rename the

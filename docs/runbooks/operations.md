@@ -223,7 +223,8 @@ creates is 0700; an existing directory keeps its mode, because the backup sideca
   dump can be restored, and anyone holding it can read them all.
 - `make backup-key` (`dbpantry backup key`) makes the pair and never replaces an existing private
   key. `make up` makes one when encryption is on and the public key is missing.
-- age runs on the host when it has one, otherwise in the `cli` image (`MDB_BACKUP_AGE_TOOL`).
+- age runs on the host when it has one, otherwise in the `cli` image (`MDB_BACKUP_AGE_TOOL`), which
+  making the key builds if it is missing.
 
 The PITR repository is encrypted separately: pgBackRest encrypts it before it leaves the machine.
 

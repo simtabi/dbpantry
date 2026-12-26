@@ -1044,6 +1044,50 @@ Not adopted: extending check 142 to pipes into `head`. Those producers print onc
 - **On macOS a certificate in the keychain is not yet trusted.** `security add-trusted-cert` adds the certificate first and asks for the password second, so a cancelled dialog left it there without trust settings, and the next `certs trust` said "already in the login keychain" while browsers still refused the page. `trust` now asks `security verify-cert` too, which also repairs a certificate left that way, and on a failure it removes what it added and says the CA is not trusted (check 92).
 - **Retry and Restart ask for the typed word.** The server refuses to restart a destructive job without its confirmation, and the job drawer never asked for it, so both buttons failed for every such action. They now open the same form as the first run. The form takes the focus once it is fully shown: before that, the drawer behind it pulls the focus back and typing goes nowhere.
 
+**D-150: on Linux, trust reaches the store Chrome reads, or fails (2026-12-26).** Chrome 159 on a new Ubuntu 26.04 desktop, in a throwaway VM, refused the UIs (`ERR_CERT_AUTHORITY_INVALID`) after a `certs trust` that reported success, while OpenSSL accepted them from the system store.
+
+- **Chrome does not use the system store there.** It reads `~/.pki/nssdb` when that exists, and otherwise `pki/nssdb` in the XDG data directory (`~/.local/share`), which is where it now makes its store. D-112 wrote the first only. `trust`, `untrust`, `list` and `prune` now cover both.
+- **Installed and never started, Chrome has no store.** `trust` makes `~/.pki/nssdb`, readable by the user only, since older and newer versions both read it.
+- **No `certutil` is a failure.** Ubuntu does not install it, and `trust` skipped the browser without a word. When Chrome or Chromium is installed, or has a store, it now updates the system store, names the package to install and exits non-zero. A machine without them needs no `certutil`.
+- **Not covered:** Firefox, which keeps a store per profile, and Chromium from a snap, which has its own home directory.
+
+**D-151: the backup key builds the image it needs (2026-12-26).** On a host with no `age` and no `cli` image, `make init-prod` turned backup encryption on, said `up` would make the key, and then failed its own `check-env` for want of it. `up` makes the key before anything builds an image, so it stopped there too. Every production server without `age` installed hit this; it was found by the first full live run on such a host.
+
+- **`scripts/backup-key` builds the `cli` image when it will run `age-keygen` in it and it is missing**, which covers `init-prod`, `up` and `backup key` alike. Relaxing `check-env` while rendering was rejected: `init-prod` must write an env file that passes it (spec section 18, criterion 2).
+- **Check 147 forces the image path** with `MDB_BACKUP_AGE_TOOL=image`, so a machine that has `age` tests it too.
+
+**D-152: the live checks run on plain Linux, not only on a Mac (2026-12-26).** The first full live run on Ubuntu 26.04 with Docker Engine failed checks that pass on macOS, for reasons in the checks themselves.
+
+- **A UI is asked for from the host, never from inside a container.** Check 18 ran `wget https://adminer.db.localhost` in the Caddy container, where only some engines' DNS answers `*.localhost`: OrbStack's does, Docker Engine's does not. It now goes through the published port, as a browser does.
+- **`file_mode` reads a file's mode**, with GNU `stat` tried first. Five checks tried BSD's `stat -f` first, which on Linux prints details of the file system before it fails. Check 160 refuses that order in every script.
+- **A tool that may be absent is asserted, not assumed.** Without `age` on the host, check 93 requires `MDB_BACKUP_AGE_TOOL=host` to be refused with the reason and to leave no dump.
+
+**D-153: the backup sidecars keep `DAC_OVERRIDE` (2026-12-26).** They start as root with every capability dropped. On Linux that root is refused the operator's `secrets/` (0700, files 0600) and `backups/`, so every scheduled backup of PostgreSQL, MySQL and MariaDB failed there, with an alert each time; `make backup` from the host was not affected. Docker on macOS does not enforce those modes, and no live check had run a sidecar's backup on Linux.
+
+- **The same capability the engines, poolers and phpMyAdmin have for the same files.** It reaches only what the sidecar mounts: `secrets/`, `scripts/` and `engines/` read-only, and `backups/`. Running as the operator's uid instead was rejected: the uid would have to reach Compose from the environment, and a plain `docker compose up` would lack it.
+- **Check 72 now requires it** of any service that starts as root and mounts either directory, without a container, so a Mac catches it too; check 93 proves a sidecar dump live.
+- **Dumps a sidecar writes belong to root**, mode 0644, in the operator's own directory, which the host's restore, retention and verification can read and prune.
+
+**D-154: the harness stops its watchdogs with USR1, and only a check cleans up after itself (2026-12-26).** `with_timeout` sent its watchdog a TERM as soon as the command ended, and `lib.sh` traps TERM. A process bash has just forked keeps its parent's traps for an instant. A TERM in that instant was lost, so an instant probe took its whole limit, or ran the check's own exit trap, which removed the files and test stacks of a check still running. On Linux 3 of the first 84 to 346 commands were hit; check 152 failed about one run in three.
+
+- **USR1 is trapped by nothing else here**, so it ends the watchdog at any moment. Retrying the TERM was rejected: it answers the lost signal, not the wrong cleanup.
+- **`mdb_cleanup` returns at once in any process but the check's own.** Check 161 proves both.
+
+**D-155: PostgreSQL comes back on the first start after a crash (2026-12-26).** A killed server leaves `postmaster.pid` in its volume, still saying `ready`. A new container numbers its processes the same way, so that PID is already the service's run script, on its way to being the postmaster and a child of `s6-supervise`: exactly what `50-converge.sh` takes for the real server (D-138's probe). It connected before the socket existed, `mdb-converge` exited 2 and s6 stopped the container. After every kill, the first start failed and the second worked.
+
+- **The file counts only if it is newer than this boot**, which `10-perms.sh` marks in `/run/mdb/boot` before PostgreSQL starts. The probe still asks no setting of the server.
+- **Deleting the old file at boot was rejected:** it is PostgreSQL's own lock against two servers on one data directory.
+- **Checks 138 (the script) and 10 (a real container, killed twice)** prove it.
+
+**D-156: a stop is a stop, not a kill (2026-12-26).** The engine services drop every capability and get five back. `KILL` was not one of them, and s6's root supervisor needs it to signal a server that runs as another user. So `make down` waited out the 60 second grace period and Docker killed the server. Measured on Docker Engine, Ubuntu 26.04: PostgreSQL, MySQL, MariaDB and Cassandra all ended with exit 137, and the next boot ran crash recovery. Check 10 passed throughout, because it starts a plain container, which has `KILL`. Two more services were killed for reasons of their own.
+
+- **`KILL` joins the list** in `scripts/gen-compose`, `compose.ha.yml` and the chart's engine, Patroni and restore-test pods. It is in the Pod Security "baseline" set, and it reaches only processes in the same container.
+- **The ProxySQL poolers trap SIGTERM.** Their bootstrap is a shell running as PID 1, which ignores a signal it does not trap.
+- **`backup-pg` is stopped with SIGTERM.** It inherited the image's SIGINT, which bash holds back until its foreground `sleep`, a day long, ends.
+- **Check 162 stops a stack of all of these** and fails on any that had to be killed. Check 15 requires that `make down` leaves no crash recovery behind, and check 72 requires `KILL` wherever a supervisor runs a server.
+
+**D-157: a check never pipes cat into `grep -q` (2026-12-26).** Check 97 failed at random on Ubuntu 26.04, 43 of 120 runs under load, saying a logged call was missing. Its `calls | grep -q` prints the log with `cat`, which there writes again after grep has left at its first match, takes the SIGPIPE, and under `pipefail` turns a found line into a missing one. Check 92 had the same form. Both match a here-string now, and check 118, which already forbade this for container logs and fetched pages, forbids it for `cat` too.
+
 ## 8. arm64 deliverability
 
 **Nothing in the spec is undeliverable on arm64.** The named unknown anticipated gaps that do not exist:

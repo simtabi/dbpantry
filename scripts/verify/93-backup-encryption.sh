@@ -36,9 +36,8 @@ vinfo "check-env refuses encryption without a valid public key"
 # the recipient in .env, and it never overwrites an identity.
 out="$(scratch_run "$DBPANTRY_BIN" backup key --plain 2>&1)" || vfail "dbpantry backup key failed: $(tail -5 <<< "$out")"
 [[ -s "$id_file" ]] || vfail "backup key wrote no identity at keys/backup.age-identity"
-perm() { stat -f '%Lp' "$1" 2>/dev/null || stat -c '%a' "$1"; }
-[[ "$(perm "$id_file")" == 600 && "$(perm "$home/keys")" == 700 ]] \
-    || vfail "the identity is $(perm "$id_file") in a $(perm "$home/keys") directory, not 600 in 700"
+[[ "$(file_mode "$id_file")" == 600 && "$(file_mode "$home/keys")" == 700 ]] \
+    || vfail "the identity is $(file_mode "$id_file") in a $(file_mode "$home/keys") directory, not 600 in 700"
 recipient="$(mdb_env_get MDB_BACKUP_AGE_RECIPIENT "$home/.env")"
 [[ "$recipient" == age1* ]] || vfail "backup key did not set MDB_BACKUP_AGE_RECIPIENT (got '$recipient')"
 before="$(cksum < "$id_file")"
@@ -74,16 +73,28 @@ assert_encrypted() {
 }
 
 # 3. A dump from the host (make backup), with the host's age and with the cli image's.
+# On a host without age, asking for the host's is refused with the reason, and
+# leaves no plaintext dump behind (2026-12-26: this half assumed age installed).
 for tool in host image; do
     db="enc_$tool"
     seed "$db"
+    if [[ "$tool" == host ]] && ! command -v age >/dev/null 2>&1; then
+        if out="$(scratch_run env MDB_BACKUP_AGE_TOOL=host make backup ENGINE=pg DB="$db" 2>&1)"; then
+            vfail "make backup with MDB_BACKUP_AGE_TOOL=host succeeded on a host without age"
+        fi
+        [[ "$out" == *"age: not installed here"* ]] || vfail "the refusal does not say age is missing: $(tail -3 <<< "$out")"
+        left="$(find "$dumps" -maxdepth 1 -name "pg_${db}_*")"
+        [[ -z "$left" ]] || vfail "a backup refused for want of age left files behind: $left"
+        vinfo "host age: not installed here, so the backup is refused, says so and leaves nothing"
+        continue
+    fi
     scratch_run env MDB_BACKUP_AGE_TOOL="$tool" make backup ENGINE=pg DB="$db" >/dev/null 2>&1 \
         || vfail "make backup with MDB_BACKUP_AGE_TOOL=$tool failed"
     f="$(assert_encrypted "$db")"
     # Ciphertext stays readable to the backup sidecar, which pushes the whole
     # directory as the engine's uid (F-007); only plaintext dumps are 0600.
     for g in "$f" "$f.sha256"; do
-        [[ "$(perm "$g")" == 644 ]] || vfail "the encrypted host dump $(basename "$g") is mode $(perm "$g"), expected 644"
+        [[ "$(file_mode "$g")" == 644 ]] || vfail "the encrypted host dump $(basename "$g") is mode $(file_mode "$g"), expected 644"
     done
     scratch_exec pg psql -U postgres -q -c "DROP DATABASE $db;" >/dev/null 2>&1 || true
     scratch_run env MDB_BACKUP_AGE_TOOL="$tool" make restore ENGINE=pg DB="$db" FILE="$f" CONFIRM=yes >/dev/null 2>&1 \
@@ -95,8 +106,8 @@ done
 # 4. A dump written inside the backup sidecar (the scheduled path), which holds
 # the public key only.
 seed enc_sidecar
-scratch_exec backup-pg /mdb/scripts/backup --engine pg --db enc_sidecar >/dev/null 2>&1 \
-    || vfail "a backup inside the sidecar failed"
+out="$(scratch_exec backup-pg /mdb/scripts/backup --engine pg --db enc_sidecar 2>&1)" \
+    || vfail "a backup inside the sidecar failed: $(tail -5 <<< "$out")"
 f="$(assert_encrypted enc_sidecar)"
 # Everything the sidecar mounts that could hold a key: its secrets, the dumps,
 # the .env, and any keys/ directory. Not /mdb/scripts, which names the key

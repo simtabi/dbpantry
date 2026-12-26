@@ -170,8 +170,8 @@ func (a *app) certsCmd() *cobra.Command {
 		Long: `Install the home's web CA root (certs/web/root.crt) in this machine's trust
 store, so browsers accept https://*.db.localhost without a warning
 (scripts/certs --trust, design.md D-112): the login keychain on macOS, the
-system store and the NSS browser database on Linux (through sudo), the Windows
-user store under WSL. The CA can sign for localhost names only. Run it once
+system store (through sudo) and Chrome's own store on Linux, the Windows user
+store under WSL. On Linux with Chrome installed it needs certutil. The CA can sign for localhost names only. Run it once
 per home; a second run changes nothing.`,
 		Args: cobra.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) error { return a.runSteps(c, script("scripts/certs", "--trust")) },

@@ -87,10 +87,10 @@ before="$(received backup.failed)"
 chmod 0555 "$home/backups"
 ( scratch_run env MDB_BACKUP_INTERVAL_SECONDS=3600 scripts/backup --engine pg --schedule >"$tmp/sched.log" 2>&1 ) &
 spid=$!
-add_cleanup "kill $spid 2>/dev/null || true; pkill -f 'backup --engine pg --schedule' 2>/dev/null || true; chmod 0755 '$home/backups' 2>/dev/null || true"
+# The loop's own sleep goes first: once the loop has died it belongs to init, and
+# it lasted a day.
+add_cleanup "for p in \$(pgrep -f 'backup --engine pg --schedule'); do pkill -P \$p sleep; done; kill $spid 2>/dev/null || true; pkill -f 'backup --engine pg --schedule' 2>/dev/null || true; chmod 0755 '$home/backups' 2>/dev/null || true"
 for _ in $(seq 1 60); do (( $(received backup.failed) > before )) && break; sleep 1; done
-kill "$spid" 2>/dev/null || true
-pkill -P "$spid" 2>/dev/null || true
 chmod 0755 "$home/backups"
 (( $(received backup.failed) > before )) || vfail "a failed scheduled backup raised no alert: $(tail -5 "$tmp/sched.log")"
 vinfo "a failed scheduled backup raises backup.failed, though the loop goes on"

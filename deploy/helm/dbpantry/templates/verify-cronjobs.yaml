@@ -85,7 +85,7 @@ spec:
                 allowPrivilegeEscalation: false
                 capabilities:
                   drop: [ALL]
-                  add: [CHOWN, SETUID, SETGID, DAC_OVERRIDE, FOWNER]
+                  add: [CHOWN, SETUID, SETGID, DAC_OVERRIDE, FOWNER, KILL]
               env:
                 {{- range $k, $v := $e.env }}
                 - name: {{ $k }}

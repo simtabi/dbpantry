@@ -53,6 +53,8 @@ run() {
         STUB_LOG="$log" STUB_S="$os" bash scripts/install-host --bin "$bin" "$@" 2>&1
 }
 calls() { cat "$log"; }
+# Matched with a here-string: a cat piped into `grep -q` can lose a match (check 118).
+called() { grep "$@" <<<"$(calls)"; }
 unitdir="$sys/etc/systemd/system"
 units=(dbpantry-shop.service dbpantry-shop-watch.service dbpantry-shop-watch.timer
        dbpantry-shop-verify-backups.service dbpantry-shop-verify-backups.timer)
@@ -94,11 +96,11 @@ grep -q 'OnUnitActiveSec=15min' "$unitdir/dbpantry-shop-watch.timer" || vfail "w
 grep -q 'backup verify$' "$unitdir/dbpantry-shop-verify-backups.service" || vfail "the verify unit does not run backup verify"
 grep -q 'OnCalendar=\*-\*-\* 04:30:00' "$unitdir/dbpantry-shop-verify-backups.timer" || vfail "backup verify is not daily at 04:30"
 grep -qiE 'password|secret|token' "$unitdir"/dbpantry-shop* && vfail "a unit names a secret"
-calls | grep -q 'systemctl daemon-reload' || vfail "systemd was not reloaded"
-calls | grep -qx 'systemctl enable dbpantry-shop.service' || vfail "the boot unit was not enabled: $(calls | tr '\n' ';')"
-calls | grep -qx 'systemctl enable --now dbpantry-shop-watch.timer dbpantry-shop-verify-backups.timer' \
+called -q 'systemctl daemon-reload' || vfail "systemd was not reloaded"
+called -qx 'systemctl enable dbpantry-shop.service' || vfail "the boot unit was not enabled: $(calls | tr '\n' ';')"
+called -qx 'systemctl enable --now dbpantry-shop-watch.timer dbpantry-shop-verify-backups.timer' \
     || vfail "the timers were not enabled and started: $(calls | tr '\n' ';')"
-calls | grep -q '^sudo ' || vfail "system units were written without sudo"
+called -q '^sudo ' || vfail "system units were written without sudo"
 vinfo "Linux: boot unit and two timers written, absolute paths, no secret, enabled through sudo"
 
 # 3. A second install is the same; uninstall removes exactly ours.
@@ -108,11 +110,11 @@ run Linux >/dev/null || vfail "a second install failed"
 run Linux --uninstall >/dev/null || vfail "uninstall failed"
 for u in "${units[@]}"; do [[ ! -e "$unitdir/$u" ]] || vfail "uninstall left $u"; done
 [[ -s "$unitdir/other.service" ]] || vfail "uninstall removed a unit that is not dbpantry's"
-calls | grep -qx "sudo systemctl disable --now dbpantry-shop-watch.timer dbpantry-shop-verify-backups.timer" \
+called -qx "sudo systemctl disable --now dbpantry-shop-watch.timer dbpantry-shop-verify-backups.timer" \
     || vfail "uninstall did not stop and disable the timers: $(calls | tr '\n' ';')"
 # The boot unit is disabled, not stopped: stopping it runs its ExecStop, which
 # would take the stack down. Uninstall leaves the stack as it is.
-calls | grep -qx "sudo systemctl disable dbpantry-shop.service" \
+called -qx "sudo systemctl disable dbpantry-shop.service" \
     || vfail "uninstall did not disable the boot unit (or stopped it): $(calls | tr '\n' ';')"
 vinfo "install is repeatable; uninstall removes exactly its five units"
 
@@ -121,8 +123,8 @@ out="$(run Linux --user)" || vfail "install-host --user failed: $out"
 udir="$userhome/.config/systemd/user"
 for u in "${units[@]}"; do [[ -s "$udir/$u" ]] || vfail "--user wrote no $u"; done
 grep -q '^User=' "$udir/dbpantry-shop.service" && vfail "a user unit sets User="
-calls | grep -q '^sudo ' && vfail "--user used sudo"
-calls | grep -q 'systemctl --user enable --now dbpantry-shop-watch.timer' || vfail "--user did not enable the timers with systemctl --user"
+called -q '^sudo ' && vfail "--user used sudo"
+called -q 'systemctl --user enable --now dbpantry-shop-watch.timer' || vfail "--user did not enable the timers with systemctl --user"
 [[ "$out" == *"loginctl enable-linger"* ]] || vfail "--user does not say how to keep units running after logout"
 vinfo "Linux --user: the user's systemd, no sudo"
 
@@ -137,11 +139,11 @@ done
 grep -q '<key>RunAtLoad</key>' "$adir/com.simtabi.dbpantry.shop.up.plist" || vfail "the up agent does not run at login"
 grep -q '<integer>900</integer>' "$adir/com.simtabi.dbpantry.shop.watch.plist" || vfail "watch is not every 900s"
 grep -q '<key>Hour</key>' "$adir/com.simtabi.dbpantry.shop.verify-backups.plist" || vfail "backup verify is not on a calendar"
-calls | grep -q 'launchctl bootstrap gui/501 ' || vfail "the agents were not loaded: $(calls | tr '\n' ';')"
-calls | grep -q '^sudo ' && vfail "macOS used sudo"
+called -q 'launchctl bootstrap gui/501 ' || vfail "the agents were not loaded: $(calls | tr '\n' ';')"
+called -q '^sudo ' && vfail "macOS used sudo"
 run Darwin --uninstall >/dev/null || vfail "uninstall failed on macOS"
 [[ -z "$(ls -A "$adir" 2>/dev/null)" ]] || vfail "uninstall left agents: $(ls "$adir")"
-calls | grep -q 'launchctl bootout gui/501/com.simtabi.dbpantry.shop.watch' || vfail "uninstall did not unload the agents"
+called -q 'launchctl bootout gui/501/com.simtabi.dbpantry.shop.watch' || vfail "uninstall did not unload the agents"
 vinfo "macOS: three agents in LaunchAgents, loaded and unloaded; no sudo"
 
 # 6. Anything else is refused with the units to write by hand.
