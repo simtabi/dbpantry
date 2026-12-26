@@ -118,11 +118,20 @@ admin "DELETE FROM mysql_servers;
        VALUES (0, '${upstream}', ${upstream_port}, ${MAX_BACKEND_CONN:-100}, 1);
        LOAD MYSQL SERVERS TO RUNTIME; SAVE MYSQL SERVERS TO DISK;"
 
+# The kind of verifier this server keeps, and the method clients are greeted
+# with. MariaDB has no caching_sha2_password: its accounts, the toolkit's
+# included, use mysql_native_password unless created otherwise (D-161).
+case "$(mysql_up "SELECT VERSION()")" in
+    *MariaDB*) auth_plugin=mysql_native_password ;;
+    ?*)        auth_plugin=caching_sha2_password ;;
+    *)         echo "proxysql: cannot read the server's version" >&2; exit 1 ;;
+esac
+
 admin "UPDATE global_variables SET variable_value='proxysql'
          WHERE variable_name='mysql-monitor_username';
        UPDATE global_variables SET variable_value='${mon_pw}'
          WHERE variable_name='mysql-monitor_password';
-       UPDATE global_variables SET variable_value='caching_sha2_password'
+       UPDATE global_variables SET variable_value='${auth_plugin}'
          WHERE variable_name='mysql-default_authentication_plugin';
        LOAD MYSQL VARIABLES TO RUNTIME; SAVE MYSQL VARIABLES TO DISK;"
 
@@ -131,7 +140,7 @@ admin "UPDATE global_variables SET variable_value='proxysql'
 users="$(mysql_up "
     SELECT CONCAT(user, '\t', HEX(authentication_string))
       FROM mysql.user
-     WHERE plugin = 'caching_sha2_password'
+     WHERE plugin = '${auth_plugin}'
        AND authentication_string <> ''
        AND user NOT IN ('root','mysql.sys','mysql.session','mysql.infoschema',
                         'proxysql_monitor','healthcheck')")"

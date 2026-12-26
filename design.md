@@ -1112,6 +1112,11 @@ Relied on: [Chromium's Linux certificate notes](https://chromium.googlesource.co
 - **It does not stop the stack itself.** That is an outage, and the operator's to choose; the message names `make down`.
 - **Check 29 runs the upgrade beside a running server** and requires the refusal, the names and no new volume.
 
+**D-161: the MariaDB pooler copies MariaDB's verifiers (2026-12-26).** ProxySQL's bootstrap copied only accounts that use `caching_sha2_password`. MariaDB has no such method: its accounts use `mysql_native_password`, so `mariadb-pooler` started with no application user and refused every login. Check 35 ran on MySQL alone and passed. The bootstrap now reads the server's version and uses that server's method, both for the accounts it copies and for the one ProxySQL greets clients with.
+
+- **One method per server, not both.** ProxySQL greets every client with a single method, and its documentation does not say whether an account stored under the other one can log in. An account created with another method is left out, as before.
+- **Check 35 runs on both engines** and failed on MariaDB before the change.
+
 ## 8. arm64 deliverability
 
 **Nothing in the spec is undeliverable on arm64.** The named unknown anticipated gaps that do not exist:

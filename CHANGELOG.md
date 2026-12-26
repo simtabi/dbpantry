@@ -476,6 +476,9 @@ waiving them.
   maintained menu. Each still runs through `MDB_<ENGINE>_BASE_IMAGE`, unsupported.
 
 ### Fixed
+- **`mariadb-pooler` lets MariaDB's users in.** It copied only accounts that use `caching_sha2_password`,
+  which MariaDB does not have, so it started with no application user and refused every login. It now
+  copies `mysql_native_password` accounts from a MariaDB server (check 35, design.md D-161).
 - **`make upgrade` ran beside a server still using the volume.** It starts the old version on the old volume to dump
   it. With the stack up, two servers shared one data directory, and PostgreSQL cannot see the other one from inside a
   container, so the data could be corrupted. It now refuses, names the container and changes nothing: run `make down`

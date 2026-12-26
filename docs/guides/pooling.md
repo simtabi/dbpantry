@@ -228,8 +228,9 @@ first — holding every application password would have given up the exact
 property the PostgreSQL side goes to some trouble to preserve.
 
 What it holds is a **verifier**, not a password. On start it copies each user's
-`caching_sha2_password` hash straight out of `mysql.user.authentication_string`,
-so ProxySQL knows no more than the server already does, and a compromised
+hash straight out of `mysql.user.authentication_string`: `caching_sha2_password`
+on MySQL, `mysql_native_password` on MariaDB. So ProxySQL knows no more than
+the server already does, and a compromised
 pooler yields what a read of that table would — not a set of usable passwords.
 
 ```
@@ -239,12 +240,13 @@ proxysql: mirrored 7 user verifier(s); no cleartext password was read
 Three consequences worth knowing:
 
 **It mirrors on start.** `make new-project ENGINE=mysql` and `make rotate-secrets`
-restart a running pooler for you. For a user you create another way, run
-`dbpantry pooler sync mysql`.
+restart a running pooler for you, and so do the same commands with
+`ENGINE=mariadb`. For a user you create another way, run `dbpantry pooler sync mysql`
+(or `mariadb`).
 
-**This is tested with MySQL only.** `mariadb-pooler` starts, but it copies
-`caching_sha2_password` users and MariaDB's accounts use another method, so it has no
-application user to let in ([follow-ups](../reference/follow-ups.md)).
+**It copies one method per engine**, the one the toolkit's own accounts use. A user you
+create with another method, such as `ed25519` on MariaDB, is not copied and cannot log in
+through the pooler.
 
 **ProxySQL gets its own narrow account**, not root — root stays restricted to
 the local socket. The account has exactly two privileges: `SELECT` on
@@ -252,9 +254,10 @@ the local socket. The account has exactly two privileges: `SELECT` on
 admin interface on 6032 is never published, because that interface can read
 every verifier it holds.
 
-Check 35 asserts all of it: a user connects through the pooler, what is stored
-begins with the `$A$` verifier prefix and does not contain the password, the
-pooler's account holds no `SUPER`, and a wrong password is still refused.
+Check 35 asserts all of it, on MySQL and on MariaDB: a user connects through the
+pooler, what is stored is that server's kind of verifier (`$A$…` or `*` and 40 hex
+digits) and does not contain the password, the pooler's account holds no `SUPER`, and a
+wrong password is still refused.
 
 ## MongoDB, Cassandra, FerretDB: the driver already does it
 

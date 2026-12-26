@@ -299,9 +299,9 @@ it at the engine's Service; with `ha`, `pg-pooler` follows the primary through
 here and loaded into kind like the engines'. Passwords stay in files: each
 exporter reads its own as it starts.
 
-ProxySQL copies the server's users when it starts. `project new --engine mysql`
-restarts its Deployment for you (`kubectl rollout restart`); for a user you create
-another way, run `dbpantry pooler sync mysql`. pgBouncer looks each login up and
+ProxySQL copies the server's users when it starts. `project new` for MySQL or
+MariaDB restarts its Deployment for you (`kubectl rollout restart`); for a user you create
+another way, run `dbpantry pooler sync mysql` (or `mariadb`). pgBouncer looks each login up and
 needs nothing.
 
 Prometheus keeps its data in an `emptyDir`; set `MDB_K8S_PROMETHEUS_STORAGE=10Gi`
