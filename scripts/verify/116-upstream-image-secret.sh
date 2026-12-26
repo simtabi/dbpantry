@@ -29,8 +29,8 @@ n=0
 while read -r eng secret envvar; do
     n=$(( n + 1 ))
     f="$SCRATCH_HOME/secrets/$secret"
-    [[ "$(stat -f '%Lp' "$f" 2>/dev/null || stat -c '%a' "$f")" == 644 ]] \
-        || vfail "init wrote $secret with mode $(stat -f '%Lp' "$f" 2>/dev/null || stat -c '%a' "$f"); $eng's upstream image reads it as its own user"
+    [[ "$(file_mode "$f")" == 644 ]] \
+        || vfail "init wrote $secret with mode $(file_mode "$f"); $eng's upstream image reads it as its own user"
     svc="$(awk -v s="  $eng:" '$0==s{f=1;next} f&&/^  [a-z0-9-]+:$/{exit} f' "$compose")"
     printf '%s\n' "$svc" | grep -qE "^      $envvar: /run/mdb-secrets/$secret$" \
         || vfail "$eng's $envvar does not point at its own secret mount: $(printf '%s\n' "$svc" | grep "$envvar")"
@@ -48,7 +48,7 @@ while read -r eng secret envvar; do
     # An older home keeps 0600 (init never runs twice): render-config heals it.
     chmod 0600 "$f"
     scratch_run scripts/render-config >/dev/null 2>&1 || vfail "render-config failed in the scratch home"
-    [[ "$(stat -f '%Lp' "$f" 2>/dev/null || stat -c '%a' "$f")" == 644 ]] || vfail "render-config did not heal $secret back to 0644"
+    [[ "$(file_mode "$f")" == 644 ]] || vfail "render-config did not heal $secret back to 0644"
     # shellcheck disable=SC2016  # expanded by the inner bash
     [[ "$(scratch_run bash -c '. scripts/secrets-lib.sh && mdb_secret_mode "$1"' x "$secret")" == 0644 ]] \
         || vfail "secrets-lib would rewrite $secret as 0600 on rotation or pull"
@@ -56,6 +56,6 @@ done <<<"$upstream"
 (( n >= 1 )) || vfail "inspected no upstream engine"
 
 # A derived engine keeps the 0600 file behind the 0700 directory.
-[[ "$(stat -f '%Lp' "$SCRATCH_HOME/secrets/pg_superuser_password.txt" 2>/dev/null || stat -c '%a' "$SCRATCH_HOME/secrets/pg_superuser_password.txt")" == 600 ]] \
+[[ "$(file_mode "$SCRATCH_HOME/secrets/pg_superuser_password.txt")" == 600 ]] \
     || vfail "pg's root password, which its own image reads as root, is no longer 0600"
 vinfo "$n upstream engine(s) read their root password from a 0644 file mounted as a Compose secret; render-config heals an older 0600; derived engines keep 0600"

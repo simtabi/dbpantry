@@ -232,8 +232,8 @@ if (( PROD )); then
     if MDB_ENV_FILE="$TARGET" "$ROOT/scripts/backup-key" --heal >/dev/null; then
         printf '  dumps are encrypted with age; keep keys/backup.age-identity OFF this machine\n'
     else
-        # shellcheck disable=SC2016  # backticks are prose here
-        printf '  dumps will be encrypted: no age on the host and no cli image yet, so `dbpantry up` makes the key\n'
+        printf '  could not make the backup key: production encrypts its dumps, so init stops here\n' >&2
+        exit 1
     fi
     printf '  UI login: admin / (see secrets/ui_password.txt)\n'
     printf '\n'

@@ -192,19 +192,39 @@ trusted_macos() {
     done <<<"$all"
 }
 trusted_linux() {
-    local f nick sys="${MDB_TRUST_SYSROOT:-}"
+    local f nick db sys="${MDB_TRUST_SYSROOT:-}"
     for f in "$sys"/usr/local/share/ca-certificates/dbpantry-*-web-ca.crt \
              "$sys"/etc/pki/ca-trust/source/anchors/dbpantry-*-web-ca.crt; do
         [[ -f "$f" ]] && web_ca_line <"$f"
     done
-    if command -v certutil >/dev/null 2>&1 && [[ -d "$HOME/.pki/nssdb" ]]; then
-        while IFS= read -r nick; do
-            [[ -n "$nick" ]] && certutil -d "sql:$HOME/.pki/nssdb" -L -n "$nick" -a 2>/dev/null | web_ca_line
-        done <<<"$(nss_names)"
+    if command -v certutil >/dev/null 2>&1; then
+        while IFS= read -r db; do
+            [[ -n "$db" ]] || continue
+            while IFS= read -r nick; do
+                [[ -n "$nick" ]] && certutil -d "sql:$db" -L -n "$nick" -a 2>/dev/null | web_ca_line
+            done <<<"$(nss_names "$db")"
+        done <<<"$(nss_dbs)"
     fi
     return 0
 }
-nss_names() { certutil -d "sql:$HOME/.pki/nssdb" -L 2>/dev/null | grep -oE '^dbpantry-[A-Za-z0-9_.-]+-web-ca' || true; }
+# nss_dbs -- the certificate stores Chrome and Chromium may read on Linux: they
+# use ~/.pki/nssdb when it exists, and the one in the XDG data directory, where
+# a new installation makes it, otherwise (design.md D-150).
+nss_dbs() {
+    local db
+    for db in "$HOME/.pki/nssdb" "${XDG_DATA_HOME:-$HOME/.local/share}/pki/nssdb"; do
+        [[ ! -d "$db" ]] || printf '%s\n' "$db"
+    done
+}
+nss_names() { certutil -d "sql:$1" -L 2>/dev/null | grep -oE '^dbpantry-[A-Za-z0-9_.-]+-web-ca' || true; }
+# chrome_installed SYSROOT -- a browser that reads those stores is installed.
+chrome_installed() {
+    local b
+    for b in google-chrome google-chrome-stable chromium chromium-browser; do
+        [[ ! -x "$1/usr/bin/$b" ]] || return 0
+    done
+    return 1
+}
 trusted_wsl() {
     # PowerShell, not certutil.exe -store: certutil's labels are translated.
     # shellcheck disable=SC2016  # expanded by PowerShell
@@ -215,7 +235,7 @@ trusted_wsl() {
 untrust_macos() { security delete-certificate -t -Z "$1" "$HOME/Library/Keychains/login.keychain-db" >/dev/null; }
 untrust_wsl() { certutil.exe -user -delstore Root "$1" >/dev/null; }
 untrust_linux() {
-    local f nick sys="${MDB_TRUST_SYSROOT:-}"
+    local f nick db sys="${MDB_TRUST_SYSROOT:-}"
     for f in "$sys"/usr/local/share/ca-certificates/dbpantry-*-web-ca.crt \
              "$sys"/etc/pki/ca-trust/source/anchors/dbpantry-*-web-ca.crt; do
         [[ -f "$f" && "$(web_ca_line <"$f" | cut -f1)" == "$1" ]] || continue
@@ -226,12 +246,15 @@ untrust_linux() {
             *) sudo update-ca-trust ;;
         esac
     done
-    if command -v certutil >/dev/null 2>&1 && [[ -d "$HOME/.pki/nssdb" ]]; then
-        while IFS= read -r nick; do
-            [[ -n "$nick" ]] || continue
-            [[ "$(certutil -d "sql:$HOME/.pki/nssdb" -L -n "$nick" -a 2>/dev/null | web_ca_line | cut -f1)" == "$1" ]] || continue
-            certutil -d "sql:$HOME/.pki/nssdb" -D -n "$nick"
-        done <<<"$(nss_names)"
+    if command -v certutil >/dev/null 2>&1; then
+        while IFS= read -r db; do
+            [[ -n "$db" ]] || continue
+            while IFS= read -r nick; do
+                [[ -n "$nick" ]] || continue
+                [[ "$(certutil -d "sql:$db" -L -n "$nick" -a 2>/dev/null | web_ca_line | cut -f1)" == "$1" ]] || continue
+                certutil -d "sql:$db" -D -n "$nick"
+            done <<<"$(nss_names "$db")"
+        done <<<"$(nss_dbs)"
     fi
 }
 # can_sudo -- a dashboard job has no terminal to ask for a password on, so say
@@ -328,7 +351,7 @@ trust_macos() {
 trust_linux() {
     # MDB_TRUST_SYSROOT prefixes the store directories: empty on a real
     # system, a scratch tree in check 92 (or a chroot).
-    local name dst="" sys="${MDB_TRUST_SYSROOT:-}"
+    local name db dbs dst="" sys="${MDB_TRUST_SYSROOT:-}"
     name="dbpantry-$(web_project)-web-ca"
     # Debian has the directory without the ca-certificates package too, and the
     # tool is in /usr/sbin, which is not on every user's PATH.
@@ -348,14 +371,30 @@ trust_linux() {
         return 1
     fi
     printf 'system store: %s %s\n' "$([[ "$TRUST" == add ]] && printf added || printf removed)" "$dst"
-    # Chrome and Firefox on Linux read their own NSS database, not the system store.
-    if command -v certutil >/dev/null 2>&1 && [[ -d "$HOME/.pki/nssdb" ]]; then
-        if [[ "$TRUST" == add ]]; then
-            certutil -d "sql:$HOME/.pki/nssdb" -A -t "C,," -n "$name" -i "$WEB_DIR/root.crt"
-        else
-            certutil -d "sql:$HOME/.pki/nssdb" -D -n "$name" 2>/dev/null || true
+    # Chrome and Chromium on Linux read their own store, not the system's.
+    dbs="$(nss_dbs)"
+    if [[ "$TRUST" == add ]] && { [[ -n "$dbs" ]] || chrome_installed "$sys"; }; then
+        if ! command -v certutil >/dev/null 2>&1; then
+            printf 'Chrome still refuses the pages: it reads its own store, and certutil, which writes it, is not installed.\n' >&2
+            printf 'Install libnss3-tools (Debian, Ubuntu) or nss-tools (Fedora, Oracle Linux), then run this again.\n' >&2
+            return 1
         fi
-        printf 'browser store (~/.pki/nssdb): updated\n'
+        if [[ -z "$dbs" ]]; then
+            # Installed and never started: every version reads this one if it exists.
+            dbs="$HOME/.pki/nssdb"
+            ( umask 077; mkdir -p "$dbs" )
+            certutil -d "sql:$dbs" -N --empty-password
+        fi
+    fi
+    if [[ -n "$dbs" ]] && command -v certutil >/dev/null 2>&1; then
+        while IFS= read -r db; do
+            if [[ "$TRUST" == add ]]; then
+                certutil -d "sql:$db" -A -t "C,," -n "$name" -i "$WEB_DIR/root.crt"
+            else
+                certutil -d "sql:$db" -D -n "$name" 2>/dev/null || true
+            fi
+            printf 'browser store (%s): updated\n' "$db"
+        done <<<"$dbs"
     fi
 }
 trust_wsl() {

@@ -193,8 +193,9 @@ for engine in $(engine_list); do
         printf '    security_opt:\n      - no-new-privileges:true\n'
         printf '    cap_drop:\n      - ALL\n'
         # The engine needs these back for the s6 init stages and the upstream
-        # entrypoint's drop to the engine user.
-        printf '    cap_add: [CHOWN, SETUID, SETGID, DAC_OVERRIDE, FOWNER]\n'
+        # entrypoint's drop to the engine user. KILL lets the root supervisor
+        # stop a server that runs as that user (design.md D-156, check 162).
+        printf '    cap_add: [CHOWN, SETUID, SETGID, DAC_OVERRIDE, FOWNER, KILL]\n'
         printf '    environment:\n'
         # An upstream image reads its password as its own user, which cannot
         # traverse the 0700 secrets/ bind mount on Linux: it gets the file on

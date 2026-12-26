@@ -90,3 +90,31 @@ if grep -iE 'database system was not properly shut down|automatic recovery in pr
 fi
 
 vinfo "next boot performed no crash recovery: shutdown was genuinely clean"
+
+# --- the first start after a crash comes up (D-155) ---------------------------
+# Killed, as by a power cut or the OOM killer. The pooler's secret makes
+# convergence connect at once, which met no socket and stopped the container.
+sec="$(mktemp -d "${TMPDIR:-/tmp}/mdb-crash.XXXXXX")"
+add_cleanup "rm -rf '$sec'"
+chmod 0755 "$sec"
+printf '%s' "$TW_VERIFY" > "$sec/pgbouncer_password.txt"
+chmod 0644 "$sec/pgbouncer_password.txt"
+crashed="$name2"
+for i in 1 2; do
+    mdb_ctr kill "$crashed" >/dev/null 2>&1 || vfail "could not kill $crashed"
+    mdb_ctr rm -f -v "$crashed" >/dev/null 2>&1 || true
+    crashed="mdb-verify-s6-crash$i-$$"
+    track_container "$crashed"
+    mdb_ctr run -d --name "$crashed" -e POSTGRES_PASSWORD="${TW_VERIFY}" \
+        -v "$vol:/var/lib/postgresql/data" -v "$sec:/run/secrets:ro" "$img" >/dev/null
+    for _ in $(seq 1 90); do
+        state="$(mdb_ctr inspect -f '{{.State.Status}}' "$crashed" 2>/dev/null || true)"
+        [[ "$state" == running ]] || break
+        mdb_ctr exec "$crashed" test -f /run/mdb/converged 2>/dev/null && break
+        sleep 1
+    done
+    if [[ "$state" != running ]] || ! mdb_ctr exec "$crashed" test -f /run/mdb/converged 2>/dev/null; then
+        vfail "start $i after a kill did not come up ($state): $(mdb_ctr logs "$crashed" 2>&1 | grep -E 'psql: error|unable to start|fatal' | head -3 | tr '\n' '|')"
+    fi
+done
+vinfo "the first start after a kill comes up and converges, twice over"

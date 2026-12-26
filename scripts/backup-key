@@ -13,7 +13,8 @@
 #                                    key already exists, its public half).
 #
 # age-keygen runs on the host when it has one, else in the cli image
-# (MDB_BACKUP_AGE_TOOL, scripts/age-lib.sh).
+# (MDB_BACKUP_AGE_TOOL, scripts/age-lib.sh), which is built when missing: init-prod
+# and up both make the key before anything has built an image (check 147).
 
 set -euo pipefail
 
@@ -43,8 +44,21 @@ if (( HEAL )); then
 fi
 
 # age-keygen on the host or in the cli image; its arguments are passed through.
+KEYGEN_NATIVE=0
+if [[ "$(_mdb_age_where "$ENV_FILE")" == native ]] && command -v age-keygen >/dev/null 2>&1; then
+    KEYGEN_NATIVE=1
+fi
+ensure_keygen() {
+    (( KEYGEN_NATIVE )) && return 0
+    local image
+    image="$(_mdb_age_image)"
+    mdb_ctr image inspect "$image" >/dev/null 2>&1 && return 0
+    printf 'building %s to make the backup key (this host has no age)\n' "$image" >&2
+    "$ROOT/scripts/build" cli >/dev/null \
+        || { printf 'backup-key: could not build %s: run scripts/build cli to see why, or install age\n' "$image" >&2; exit 1; }
+}
 keygen() {
-    if [[ "$(_mdb_age_where "$ENV_FILE")" == native ]] && command -v age-keygen >/dev/null 2>&1; then
+    if (( KEYGEN_NATIVE )); then
         age-keygen "$@"
     else
         mdb_ctr run --rm -i --network none --entrypoint age-keygen "$(_mdb_age_image)" "$@"
@@ -58,8 +72,10 @@ if [[ -s "$id" ]]; then
         exit 1
     fi
     # The private key is there and only the public half is missing from .env.
+    ensure_keygen
     recipient="$(keygen -y < "$id")"
 else
+    ensure_keygen
     mkdir -p "$(dirname "$id")"
     chmod 0700 "$(dirname "$id")"
     tmp="$(umask 077; mktemp "$(dirname "$id")/.identity.XXXXXX")"

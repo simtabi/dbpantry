@@ -153,8 +153,9 @@ One StatefulSet per enabled engine, with one replica:
 | ServiceAccount | `<release>-dbpantry` | no API token mounted |
 
 The containers run with the same hardening as the Compose services: no
-privilege escalation, every capability dropped except the five the init needs
-(`CHOWN`, `SETUID`, `SETGID`, `DAC_OVERRIDE`, `FOWNER`), and the
+privilege escalation, every capability dropped except the six the init and
+the supervisor need (`CHOWN`, `SETUID`, `SETGID`, `DAC_OVERRIDE`, `FOWNER`,
+and `KILL` to stop the server, which runs as another user), and the
 `RuntimeDefault` seccomp profile. That passes the Pod Security "baseline"
 level. It does not pass "restricted", because the images start as root and
 drop to the engine's user, exactly as they do under Compose.

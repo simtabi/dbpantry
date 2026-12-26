@@ -105,10 +105,14 @@ pgbackrest_bounded() {
 # on 127.0.0.1 never saw a real server whose mounted 90-local.conf sets
 # listen_addresses = '' or leaves 127.0.0.1 out (20-conf.sh supports that), so
 # such a server failed convergence after 300s. This asks no setting at all.
+#
+# A server that was killed leaves its file behind, saying ready, and the PID in
+# it is this boot's run script, on its way to being the postmaster: so the file
+# must be newer than the start of this boot (10-perms.sh; design.md D-155).
 proc=/proc
 real_server_ready() {
     local pidfile="$PGDATA_DIR/postmaster.pid" pid status ppid
-    [[ -r "$pidfile" ]] || return 1
+    [[ -r "$pidfile" && "$pidfile" -nt /run/mdb/boot ]] || return 1
     pid="$(sed -n 1p "$pidfile")"
     status="$(sed -n 8p "$pidfile")"
     [[ "$pid" =~ ^[1-9][0-9]*$ && "${status%%[[:space:]]*}" == ready ]] || return 1

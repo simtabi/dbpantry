@@ -46,7 +46,7 @@ kitdir="$(find "$home/kit" -mindepth 1 -maxdepth 1 -type d ! -name '.*' 2>/dev/n
 for f in .env secrets/pg_superuser_password.txt certs/ca.crt compose.engines.yml; do
     [[ -s "$home/$f" ]] || vfail "init did not create $f in ~/.config/dbpantry"
 done
-[[ "$(stat -f '%Lp' "$home" 2>/dev/null || stat -c '%a' "$home")" == 700 ]] \
+[[ "$(file_mode "$home")" == 700 ]] \
     || vfail "the home $home is not 0700, and it holds secrets/"
 [[ -x "$kitdir/scripts/init" ]] || vfail "the extracted scripts lost their executable bit"
 n="$(grep -c . "$kitdir/MANIFEST")"

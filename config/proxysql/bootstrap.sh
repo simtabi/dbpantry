@@ -23,6 +23,19 @@
 
 set -eu
 
+# As PID 1, a shell with no trap ignores SIGTERM: every stop waited out the
+# grace period and killed ProxySQL (check 162).
+proxysql_pid=""
+stop() {
+    trap '' TERM INT
+    if [ -n "$proxysql_pid" ]; then
+        kill -TERM "$proxysql_pid" 2>/dev/null || true
+        wait "$proxysql_pid" 2>/dev/null || true
+    fi
+    exit 0
+}
+trap stop TERM INT
+
 upstream="${DB_HOST:?DB_HOST is required}"
 upstream_port="${DB_PORT:-3306}"
 # The POOLER's account, not root. root is restricted to the local socket --

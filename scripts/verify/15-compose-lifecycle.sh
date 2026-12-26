@@ -51,7 +51,9 @@ scratch_exec pg psql -U postgres -q \
         INSERT INTO lifecycle_marker VALUES ('survived');" \
     >/dev/null 2>&1 || vfail "could not write the marker row"
 
+down_start=$SECONDS
 scratch_run make down >/dev/null 2>&1 || vfail "make down failed"
+down_took=$(( SECONDS - down_start ))
 
 # Only this project's volumes: counting every mdb_* volume would let the
 # operator's real ones stand in for a test project's missing data.
@@ -66,4 +68,15 @@ wait_for 90 "pg to report healthy again" scratch_healthy pg
 val="$(scratch_exec pg psql -U postgres -tAc "SELECT v FROM lifecycle_marker" 2>/dev/null | tr -d ' \r')"
 [[ "$val" == "survived" ]] || vfail "data did not survive down/up (got '$val')"
 vinfo "data survived a full down/up cycle"
+
+# Escaped bug (Linux, 2026-12-26): the engines run with every capability dropped
+# and got back five, KILL not among them, so s6's root supervisor could not
+# signal the postgres user's server. Every `make down` waited out the grace
+# period and killed it. Check 10 starts a plain container, which has KILL.
+pg_logs="$(scratch_call mdb_compose logs --no-color pg 2>&1)"
+[[ "$pg_logs" == *'database system is ready to accept connections'* ]] || vfail "could not read pg's log after the second boot"
+if grep -E 'not properly shut down|automatic recovery in progress' <<< "$pg_logs" >&2; then
+    vfail "make down killed PostgreSQL instead of stopping it (it took ${down_took}s): the next boot ran crash recovery"
+fi
+vinfo "make down stopped PostgreSQL cleanly (${down_took}s): the next boot ran no crash recovery"
 # scratch_stack's cleanup stops this project and removes its volumes.

@@ -12,8 +12,11 @@ with_timeout() {
     local secs="$1" grace="${WITH_TIMEOUT_GRACE:-2}" pid dog rc start=$SECONDS; shift
     "$@" &
     pid=$!
-    # The watchdog sleeps in the background and waits, so a TERM from here
-    # ends it at once rather than after its sleep.
+    # The watchdog sleeps in the background and waits, so a signal from here
+    # ends it at once rather than after its sleep. USR1, because nothing here
+    # traps it: a process bash has just forked has its parent's traps for an
+    # instant, and a TERM that came then was lost, or ran the caller's own
+    # `exit` (check 161). An untrapped USR1 ends it at any moment.
     # The check is signalled before its children, in one kill, so its TERM is
     # already pending when its foreground child dies: a check that traps TERM
     # (lib.sh does) exits from the trap, and one that does not has already
@@ -21,12 +24,13 @@ with_timeout() {
     # check 146). The children are listed first: once the check has died they
     # belong to init and -P no longer finds them.
     (
-        trap 'kill "$s" 2>/dev/null; exit 0' TERM
-        sleep "$secs" & s=$!; wait "$s"
+        # $! is the command until the first sleep starts, then that sleep.
+        trap '[[ "$!" == "$pid" ]] || kill "$!" 2>/dev/null; exit 0' USR1
+        sleep "$secs" & wait "$!"
         kids="$(pgrep -P "$pid" 2>/dev/null | tr '\n' ' ')"
         # shellcheck disable=SC2086  # one pid per word
         kill -TERM "$pid" $kids 2>/dev/null
-        sleep "$grace" & s=$!; wait "$s"
+        sleep "$grace" & wait "$!"
         # Only the children it still has: after the grace, a pid from the
         # first list may belong to another process.
         kids="$(pgrep -P "$pid" 2>/dev/null | tr '\n' ' ')"
@@ -35,7 +39,7 @@ with_timeout() {
     ) &
     dog=$!
     wait "$pid"; rc=$?
-    kill -TERM "$dog" 2>/dev/null; wait "$dog" 2>/dev/null
+    kill -USR1 "$dog" 2>/dev/null; wait "$dog" 2>/dev/null
     if (( rc > 128 && SECONDS - start >= secs )); then
         return 124
     fi

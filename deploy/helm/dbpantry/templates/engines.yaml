@@ -112,7 +112,7 @@ spec:
             allowPrivilegeEscalation: false
             capabilities:
               drop: [ALL]
-              add: [CHOWN, SETUID, SETGID, DAC_OVERRIDE, FOWNER]
+              add: [CHOWN, SETUID, SETGID, DAC_OVERRIDE, FOWNER, KILL]
           ports:
             - name: db
               containerPort: {{ $e.port }}

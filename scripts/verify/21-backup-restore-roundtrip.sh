@@ -63,7 +63,7 @@ latest="$(find "$dumps" -name 'pg_roundtrip_*' -type f ! -name '*.sha256' | sort
 
 # A dump written on the host is private to the operator: every row of the
 # database is in it, and backups/ itself is world-readable (scripts/backup).
-mode="$(stat -c '%a' "$latest" 2>/dev/null || stat -f '%Lp' "$latest")"
+mode="$(file_mode "$latest")"
 [[ "$mode" == "600" ]] || vfail "the host-written dump $(basename "$latest") is mode $mode, expected 600"
 vinfo "pg dump is private to the operator (mode 600)"
 

@@ -21,6 +21,10 @@ install -d -m 0755 "$MDB_CONF_DIR"
 # /run survives a container restart: this start's convergence writes it again
 # once it has finished (50-converge.sh, check 134).
 rm -f /run/mdb/converged
+# When this boot began, before PostgreSQL starts: 50-converge.sh takes no
+# postmaster.pid older than it for this boot's (check 138).
+install -d -m 0755 /run/mdb
+: > /run/mdb/boot
 install -d -m 0755 "$MDB_INITDB_DIR"
 
 # The data directory itself is created and chmodded by the official entrypoint

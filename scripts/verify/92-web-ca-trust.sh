@@ -72,14 +72,16 @@ trust() {
         bash scripts/certs "--$mode" 2>&1
 }
 calls() { cat "$log"; }
+# Matched with a here-string: a cat piped into `grep -q` can lose a match (check 118).
+called() { grep "$@" <<<"$(calls)"; }
 
 # --- macOS ----------------------------------------------------------------------
 out="$(trust Darwin trust)"
 kc="$fakehome/Library/Keychains/login.keychain-db"
-calls | grep -qxF "security add-trusted-cert -r trustRoot -p ssl -k $kc $root" \
+called -qxF "security add-trusted-cert -r trustRoot -p ssl -k $kc $root" \
     || vfail "macOS: the root was not added to the login keychain as a trusted TLS root: $(calls | tr '\n' ';') / $out"
 out="$(trust Darwin trust STUB_HAVE="$fp")"
-calls | grep -q 'add-trusted-cert' && vfail "macOS: a second trust added the root again"
+called -q 'add-trusted-cert' && vfail "macOS: a second trust added the root again"
 [[ "$out" == *"already in the login keychain"* ]] || vfail "macOS: a second trust did not say it was already trusted: $out"
 # A cancelled password dialog is a failure that leaves nothing behind, and a
 # certificate left in the keychain without trust (older versions did that) is
@@ -92,29 +94,64 @@ printf 'cert\n' > "$state"
 out="$(trust Darwin trust STUB_KC="$state" STUB_FP="$fp")" || vfail "macOS: trusting a root left untrusted in the keychain failed: $out"
 grep -q trusted "$state" || vfail "macOS: a root in the keychain without trust passed as trusted: $out"
 trust Darwin untrust >/dev/null
-calls | grep -qxF "security delete-certificate -t -Z $fp $kc" || vfail "macOS: untrust did not delete the certificate and its trust settings (-t) by fingerprint: $(calls)"
+called -qxF "security delete-certificate -t -Z $fp $kc" || vfail "macOS: untrust did not delete the certificate and its trust settings (-t) by fingerprint: $(calls)"
 vinfo "macOS: added to the login keychain as a trusted TLS root once, removed by fingerprint"
 
 # --- Linux, Debian family, with a browser NSS database ------------------------------
 sys="$tmp/sys-deb"; mkdir -p "$sys/usr/local/share/ca-certificates" "$fakehome/.pki/nssdb"
 trust Linux trust MDB_TRUST_SYSROOT="$sys" >/dev/null
 dst="$sys/usr/local/share/ca-certificates/dbpantry-mdb-web-ca.crt"
-calls | grep -qxF "sudo cp $root $dst" || vfail "Debian: the root was not copied into the store: $(calls | tr '\n' ';')"
-calls | grep -qxF "sudo update-ca-certificates" || vfail "Debian: update-ca-certificates did not run"
-calls | grep -qxF "certutil -d sql:$fakehome/.pki/nssdb -A -t C,, -n dbpantry-mdb-web-ca -i $root" \
+called -qxF "sudo cp $root $dst" || vfail "Debian: the root was not copied into the store: $(calls | tr '\n' ';')"
+called -qxF "sudo update-ca-certificates" || vfail "Debian: update-ca-certificates did not run"
+called -qxF "certutil -d sql:$fakehome/.pki/nssdb -A -t C,, -n dbpantry-mdb-web-ca -i $root" \
     || vfail "Debian: the browsers' NSS database was not updated: $(calls | tr '\n' ';')"
 trust Linux untrust MDB_TRUST_SYSROOT="$sys" >/dev/null
-calls | grep -qxF "sudo rm -f $dst" || vfail "Debian: untrust did not remove the store file"
+called -qxF "sudo rm -f $dst" || vfail "Debian: untrust did not remove the store file"
 rm -rf "$fakehome/.pki"
 vinfo "Linux (Debian): system store and NSS database, through sudo"
+
+# --- Linux, Chrome's store ------------------------------------------------------------
+# design.md D-150. Chrome does not read the system store. It reads ~/.pki/nssdb
+# when that exists and the XDG data directory's pki/nssdb otherwise, which is
+# where a new installation makes it.
+sys="$tmp/sys-chrome"; mkdir -p "$sys/usr/local/share/ca-certificates" "$sys/usr/bin"
+xdg="$fakehome/.local/share/pki/nssdb"; mkdir -p "$xdg"
+trust Linux trust MDB_TRUST_SYSROOT="$sys" >/dev/null
+called -qxF "certutil -d sql:$xdg -A -t C,, -n dbpantry-mdb-web-ca -i $root" \
+    || vfail "Chrome: the store it makes in ~/.local/share/pki was not updated: $(calls | tr '\n' ';')"
+trust Linux untrust MDB_TRUST_SYSROOT="$sys" >/dev/null
+called -qxF "certutil -d sql:$xdg -D -n dbpantry-mdb-web-ca" \
+    || vfail "Chrome: untrust left the CA in ~/.local/share/pki: $(calls | tr '\n' ';')"
+rm -rf "$fakehome/.local"
+# Installed and never started, so it has no store yet: make the one every version reads.
+printf '#!/bin/sh\n' > "$sys/usr/bin/google-chrome"; chmod +x "$sys/usr/bin/google-chrome"
+trust Linux trust MDB_TRUST_SYSROOT="$sys" >/dev/null
+called -qxF "certutil -d sql:$fakehome/.pki/nssdb -N --empty-password" \
+    || vfail "Chrome, never started: no store was made for it: $(calls | tr '\n' ';')"
+called -qxF "certutil -d sql:$fakehome/.pki/nssdb -A -t C,, -n dbpantry-mdb-web-ca -i $root" \
+    || vfail "Chrome, never started: the CA was not added to its new store: $(calls | tr '\n' ';')"
+rm -rf "$fakehome/.pki"
+# Without certutil, as Ubuntu comes, Chrome cannot be told: say so and fail.
+nocert="$tmp/nocert"; mkdir -p "$nocert"
+ln -s /usr/bin/* /bin/* "$nocert/" 2>/dev/null || true
+rm -f "$nocert/certutil"; for f in "$stubs"/*; do [[ "${f##*/}" == certutil ]] || ln -sf "$f" "$nocert/"; done
+if out="$(trust Linux trust MDB_TRUST_SYSROOT="$sys" PATH="$nocert")"; then
+    vfail "Chrome with no certutil: trust reported success while Chrome still refuses the pages: $out"
+fi
+grep -q 'libnss3-tools' <<<"$out" || vfail "Chrome with no certutil: the message does not name the package to install: $out"
+called -qxF "sudo update-ca-certificates" || vfail "Chrome with no certutil: the system store was not updated"
+rm -f "$sys/usr/bin/google-chrome"
+trust Linux trust MDB_TRUST_SYSROOT="$sys" PATH="$nocert" >/dev/null \
+    || vfail "a machine with no browser failed for want of certutil"
+vinfo "Linux (Chrome): its own store in either place, made when missing; no certutil is a failure that names the package"
 
 # --- Linux, Fedora family -------------------------------------------------------------
 sys="$tmp/sys-rh"; mkdir -p "$sys/etc/pki/ca-trust/source/anchors"
 trust Linux trust MDB_TRUST_SYSROOT="$sys" >/dev/null
-calls | grep -qxF "sudo cp $root $sys/etc/pki/ca-trust/source/anchors/dbpantry-mdb-web-ca.crt" \
+called -qxF "sudo cp $root $sys/etc/pki/ca-trust/source/anchors/dbpantry-mdb-web-ca.crt" \
     || vfail "Fedora: the root was not copied into the anchors: $(calls | tr '\n' ';')"
-calls | grep -qxF "sudo update-ca-trust" || vfail "Fedora: update-ca-trust did not run"
-calls | grep -q certutil && vfail "Fedora: certutil ran with no NSS database"
+called -qxF "sudo update-ca-trust" || vfail "Fedora: update-ca-trust did not run"
+called -q certutil && vfail "Fedora: certutil ran with no NSS database"
 vinfo "Linux (Fedora): anchors and update-ca-trust; no NSS database, no certutil"
 
 # --- Linux with no known store: a clear failure, not a silent success -------------------
@@ -129,17 +166,17 @@ mv "$stubs/update-ca-certificates" "$tmp/held"
 if out="$(trust Linux trust MDB_TRUST_SYSROOT="$sys")"; then
     vfail "Debian without update-ca-certificates reported success: $out"
 fi
-calls | grep -q '^sudo' && vfail "Debian without update-ca-certificates: the root was copied into a store nothing rebuilds: $(calls | tr '\n' ';')"
+called -q '^sudo' && vfail "Debian without update-ca-certificates: the root was copied into a store nothing rebuilds: $(calls | tr '\n' ';')"
 [[ "$out" == *"no system trust store found"* ]] || vfail "Debian without update-ca-certificates: the failure does not say why: $out"
 mv "$tmp/held" "$stubs/update-ca-certificates"
 
 # --- WSL: the Windows user store ------------------------------------------------------
 trust Linux trust STUB_R="6.6.36-microsoft-standard-WSL2" >/dev/null
-calls | grep -qxF 'certutil.exe -user -addstore Root C:\dbp\root.crt' \
+called -qxF 'certutil.exe -user -addstore Root C:\dbp\root.crt' \
     || vfail "WSL: the root was not added to the Windows user Root store: $(calls | tr '\n' ';')"
-calls | grep -q '^sudo' && vfail "WSL: sudo ran, but the browsers are Windows'"
+called -q '^sudo' && vfail "WSL: sudo ran, but the browsers are Windows'"
 trust Linux untrust STUB_R="6.6.36-microsoft-standard-WSL2" >/dev/null
-calls | grep -qxF "certutil.exe -user -delstore Root $fp" || vfail "WSL: untrust did not delete by fingerprint"
+called -qxF "certutil.exe -user -delstore Root $fp" || vfail "WSL: untrust did not delete by fingerprint"
 vinfo "WSL: the Windows user Root store, removed by fingerprint"
 
 # --- Anything else: refused, with the file to import by hand ------------------------------
@@ -151,7 +188,7 @@ for k in root.key intermediate.key; do
     [[ -s "$home/certs/web/$k" ]] || vfail "the web CA has no $k to guard"
 done
 trust Darwin trust >/dev/null
-calls | grep -qE '\.key( |$)' && vfail "a key file was passed to a trust tool: $(calls)"
+called -qE '\.key( |$)' && vfail "a key file was passed to a trust tool: $(calls)"
 scenarios="$(grep -c . "$tmp/scenarios")"
 (( scenarios >= 14 )) || vfail "only $scenarios trust scenarios ran"
 vinfo "$scenarios scenarios: no key is ever handed to a trust store"
