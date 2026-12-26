@@ -61,6 +61,18 @@ mdb_ctr exec "$seed" psql -U postgres -d legacy -q -c "
     INSERT INTO t SELECT 'row-' || g FROM generate_series(1,250) g;" >/dev/null 2>&1 \
     || vfail "could not seed rows"
 vinfo "seeded PG 17 with 250 rows"
+
+# The seed still runs on the volume, as an operator's stack would. A second
+# PostgreSQL there sees no running server (the lock file names a process in
+# another container) and would corrupt the data, so upgrade must refuse
+# (design.md D-160).
+if COMPOSE_PROJECT_NAME="$project" CONFIRM=yes make upgrade ENGINE=pg FROM=17 TO=18 >"$upglog" 2>&1; then
+    vfail "make upgrade ran beside the server that was still using $vol17"
+fi
+grep -q "$vol17 is in use by $seed" "$upglog" \
+    || { tail -15 "$upglog" >&2; vfail "make upgrade did not name the container using $vol17"; }
+if mdb_ctr volume inspect "$vol18" >/dev/null 2>&1; then vfail "the refused upgrade still created $vol18"; fi
+vinfo "refused while a running server uses the old volume, and names it"
 mdb_ctr rm -f -v "$seed" >/dev/null 2>&1 || true
 
 COMPOSE_PROJECT_NAME="$project" CONFIRM=yes make upgrade ENGINE=pg FROM=17 TO=18 >"$upglog" 2>&1 \
