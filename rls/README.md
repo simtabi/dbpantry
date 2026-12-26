@@ -47,18 +47,19 @@ public function handle(Request $request, Closure $next)
     $tenantId = $request->user()?->tenant_id;
 
     if ($tenantId !== null) {
-        // SET LOCAL, not SET: it is discarded at commit, so a pooled
+        // true makes it local to the transaction, as SET LOCAL does (SET takes no
+        // bound parameters): it is discarded at commit, so a pooled
         // connection cannot carry one tenant's identity into the next
         // request. This is what makes it safe behind pgBouncer in
         // transaction pooling mode.
-        DB::statement('SET LOCAL app.tenant_id = ?', [$tenantId]);
+        DB::select("SELECT set_config('app.tenant_id', ?, true)", [$tenantId]);
     }
 
     return $next($request);
 }
 ```
 
-> `SET LOCAL` only has effect inside a transaction. If your request is not
+> A transaction-local setting only has effect inside a transaction. If your request is not
 > already wrapped in one, wrap it — otherwise the setting is discarded
 > immediately and every query legitimately returns nothing.
 
@@ -74,7 +75,10 @@ class Document extends Model
 
 ## Verify it
 
+Run this as the application role; a superuser bypasses RLS.
+
 ```sql
+BEGIN;
 SET LOCAL app.tenant_id = '00000000-0000-0000-0000-000000000001';
 SELECT count(*) FROM documents;   -- tenant 1 only
 
@@ -83,6 +87,7 @@ SELECT count(*) FROM documents;   -- tenant 2 only
 
 RESET app.tenant_id;
 SELECT count(*) FROM documents;   -- 0: an unset tenant sees nothing
+ROLLBACK;
 ```
 
 The last case is the one to check first. If an unset tenant sees rows, `FORCE`

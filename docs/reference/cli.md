@@ -1,6 +1,6 @@
 # The dbpantry command line
 
-`dbpantry` is the toolkit's front door: 58 commands, and every `make` target is an alias for one of them.
+`dbpantry` is the toolkit's front door: almost every `make` target is an alias for one of its commands. The exceptions are `help`, `dbpantry`, `kit`, `cross`, `demo-dashboard`, `demo-dashboard-stop` and the `go-*` targets, which build, demo or test dbpantry itself.
 
 Phase 2 of the Go port (the refactor plan's §10) puts the binary in front of the scripts without changing what they do. Most commands still run the script their make target ran, with the arguments it passed, and exit with that script's status. `docs/reference/parity.tsv` lists each make target, its command, what proves it and the phase that ports its logic to Go. Check 74 and `TestLedgerCoversTheTree` keep that file true.
 
@@ -12,7 +12,8 @@ Phase 2 of the Go port (the refactor plan's §10) puts the binary in front of th
 
 | Flag | Effect |
 |---|---|
-| `--root DIR` | The checkout (default: `$DBPANTRY_DIR`, else the nearest one above the current directory, else above the binary) |
+| `--root DIR` | The checkout (default: `$DBPANTRY_DIR`, else the nearest one above the current directory, else above the binary, else the kit built into the binary) |
+| `--home DIR` | The instance home: `.env`, `secrets/`, `certs/`, `backups/` (default: `$DBPANTRY_HOME`, else `$MDB_HOME`, else the checkout, or `~/.config/dbpantry` when running from the built-in kit) |
 | `--dry-run` | Print the scripts a command would run, quoted for a shell, and run nothing |
 | `--no-input` | Never prompt: a command that needs a typed confirmation and has no `--confirm` exits 7 without running anything |
 | `--no-color` | No colour (`NO_COLOR=1` for the scripts) |
@@ -22,7 +23,7 @@ Phase 2 of the Go port (the refactor plan's §10) puts the binary in front of th
 | `--pretty` | Draw the step tree, progress bars and tables even when output is not a terminal (dashboard jobs, `less -R`). Off a terminal it streams one-line progress with percentage and ETA (elapsed buckets every 3s when % is not yet known), streams nested tree lines as Compose reports them, prints each finished step as it completes, then prints the final tree once |
 | `-o FORMAT` | Per command. The formats are `table`, `plain`, `json`, `ndjson`, `csv`, `tsv` and `yaml`; a command refuses one it cannot write with exit 64. With `-o json` a failure is a JSON object on stderr: `{"error": {"code": "usage", "exit": 64, "message": "..."}}` |
 
-Abbreviations are refused (`dbpantry vers` exits 64), and so is an unknown subcommand. A typed confirmation is answered with `--confirm=<name>`, never with `--yes`. `secrets rotate --yes` is the one exception: it is the `make rotate-secrets YES=1` that already existed. Values printed in a table have terminal control sequences removed.
+Abbreviations are refused (`dbpantry vers` exits 64), and so is an unknown subcommand. A typed confirmation is answered with `--confirm=<name>`, never with `--yes`. The exceptions are `secrets rotate --yes`, which is the `make rotate-secrets YES=1` that already existed, and `certs prune --yes`. Values printed in a table have terminal control sequences removed.
 
 ## Output on a terminal
 
@@ -87,10 +88,11 @@ These follow the table dbpantry shares with mesobia (refactor plan §7). Codes 2
 | `config prod-overlay [ENV_FILE]` | `scripts/prod-overlay` | `prod-overlay` |
 | `manifest [-o …] [--matrix …]`, `manifest check-helm` | the binary (phase 1) | `manifest` |
 | `start [--profiles LIST] [--project NAME[:ENGINE]…] [--no-dashboard] [--listen ADDR]` | `up`, then `project new` for each project on each engine in the profiles (or the one named), then `dashboard` | `start` (`PROJECTS=`, `NO_DASHBOARD=1`, `LISTEN=`) |
-| `up [--profiles LIST] [--profile test]` | `check-env --quiet`, `render-config`, `gen-compose`, `scripts/runtime up`, `exposure-notice`; with `--profile test`, the test overlay | `up`, `test-profile` |
-| `down`, `status` | `scripts/runtime down`, `status` | `down`, `status` |
+| `up [--profiles LIST] [--profile test] [--no-dashboard]` | `check-env --quiet`, `render-config`, `gen-compose`, `scripts/runtime up`, `exposure-notice`, then the dashboard in the background; with `--profile test`, the test overlay | `up`, `test-profile` |
+| `down`, `status` | `scripts/runtime down`, `status`; `down` also stops the background dashboard | `down`, `status` |
 | `logs [SERVICE…] [--follow] [--tail N]` | `scripts/runtime logs -f --tail=100` | `logs` |
-| `restart SERVICE…` | `scripts/runtime restart` (Compose: `compose restart`; other backends refuse it by name) | none |
+| `restart SERVICE…` | `scripts/runtime restart` (Compose and Incus restart the services; Kubernetes rolls their workloads) | none |
+| `service start\|stop\|restart SERVICE…` | `scripts/runtime start`, `stop`, `restart`: named services, keeping their data (Kubernetes has only `restart`) | none |
 | `endpoints [-o table\|json]` | the binary (phase 1); the table's PROFILE column is `enabled` or `disabled` ([statuses](../guides/statuses.md)) | `endpoints` |
 | `dashboard [--listen ADDR] [--auth token\|password\|none] [--allow-destroy] [--tls-cert F --tls-key F]` | the binary: the web dashboard, `127.0.0.1:8484` by default; every action runs one of these commands as a job (`GET /api/v1/actions`, Help in the UI; full write-up in the checkout's `docs/reference/api.md`) | `dashboard` |
 | `api token create NAME [--scope read\|operate\|admin] [--expires DUR]`, `api token ls`, `api token revoke NAME\|ID` | the binary: API tokens for the dashboard API, stored as SHA-256 in `api-tokens.json` in the instance home | none |
@@ -98,7 +100,7 @@ These follow the table dbpantry shares with mesobia (refactor plan §7). Codes 2
 | `destroy (--volume NAME \| --all) [--include-recovery] [--confirm …]` | `scripts/destroy` | `destroy` |
 | `fixture up\|down` | the binary (phase 1) | `fixture-up`, `fixture-down` |
 | `runtime info\|name\|backend` | `scripts/runtime` | `runtime` |
-| `doctor [-o table\|json]` | the binary: host, binary and `runtime info` facts (dashboard `/system`, design.md D-93) | none |
+| `doctor [-o text\|json]` | the binary: host, binary and `runtime info` facts (dashboard `/system`, design.md D-93) | none |
 | `addon ls [--engine E] [-o table\|json]` | the binary: declarative add-on catalog with effective state (design.md D-96) | none |
 | `addon enable\|disable ID [--engine E] [--project N]` | the binary: merge profiles / env / init-extensions; disable never `DROP EXTENSION` | none |
 | `env types` | the binary: catalog of environment kinds (localdev, dev, test, qa, uat, trn, spt, stg, preprod, demo, sandbox, prod + aliases) | none |
@@ -110,7 +112,7 @@ These follow the table dbpantry shares with mesobia (refactor plan §7). Codes 2
 | `shell ENGINE [--user NAME]` | `scripts/client` (the family's `hook_client`) | `psql`, `mysql`, `mariadb`, `mongo`, `cassandra` |
 | `shell SERVICE -- COMMAND…` | `scripts/runtime exec` | none |
 | `tools [--image IMAGE]` | the cli image on the stack's network | `shell` |
-| `project new --name N [--engine E] [--creator] [--no-pooler-sync]` | `scripts/new-project`, then `pooler sync` | `new-project` |
+| `project new --name N [--engine E] [--creator] [--fixture] [--show-secrets] [--no-pooler-sync]` | `scripts/new-project`, then `pooler sync` | `new-project` |
 | `project ls [-o table\|json]` | `scripts/project ls`, joined with the password files: each project active, orphaned (the engine has no such database) or unknown (the engine is not answering), with the extensions it has; databases no password file names are listed as unmanaged | none |
 | `project rotate --name N [--engine E] [--confirm N] [--no-pooler-sync]` | `scripts/new-project --rotate`: new passwords for both roles, set on the engine before the password files are replaced; then `pooler sync` | none |
 | `project drop --name N [--engine E] [--confirm N] [--no-pooler-sync]` | `scripts/project drop`: the database, both roles, their password files and client certificate; backups are kept. Only a project with a password file, never a reserved name, never while the engine is not answering; then `pooler sync` | none |
@@ -146,7 +148,7 @@ ProxySQL cannot look a credential up when a client logs in. It copies the server
 
 ## Not in phase 2
 
-The plan's §7 marks some commands **(new)**. The management plan (2026-11-22) brought forward what the dashboard needed: `config show --origin`, `config set`, `restart`, `project ls|rotate|drop`, `api token …`, plus `doctor` and `addon ls|enable|disable` (see the table above). Still not built: `uninstall`, `config diff|get|schema`, `engines`, `versions`, `exec`, `project show`, the rest of the new backup verbs, `target`, `ha switchover`, `pooler status`, `certs show`, `secrets ls`, `posture`, `images verify`, `health`, `monitor`, `dashboards`, `provider`, `host`, `server`, `deploy` and `reset`. Each one lands with a ledger row and a check in the phase that builds it.
+The plan's §7 marks some commands **(new)**. The management plan (2026-11-22) brought forward what the dashboard needed: `config show --origin`, `config set`, `restart`, `project ls|rotate|drop`, `api token …`, plus `doctor` and `addon ls|enable|disable` (see the table above). Still not built: `config diff|get|schema`, `engines`, `versions`, `exec`, `project show`, the rest of the new backup verbs, `target`, `ha switchover`, `pooler status`, `certs show`, `secrets ls`, `posture`, `images verify`, `health`, `monitor`, `dashboards`, `provider`, `host`, `server`, `deploy` and `reset`. Each one lands with a ledger row and a check in the phase that builds it.
 
 ---
 

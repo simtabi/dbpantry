@@ -28,7 +28,8 @@ make up PROFILES=pg,ui
 
 Profiles are opt-in, one per engine, so a laptop is never running six databases
 to serve one project. Available: `pg`, `mysql`, `mariadb`, `mongodb`,
-`cassandra`, `ferretdb`, plus `ui`, `pooler`, `backup`, `metrics` and `prod`.
+`cassandra`, plus `ui`, `pooler`, `backup`, `metrics`, `monitoring`, `ha` and `prod`.
+`ferretdb` is declared, but its image is not built yet and `check-env` refuses it.
 
 ```bash
 make status
@@ -50,18 +51,19 @@ DB_HOST=pg
 DB_PORT=5432
 DB_DATABASE=myapp
 DB_USERNAME=myapp_user
-DB_PASSWORD=$(cat secrets/pg_myapp_user_password.txt)
+DB_PASSWORD=
 ```
 
-The real block prints the password itself. It is generated, written to
-`secrets/`, and never committed — the secret scan fails the build on a literal
-credential in any tracked file, including this page, which is why the line above
-is shown as a file read.
+The block leaves the password empty and names the file that holds it,
+`secrets/pg_myapp_user_password.txt`. Add `SHOW_SECRETS=1`
+(`dbpantry project new --show-secrets`) to print it in the block. Passwords are
+generated, written to `secrets/` and never committed: the secret scan fails the
+build on a literal credential in any tracked file.
 
 `DB_HOST` is the service name because your application container joins the
 toolkit network. From the host it is `127.0.0.1`.
 
-For another engine — all six work the same way:
+For another engine, the command is the same:
 
 ```bash
 make new-project NAME=myapp ENGINE=mysql
@@ -81,9 +83,8 @@ own password file, and `project drop` removes it.
 
 ## 3. Connect
 
-The dashboard shows all of this in one place: `make dashboard`, then open
-**http://127.0.0.1:8484/** (that host only). For a no-sign-in local demo:
-`make dashboard AUTH=none`.
+The dashboard shows all of this in one place. `make up` leaves it running and prints its
+sign-in link; open that link on `127.0.0.1` or `localhost` only.
 Each project's page has its paste-ready `.env` block (the password blurred until you show it,
 with a copy button), the compose snippet that joins the network, and its roles, password files
 and extensions. The Connect page explains the publish modes, TLS and the shells.
@@ -92,7 +93,7 @@ A shell, without needing a client installed on your machine:
 
 ```bash
 make psql                    # as the superuser
-make psql USER_NAME=myapp    # as the project role
+scripts/runtime exec pg psql -U myapp_user -d myapp   # as the project role
 make mysql
 make mariadb
 ```
@@ -102,8 +103,9 @@ network surface entirely.
 
 ### Nothing is published by default
 
-`MDB_PUBLISH=none` is the default, so no host port is bound at all. That is the
-one setting that cannot conflict with software you already run, and it is how
+`MDB_PUBLISH=none` is the default, so no database port is bound on the host. The
+UIs still listen on 127.0.0.1. For the engines that is the one setting that cannot
+conflict with software you already run, and it is how
 applications are meant to connect anyway — join the network and use the service
 name, exactly as the block above prints:
 
@@ -143,9 +145,20 @@ once and browsers accept every UI without a warning:
 make certs-trust        # dbpantry certs trust; macOS asks for your password
 ```
 
-On Linux, Chrome keeps its own store, which `certs-trust` writes with `certutil`: install
-`libnss3-tools` (Debian, Ubuntu) or `nss-tools` (Fedora, Oracle Linux) first. In Firefox, and in
-Chromium installed as a snap, import `certs/web/root.crt` in the browser's certificate settings.
+On Linux, most browsers read stores of their own, not the system's. `certs-trust` writes them all: Chrome,
+Chromium, Brave, Edge, Vivaldi and Opera, and every profile of Firefox and its forks, from a package, a
+snap or a flatpak. It needs `certutil`, so install `libnss3-tools` (Debian, Ubuntu) or `nss-tools`
+(Fedora, Oracle Linux) first. Three things to know there:
+
+- Start a new browser once before you run it, and run it again after you add a Firefox profile: a store
+  exists only from the first start.
+- Restart a browser that is open, so it reads its store again.
+- A Firefox profile with a primary password locks its store. `certs-trust` names that profile and fails;
+  import `certs/web/root.crt` there in Firefox's certificate settings.
+
+On macOS and Windows, Firefox reads the system's store as Safari, Edge and Chrome do. If it still warns,
+turn on **Settings › Privacy & Security › Certificates › Allow Firefox to automatically trust third-party
+root certificates you install**.
 
 `make certs-untrust` removes it. A deleted home or an old demo leaves its own CA trusted:
 `make certs-list` shows every one this machine trusts, and `make certs-prune` removes those that
@@ -173,6 +186,10 @@ make verify-backups                # restore them into throwaway containers
 disposable containers and asserts the row counts came back, because a backup
 nobody has restored is a hypothesis. Run it before you rely on the backups, not
 after you need them.
+
+Set `MDB_BACKUP_ENCRYPT=true` to encrypt every dump with age. `make backup-key` makes the
+key pair. Keep a copy of `keys/backup.age-identity` off this machine, because a restore
+needs it.
 
 ## Where to go next
 

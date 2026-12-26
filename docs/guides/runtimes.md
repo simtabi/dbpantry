@@ -24,7 +24,7 @@ rootless:  no
 | `CONTAINER_RUNTIME` | `auto`, or an adapter name: `docker`, `podman`, `nerdctl` | `auto` |
 | `MDB_COMPOSE` | a full Compose command, for example `podman-compose` | resolved from the runtime |
 | `MDB_RUNTIME_ADAPTER_DIRS` | extra adapter directories, colon-separated | none |
-| `MDB_WAIT_TIMEOUT` | seconds `make up` waits for health when the Compose implementation has no `--wait` | `300` |
+| `MDB_WAIT_TIMEOUT` | seconds `make up` waits for health | no limit with Compose's `--wait`; `300` without it and on Kubernetes; `600` on Incus |
 
 You can set these in your shell or in `.env`, or pass them on a single command
 (`CONTAINER_RUNTIME=podman make up`).
@@ -67,8 +67,8 @@ Each runtime is an adapter file in `scripts/runtimes/` (`10-docker.sh`,
 `20-podman.sh`, `30-nerdctl.sh`). The core in `scripts/runtime-lib.sh` names no
 runtime. It loads the adapters in filename order, which is also the `auto`
 priority, and calls their hooks: `present`, `reachable` and `compose` are
-required; `ctr`, `alias`, `validate`, `build`, `rootless` and `provider` are
-optional. To add a backend you add a file, and neither the core nor any caller
+required; `ctr`, `alias`, `validate`, `build`, `rootless`, `provider`, `start_hint` and
+`disk_hint` are optional. To add a backend you add a file, and neither the core nor any caller
 changes. Check 48 plugs in a fake adapter to prove it. The interface is in
 [scripts/runtimes/README.md](../../scripts/runtimes/README.md).
 
@@ -89,7 +89,7 @@ Backends so far:
 |---|---|---|
 | `compose` (default) | the Compose files, on the runtime above | this page |
 | `kubernetes` | the Helm chart in `deploy/helm/dbpantry`, to `MDB_K8S_CONTEXT` | [Kubernetes](kubernetes.md) |
-| `incus` (untested) | the Compose files on Incus, via incus-compose | [Incus](incus.md) |
+| `incus` (tested by hand, not in CI) | the Compose files on Incus, via incus-compose | [Incus](incus.md) |
 
 ## Planned
 

@@ -103,7 +103,7 @@ trust Linux trust MDB_TRUST_SYSROOT="$sys" >/dev/null
 dst="$sys/usr/local/share/ca-certificates/dbpantry-mdb-web-ca.crt"
 called -qxF "sudo cp $root $dst" || vfail "Debian: the root was not copied into the store: $(calls | tr '\n' ';')"
 called -qxF "sudo update-ca-certificates" || vfail "Debian: update-ca-certificates did not run"
-called -qxF "certutil -d sql:$fakehome/.pki/nssdb -A -t C,, -n dbpantry-mdb-web-ca -i $root" \
+called -qxF "certutil -d sql:$fakehome/.pki/nssdb -A -t C,, -n dbpantry-mdb-web-ca -i $root -f /dev/null" \
     || vfail "Debian: the browsers' NSS database was not updated: $(calls | tr '\n' ';')"
 trust Linux untrust MDB_TRUST_SYSROOT="$sys" >/dev/null
 called -qxF "sudo rm -f $dst" || vfail "Debian: untrust did not remove the store file"
@@ -117,10 +117,10 @@ vinfo "Linux (Debian): system store and NSS database, through sudo"
 sys="$tmp/sys-chrome"; mkdir -p "$sys/usr/local/share/ca-certificates" "$sys/usr/bin"
 xdg="$fakehome/.local/share/pki/nssdb"; mkdir -p "$xdg"
 trust Linux trust MDB_TRUST_SYSROOT="$sys" >/dev/null
-called -qxF "certutil -d sql:$xdg -A -t C,, -n dbpantry-mdb-web-ca -i $root" \
+called -qxF "certutil -d sql:$xdg -A -t C,, -n dbpantry-mdb-web-ca -i $root -f /dev/null" \
     || vfail "Chrome: the store it makes in ~/.local/share/pki was not updated: $(calls | tr '\n' ';')"
 trust Linux untrust MDB_TRUST_SYSROOT="$sys" >/dev/null
-called -qxF "certutil -d sql:$xdg -D -n dbpantry-mdb-web-ca" \
+called -qxF "certutil -d sql:$xdg -D -n dbpantry-mdb-web-ca -f /dev/null" \
     || vfail "Chrome: untrust left the CA in ~/.local/share/pki: $(calls | tr '\n' ';')"
 rm -rf "$fakehome/.local"
 # Installed and never started, so it has no store yet: make the one every version reads.
@@ -128,7 +128,7 @@ printf '#!/bin/sh\n' > "$sys/usr/bin/google-chrome"; chmod +x "$sys/usr/bin/goog
 trust Linux trust MDB_TRUST_SYSROOT="$sys" >/dev/null
 called -qxF "certutil -d sql:$fakehome/.pki/nssdb -N --empty-password" \
     || vfail "Chrome, never started: no store was made for it: $(calls | tr '\n' ';')"
-called -qxF "certutil -d sql:$fakehome/.pki/nssdb -A -t C,, -n dbpantry-mdb-web-ca -i $root" \
+called -qxF "certutil -d sql:$fakehome/.pki/nssdb -A -t C,, -n dbpantry-mdb-web-ca -i $root -f /dev/null" \
     || vfail "Chrome, never started: the CA was not added to its new store: $(calls | tr '\n' ';')"
 rm -rf "$fakehome/.pki"
 # Without certutil, as Ubuntu comes, Chrome cannot be told: say so and fail.
@@ -144,6 +144,88 @@ rm -f "$sys/usr/bin/google-chrome"
 trust Linux trust MDB_TRUST_SYSROOT="$sys" PATH="$nocert" >/dev/null \
     || vfail "a machine with no browser failed for want of certutil"
 vinfo "Linux (Chrome): its own store in either place, made when missing; no certutil is a failure that names the package"
+
+# --- Linux, every other browser -------------------------------------------------------
+# design.md D-158. Firefox keeps a store in each profile, and a browser from a
+# snap or a flatpak has a home directory of its own, so neither reads the two
+# stores above. Each kind of place gets the root, and untrust takes it back.
+sys="$tmp/sys-all"; mkdir -p "$sys/usr/local/share/ca-certificates" "$sys/snap/bin" "$sys/usr/bin"
+stores=(
+    "$fakehome/.mozilla/firefox/ab12.default-release"
+    "$fakehome/.mozilla/firefox/cd34.work profile"
+    "$fakehome/.config/mozilla/firefox/ef56.default"
+    "$fakehome/.librewolf/gh78.default"
+    "$fakehome/snap/firefox/common/.mozilla/firefox/ij90.default"
+    "$fakehome/.var/app/org.mozilla.firefox/.mozilla/firefox/kl12.default"
+    "$fakehome/.var/app/org.mozilla.firefox/config/mozilla/firefox/mn34.default"
+    "$tmp/elsewhere/profile"
+    "$fakehome/snap/chromium/current/.pki/nssdb"
+    "$fakehome/snap/chromium/current/.local/share/pki/nssdb"
+    "$fakehome/.var/app/com.brave.Browser/.pki/nssdb"
+    "$fakehome/.var/app/org.chromium.Chromium/data/pki/nssdb"
+)
+for d in "${stores[@]}"; do mkdir -p "$d"; : > "$d/cert9.db"; done
+# A profile kept outside Firefox's directory is named in full in profiles.ini.
+printf '[Profile0]\nIsRelative=1\nPath=ab12.default-release\n[Profile1]\nIsRelative=0\nPath=%s\n' "$tmp/elsewhere/profile" \
+    > "$fakehome/.mozilla/firefox/profiles.ini"
+# Not a profile: Firefox keeps these beside them, with no certificate store.
+mkdir -p "$fakehome/.mozilla/firefox/Crash Reports"
+trust Linux trust MDB_TRUST_SYSROOT="$sys" >/dev/null || vfail "every browser: trust failed: $(calls | tr '\n' ';')"
+for d in "${stores[@]}"; do
+    called -qxF "certutil -d sql:$d -A -t C,, -n dbpantry-mdb-web-ca -i $root -f /dev/null" || vfail "a browser's store was not updated: $d"
+done
+(( $(called -c '^certutil .* -A ') == ${#stores[@]} )) || vfail "stores written: $(called -c '^certutil .* -A '), expected ${#stores[@]}: $(calls | tr '\n' ';')"
+trust Linux untrust MDB_TRUST_SYSROOT="$sys" >/dev/null
+for d in "${stores[@]}"; do
+    called -qxF "certutil -d sql:$d -D -n dbpantry-mdb-web-ca -f /dev/null" || vfail "untrust left the CA in a browser's store: $d"
+done
+# One store that refuses (a Firefox primary password locks it) fails the run and
+# is named, and the others still get the root.
+cp "$stubs/certutil" "$tmp/certutil.held"
+cat >> "$stubs/certutil" <<'STUB'
+[[ "$*" == *ab12* && "$*" == *" -A "* ]] && exit 255
+exit 0
+STUB
+out="$(trust Linux trust MDB_TRUST_SYSROOT="$sys")" && vfail "a store that refused the root passed as trusted: $out"
+grep -q "ab12.default-release): could not write" <<<"$out" || vfail "the store that refused the root is not named: $out"
+for d in "${stores[@]:1}"; do
+    called -qF "certutil -d sql:$d -A" || vfail "one store that refused stopped the others: $d"
+done
+called -qF "certutil -d sql:${stores[0]} -D" || vfail "the store that refused keeps the root, untrusted"
+cp "$tmp/certutil.held" "$stubs/certutil"
+# A root imported by hand has the name Firefox gave it. It is trusted already,
+# so nothing is added (a locked store would refuse it), and untrust finds it.
+hand="dbpantry local web CA (mdb) - Simtabi LLC"
+cat >> "$stubs/certutil" <<STUB
+case "\$*" in
+    *"ab12"*" -L") printf '%-60s %s\n' "$hand" "\${STUB_FLAGS:-CT,,}" ;;
+    *"ab12"*" -L -n $hand -a") cat "$root" ;;
+esac
+STUB
+trust Linux trust MDB_TRUST_SYSROOT="$sys" >/dev/null || vfail "a root imported by hand: trust failed"
+called -qF "certutil -d sql:${stores[0]} -A" && vfail "a root imported by hand was added again"
+trust Linux trust MDB_TRUST_SYSROOT="$sys" STUB_FLAGS=",," >/dev/null || vfail "a root imported without trust: trust failed"
+called -qF "certutil -d sql:${stores[0]} -A" || vfail "a root imported by hand without trust passed as trusted"
+trust Linux untrust MDB_TRUST_SYSROOT="$sys" >/dev/null && vfail "untrust passed while the store still lists the root"
+called -qxF "certutil -d sql:${stores[0]} -D -n $hand -f /dev/null" || vfail "untrust did not find a root imported by hand: $(calls | grep ab12)"
+mv "$tmp/certutil.held" "$stubs/certutil"
+# Firefox alone, with no certutil: a failure too, not a silent success.
+rm -rf "$fakehome/snap" "$fakehome/.var" "$fakehome/.config" "$fakehome/.librewolf"
+out="$(trust Linux trust MDB_TRUST_SYSROOT="$sys" PATH="$nocert")" && vfail "Firefox with no certutil: trust reported success: $out"
+grep -q 'libnss3-tools' <<<"$out" || vfail "Firefox with no certutil: the message does not name the package: $out"
+# Installed and never started, it has no profile to write: say so, but Ubuntu
+# ships Firefox, so that is no failure for someone who uses another browser.
+rm -rf "$fakehome/.mozilla"
+printf '#!/bin/sh\n' > "$sys/snap/bin/firefox"; chmod +x "$sys/snap/bin/firefox"
+out="$(trust Linux trust MDB_TRUST_SYSROOT="$sys")" || vfail "a Firefox that was never started failed trust: $out"
+grep -q 'firefox has not been started.*run this again' <<<"$out" || vfail "a Firefox that was never started is not mentioned: $out"
+# Brave reads the same store as Chrome, so it is prepared the same way.
+rm -f "$sys/snap/bin/firefox"; printf '#!/bin/sh\n' > "$sys/usr/bin/brave-browser"; chmod +x "$sys/usr/bin/brave-browser"
+trust Linux trust MDB_TRUST_SYSROOT="$sys" >/dev/null
+called -qxF "certutil -d sql:$fakehome/.pki/nssdb -A -t C,, -n dbpantry-mdb-web-ca -i $root -f /dev/null" \
+    || vfail "Brave, never started: no store was made for it: $(calls | tr '\n' ';')"
+rm -rf "$fakehome/.pki"
+vinfo "Linux (every browser): ${#stores[@]} stores of Firefox, its forks, snaps and flatpaks written and cleaned; one that refuses is named and fails"
 
 # --- Linux, Fedora family -------------------------------------------------------------
 sys="$tmp/sys-rh"; mkdir -p "$sys/etc/pki/ca-trust/source/anchors"
@@ -190,5 +272,5 @@ done
 trust Darwin trust >/dev/null
 called -qE '\.key( |$)' && vfail "a key file was passed to a trust tool: $(calls)"
 scenarios="$(grep -c . "$tmp/scenarios")"
-(( scenarios >= 14 )) || vfail "only $scenarios trust scenarios ran"
+(( scenarios >= 28 )) || vfail "only $scenarios trust scenarios ran"
 vinfo "$scenarios scenarios: no key is ever handed to a trust store"

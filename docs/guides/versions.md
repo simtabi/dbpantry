@@ -8,7 +8,9 @@ other one when you need to.
 **Each engine maintains its current and its latest version: the newest supported
 line, and the one before it.** A maintained version has a digest-pinned base in
 [`images/bases.tsv`](../../images/bases.tsv), is built for amd64 and arm64, passes
-the Trivy gate with no waiver, and runs the acceptance checks in CI.
+the Trivy gate with no waiver, and runs the acceptance checks in CI. Two engines are not
+built here: MongoDB runs its upstream image, and FerretDB's image does not exist yet, so
+neither goes through the build and scan.
 
 Where upstream runs a long-term track beside a short-lived one, the two lines are
 the two newest **long-term** releases. A release supported only until the next one
@@ -31,6 +33,9 @@ Bold is the default.
 | FerretDB | **2** | latest 2.x | — | [Releases](https://github.com/FerretDB/FerretDB/releases) |
 
 Dates as published on 2026-11-01; the source is authoritative when they differ.
+
+PostgreSQL 18 also needs `MDB_PG_DATA_MOUNT=/var/lib/postgresql`; `check-env` refuses 18
+without it.
 
 Three engines differ from two lines, each for a reason:
 

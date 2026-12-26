@@ -31,18 +31,17 @@ A file registers its name and defines functions prefixed `_mdb_rt_<name>_`:
 | `_mdb_rt_<name>_build` | no | build an image (default: `mdb_ctr build "$@"`) |
 | `_mdb_rt_<name>_rootless` | no | exit 0 if the engine is rootless (default: no) |
 | `_mdb_rt_<name>_provider` | no | print the product providing the engine (default: `<name>`) |
+| `_mdb_rt_<name>_start_hint` | no | print how to start the engine, shown when it does not answer |
+| `_mdb_rt_<name>_disk_hint` | no | print where the engine's disk is and how to free or grow it, shown when a build runs out of space |
 
 Every caller sees only `mdb_ctr`, `mdb_compose`, `mdb_build` and the service-state
 helpers, which use Docker CLI and Compose Specification syntax. A new backend
 plugs in as long as it provides that, either natively or through a compose
 flavor that the core knows how to drive.
 
-## Planned backends
+## Not runtime adapters
 
-Kubernetes and LXC/Incus are planned as deployment backends
-(`scripts/backends/`, design.md D-62), not runtime adapters. Apple's
-`container` tool is reached through socktainer's Docker API, so it is part of
-`10-docker.sh`. None of the others speaks the Compose Specification, so each adapter will
-also need a deployment path that maps services to its own objects (manifests,
-instances, `container run`). They aren't usable yet. `CONTAINER_RUNTIME` lists
-only the adapters that are present in this directory.
+Kubernetes and Incus are deployment backends (`scripts/backends/`, design.md D-62),
+chosen with `MDB_BACKEND`. Apple's `container` tool is reached through socktainer's
+Docker API, so it is part of `10-docker.sh`. `CONTAINER_RUNTIME` accepts only the
+adapters in this directory and in `MDB_RUNTIME_ADAPTER_DIRS`.

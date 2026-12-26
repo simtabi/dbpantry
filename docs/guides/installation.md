@@ -29,13 +29,12 @@ running engine, and it will tell you so rather than pretending otherwise.
 ## Platforms
 
 Everything runs on **amd64 and arm64**, including Apple Silicon, and CI proves
-both. Two things are not identical across architectures:
+both. Every engine image and every PostgreSQL extension builds on each
+([design.md](../../design.md), section 4).
 
-- **PostgreSQL extensions**: a small number are amd64-only. `make build` says
-  which were skipped rather than failing, and `design.md` lists them.
-- **Emulation is not supported.** Running an amd64 image under QEMU on Apple
-  Silicon appears to work and then corrupts data under load. If an engine has
-  no arm64 image, the toolkit refuses rather than emulating.
+**Emulation is not supported.** Running an amd64 image under QEMU on Apple
+Silicon appears to work and then corrupts data under load. Use images built for
+the machine they run on, which is what `make build` makes.
 
 ## Install
 
@@ -62,14 +61,17 @@ in them is ever tracked.
 make up
 ```
 
-That starts PostgreSQL and Adminer. Nothing else starts unless you ask:
+That starts PostgreSQL, the browser UIs (Adminer, phpMyAdmin and pgAdmin, behind
+Caddy) and the dashboard. Other engines start when you ask:
 
 ```bash
 make up PROFILES=pg,mysql,mongodb,ui
 ```
 
 Profiles are the engine names — `pg`, `mysql`, `mariadb`, `mongodb`,
-`cassandra`, `ferretdb` — plus `ui`, `pooler`, `backup`, `metrics` and `prod`.
+`cassandra` — plus `ui`, `pooler`, `backup`, `metrics`, `monitoring`, `ha` and
+`prod`. `ferretdb` is declared, but its image is not built yet and `check-env`
+refuses it.
 See [Configuration](configuration.md).
 
 ## Run from the binary alone
@@ -98,8 +100,8 @@ dbpantry start --profiles pg --project myapp
 
 The kit is checked against its checksums on every run and extracted again if
 anything in it changed. `--home DIR` or `DBPANTRY_HOME` use another home. Two
-homes on one host need different project names (`--project`, or
-`COMPOSE_PROJECT_NAME`): `up` refuses a project that another existing home has
+homes on one host need different project names
+(`COMPOSE_PROJECT_NAME` in each home's `.env`): `up` refuses a project that another existing home has
 containers in, and names that home. If that home has been deleted without
 `down`, `up` takes its containers over, says so, and reuses its volumes, with
 the data and passwords that home created (check 137). Images
@@ -132,16 +134,25 @@ This is the same harness CI runs. It is slow the first time because it builds
 images; afterwards most checks are seconds. If it passes, your install is
 correct — not "probably correct".
 
+## Start at boot
+
+`make install` starts the stack at boot, checks it every 15 minutes and verifies
+the backups daily. `make install-print` shows the units first, and
+`make uninstall` removes them. See [Operations](../runbooks/operations.md#start-at-boot).
+
 ## Uninstall
 
 ```bash
-make down          # stop, keep data
-make destroy       # stop and delete volumes — asks first, and means it
+make uninstall       # remove the boot units, if you installed them
+make certs-untrust   # stop trusting the web CA, if you trusted it
+make down            # stop, keep data
+make destroy         # after make down: delete the data volumes; asks first
 ```
 
-`make destroy` deletes every data volume. It requires typing the project name to
-confirm, because "I have run this in the wrong terminal" is a real way to lose a
-day.
+`make destroy` deletes the data volumes and keeps the point-in-time recovery
+volumes; `dbpantry destroy --all --include-recovery` deletes those too. It asks
+you to type `DESTROY ALL`, because "I have run this in the wrong terminal" is a
+real way to lose a day.
 
 ## When it goes wrong
 
@@ -155,11 +166,12 @@ check-env port(s) already in use on this machine:
        8080 (MDB_ADMINER_HOST_PORT)
 ```
 
-Something native is usually on 5432, 3306 or 8080 — a Homebrew PostgreSQL,
-another project's Adminer. Either stop it, or move ours:
+With the defaults only the UIs bind host ports: 80 and 443 (Caddy), 8080
+(Adminer), 8081 (phpMyAdmin) and 8082 (pgAdmin). Either stop what holds the
+port, or move ours in `.env`:
 
-```bash
-MDB_PG_HOST_PORT=5433 make up
+```
+MDB_ADMINER_HOST_PORT=8090
 ```
 
 Find what holds a port with `lsof -nP -iTCP:8080 -sTCP:LISTEN` on macOS, or
@@ -195,9 +207,8 @@ at 30, the host is short of CPU or disk.
 **Cassandra never becomes healthy.** It is almost always memory. Cassandra needs
 about 2 GB to itself; give the runtime 8 GB or raise `MDB_CASSANDRA_HEAP`.
 
-**`make build` fails on a PostgreSQL extension.** Check whether it is one of the
-amd64-only extensions listed in `design.md`. If it is not, that is a bug worth
-reporting.
+**`make build` fails on a PostgreSQL extension.** Every extension builds on amd64
+and arm64, so that is a bug worth reporting.
 
 ---
 

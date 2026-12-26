@@ -60,7 +60,7 @@ is_mysql_family() {
 
 mysql_client() { [ "$ENGINE" = mariadb ] && printf 'mariadb' || printf 'mysql'; }
 # MariaDB ships mariadb-binlog; MySQL's minimal image ships no replay tool at
-# all, which is why engines/mysql/engine.conf declares PITR_CAPABLE=false.
+# all, so images/mysql adds it from the matching client package.
 binlog_tool() { [ "$ENGINE" = mariadb ] && printf 'mariadb-binlog' || printf 'mysqlbinlog'; }
 binlog_dir() {
     local d; d="$(get MDB_BINLOG_DIR)"

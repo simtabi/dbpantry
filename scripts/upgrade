@@ -80,6 +80,17 @@ ENGINE_UPPER="$(printf '%s' "$ENGINE" | tr '[:lower:]' '[:upper:]')"
 mdb_ctr volume inspect "$vol_from" >/dev/null 2>&1 \
     || die "no data volume for $ENGINE $FROM ($vol_from); nothing to upgrade from"
 
+# The dump below starts the old version on that volume. With the stack still up,
+# two servers would share one data directory: PostgreSQL's lock file names a
+# process in the other container, so the second takes it for stale and starts
+# (design.md D-160).
+for v in "$vol_from" "$vol_to"; do
+    in_use="$(mdb_ctr ps --filter "volume=$v" --format '{{.Names}}')" \
+        || die "could not list the containers using $v"
+    [[ -z "$in_use" ]] \
+        || die "$v is in use by $(printf '%s' "$in_use" | tr '\n' ' ' | sed 's/ $//'). Stop the stack first: make down"
+done
+
 # Both images must already be local. Without this the first docker run tries to
 # pull from a private registry and fails with a bare "denied", which says
 # nothing about what is actually wrong.

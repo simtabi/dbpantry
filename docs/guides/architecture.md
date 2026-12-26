@@ -5,7 +5,8 @@ rather than a refactor.
 
 ## Three layers
 
-**Layer 1 — engine images.** One derived image per engine, each standalone-complete:
+**Layer 1 — engine images.** One derived image per engine, except MongoDB, which
+runs its upstream image. Each is standalone-complete:
 it boots into a fully configured server from a bare `docker run` with nothing but
 a password, because everything it needs is baked in. s6-overlay is PID 1, running
 ordered init stages and then the engine itself.
@@ -42,9 +43,9 @@ MDB_ENGINE_USER=postgres
 
 MDB_ENGINE_PING='pg_isready -U postgres'
 MDB_ENGINE_CLIENT=psql
-MDB_ENGINE_DUMP='pg_dump -Fc'
-MDB_ENGINE_DUMP_GLOBALS='pg_dumpall --globals-only'
-MDB_ENGINE_RESTORE='pg_restore --no-owner'
+MDB_ENGINE_DUMP='pg_dump -U postgres -Fc --no-password'
+MDB_ENGINE_DUMP_GLOBALS='pg_dumpall -U postgres --globals-only --no-password'
+MDB_ENGINE_RESTORE='pg_restore -U postgres --no-owner --clean --if-exists'
 
 MDB_ENGINE_POOLING=external
 MDB_ENGINE_POOLER_IMAGE=localhost/dbpantry-pgbouncer:dev
@@ -54,9 +55,9 @@ MDB_ENGINE_LICENSE=PostgreSQL
 MDB_ENGINE_OSI_APPROVED=true
 ```
 
-Shell key-value, not YAML, deliberately: every consumer here is bash, and a
-format that needs `yq` installed to read is a dependency the toolkit does not
-otherwise have.
+Shell key-value, not YAML, deliberately: the scripts source it, and the
+`dbpantry` binary reads the same subset with a strict parser. A format that needs
+`yq` installed to read is a dependency the toolkit does not otherwise have.
 
 Anything a descriptor can express must not appear as an `if engine == ...`
 branch anywhere else. That rule is what keeps the abstraction real.
@@ -79,8 +80,9 @@ Per-engine, because it genuinely differs:
 - dump and restore commands and their flags
 - the pooling story
 
-The init stages are the clearest illustration. Every engine runs the same five,
-in the same order, for the same reasons:
+The init stages are the clearest illustration. PostgreSQL, MySQL and MariaDB run
+the same stages in the same order, for the same reasons. Cassandra has no certificate
+stage, and MongoDB runs its upstream image without them:
 
 ```
 mdb-perms  →  mdb-conf  →  mdb-certs  →  mdb-provision  →  mdb-engine

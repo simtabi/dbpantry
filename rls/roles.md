@@ -9,7 +9,8 @@ when it does not.
 |---|---|---|---|
 | `postgres` | the image | Maintenance only, via `make` targets | No — superusers bypass RLS entirely |
 | `<project>_user` | `make new-project` | The application connects as this | Yes, **provided `FORCE` is set** |
-| `<project>_user_readonly` | `make new-project` | Reporting, analytics, read replicas | Yes |
+| `<project>_user_readonly` | `make new-project` | A group role with read access; it cannot log in. Grant it to a reporting login | Yes |
+| `<project>_user_creator` | `make new-project CREATOR=1` | Creates databases and roles; not a superuser | Yes |
 
 ## Superusers bypass RLS, always
 
@@ -21,8 +22,7 @@ Test as the application role. `make psql` connects as `postgres` by design, so
 for RLS work connect explicitly:
 
 ```bash
-scripts/runtime compose exec -T -e PGPASSWORD="$(cat secrets/pg_myapp_user_password.txt)" \
-    pg psql -U myapp_user -d myapp
+scripts/runtime exec pg psql -U myapp_user -d myapp
 ```
 
 ## The ownership trap

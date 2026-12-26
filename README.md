@@ -20,8 +20,9 @@ make init
 make up
 ```
 
-PostgreSQL and Adminer are running, with **no host port published** — your
-application joins the `mdb_net` network and connects to `pg:5432`. Set
+PostgreSQL and the browser UIs (Adminer, phpMyAdmin, pgAdmin) are running. **No database
+port is published**, and the UIs listen on 127.0.0.1 only. Your application joins the
+`mdb_net` network and connects to `pg:5432`. Set
 `MDB_PUBLISH=direct` (or `proxy`) in `.env` when a GUI client needs a host port. It is read from
 `.env` only: `MDB_PUBLISH=direct make up` is refused rather than ignored. See
 [Configuration](docs/guides/configuration.md).
@@ -39,9 +40,9 @@ make up PROFILES=pg,mysql,mongodb,ui
 1. Confirm the harness is sound: `make verify-structure`.
 2. Start only the engines a project needs (profiles are opt-in, one per engine):
    `make up PROFILES=pg,ui`.
-3. Check what is running: `make status`, or in a browser with `make dashboard`
-   and open **http://127.0.0.1:8484/** (use that host — other names are refused).
-   Local demo without a sign-in link: `make dashboard AUTH=none`.
+3. Check what is running: `make status`, or open the dashboard with the sign-in link
+   `make up` printed (also in `run/dashboard.url`). It serves on
+   **http://127.0.0.1:8484/**; other host names are refused.
 
 Or do all of it in one command: boot the engines, provision a project on each, and
 open the dashboard:
@@ -63,7 +64,8 @@ make new-project NAME=myapp ENGINE=mysql
 Connect, and back up:
 
 ```bash
-make psql USER_NAME=myapp    # as the project role
+make psql                          # as the superuser
+scripts/runtime exec pg psql -U myapp_user -d myapp   # as the project role
 make backup ENGINE=pg DB=myapp     # one database
 make verify-backups                # restore them into throwaway containers
 ```
@@ -87,7 +89,8 @@ of the box — correcting that is a large part of why this exists.
 | FerretDB | document | **2** | driver-side | Apache-2.0 — declared, image not built yet ([why](docs/guides/adding-an-engine.md)) |
 
 Bold is the default. Each engine maintains the newest supported line and the one
-before it; those are the versions built, scanned and verified here. An older
+before it; those are the versions built, scanned and verified here (MongoDB runs its
+upstream image, so it is verified and not built). An older
 version still runs, unsupported and with no scan guarantee, by naming its upstream
 image in `MDB_<ENGINE>_BASE_IMAGE` — see [Supported versions](docs/guides/versions.md).
 
@@ -112,10 +115,12 @@ Read once, to learn how the toolkit works and how to set it up.
 - [Installation](docs/guides/installation.md) — prerequisites and first run
 - [Container runtimes](docs/guides/runtimes.md) — Docker Desktop, OrbStack, Colima, Rancher Desktop, Podman, nerdctl/containerd, Apple container (`dbpantry doctor`; [Docker](docs/guides/runtime-docker.md) · [Podman](docs/guides/runtime-podman.md) · [nerdctl](docs/guides/runtime-nerdctl.md) · [Apple](docs/guides/runtime-apple-container.md))
 - [Kubernetes](docs/guides/kubernetes.md) — the Helm chart, `MDB_BACKEND=kubernetes`, OrbStack, kind and real clusters
+- [Kubernetes operators](docs/guides/operators.md) — the plan for the engines beyond PostgreSQL
+- [Incus](docs/guides/incus.md) — the same Compose files on Incus, `MDB_BACKEND=incus`
 - [Getting started](docs/guides/getting-started.md) — a new project connected in under a minute (after the first image build)
 - [Dashboard](docs/guides/dashboard.md) — manage the stack from the browser (same commands as the CLI); Databases & users, Add-ons, System
 - [What the statuses mean](docs/guides/statuses.md) — running, stopped, leftover, disabled and every other badge, with what to do next
-- [Configuration](docs/guides/configuration.md) — every `MDB_` variable
+- [Configuration](docs/guides/configuration.md) — how `.env` works, and the settings that matter most
 - [Secret stores](docs/guides/secret-stores.md) — passwords from 1Password, Vault or SOPS (`secrets.refs`)
 - [Supported versions](docs/guides/versions.md) — which versions are maintained, and running any other
 - [Architecture](docs/guides/architecture.md) — how engines are declared rather than hardcoded
@@ -177,5 +182,5 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
 
 ## License
 
-MIT for this repository. Published images inherit the licence of the database
+MIT for this repository. The images you build inherit the licence of the database
 they contain — see [Licensing](docs/guides/licensing.md). See [LICENSE](LICENSE).

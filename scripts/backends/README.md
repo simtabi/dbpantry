@@ -8,7 +8,7 @@ choice (`CONTAINER_RUNTIME`, `scripts/runtimes/`, D-60).
 ```
 compose.sh      Docker Compose, podman compose or nerdctl compose (the default)
 kubernetes.sh   the Helm chart in deploy/helm/dbpantry, via kubectl and helm (D-64)
-incus.sh        Incus system containers via incus-compose (D-66, untested)
+incus.sh        Incus system containers via incus-compose (D-66; tested by hand, not in CI)
 ```
 
 Backends kept outside the repo, or under test, load from the directories in
@@ -27,6 +27,7 @@ selected one lacks a verb.
 | `down` (required) | `mdb_be_down` | stop; never deletes data |
 | `status` | `mdb_be_status` | what is running, for people |
 | `running` (required) | `mdb_be_running` | running service names, one per line |
+| `restart`, `start`, `stop` | `mdb_be_restart SVC...`, `mdb_be_start`, `mdb_be_stop` | act on named services, keeping their data; Kubernetes has only `restart` |
 | `logs` | `mdb_be_logs` | stack logs; `-f` and `--tail=N` are passed through |
 | `exec` (required) | `mdb_svc_exec [-u USER] SVC CMD...` | run in a service, stdin attached, no tty |
 | `exec_tty` | `mdb_svc_exec_tty` | the same with a terminal when there is one |
@@ -37,6 +38,7 @@ selected one lacks a verb.
 | `image_load` | `mdb_be_image_load REF` | make a locally built image visible to the backend |
 | `secrets_sync` | `mdb_be_secrets_sync` | publish `secrets/` to the backend |
 | `info` | `mdb_be_info` | lines for `scripts/runtime info` |
+| `verify_backups` | `mdb_be_verify_backups` | run the restore checks in the backend; without it they run on the host |
 | `forward` | `mdb_be_forward` | reach the services from this machine until interrupted (`scripts/runtime forward`) |
 
 `_mdb_svc_args "$@"` splits `[-u USER] SVC CMD...` for a backend: it sets

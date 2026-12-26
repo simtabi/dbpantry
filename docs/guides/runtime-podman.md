@@ -114,8 +114,7 @@ another route. This happens with `docker save | podman load` from a Docker that
 uses the containerd image store (OrbStack, or Docker Desktop with containerd).
 That container then has no healthcheck at all: `compose up --wait` reports it
 ready as soon as it is running, and checks waiting for `healthy` time out. Build
-under Podman with `make build`, or pull the published images, instead of moving
-images across. Check this with
+under Podman with `make build` instead of moving images across. Check this with
 `podman image inspect --format '{{json .HealthCheck}}' <image>`, which should
 not print `null`.
 

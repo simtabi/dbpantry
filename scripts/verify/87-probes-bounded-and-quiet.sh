@@ -67,7 +67,7 @@ declare -A pw_exempt=(
 )
 pw_files=()
 while IFS= read -r -d '' f; do pw_files+=("$f"); done < <(
-    find scripts images/_shared images/mysql images/mariadb -type f \( -name '*.sh' -o ! -name '*.*' \) \
+    find scripts engines/_family config/proxysql images/_shared images/mysql images/mariadb -type f \( -name '*.sh' -o ! -name '*.*' \) \
         ! -path 'scripts/verify/*' -print0)
 (( ${#pw_files[@]} >= 40 )) || vfail "found only ${#pw_files[@]} scripts to scan for -p\"\$password\""
 pw_bad=0
@@ -75,15 +75,58 @@ for f in "${pw_files[@]}"; do
     # Any expansion after -p: a variable ($pw, ${pw}) or a command
     # substitution ($(cat …)), which the first form of this pattern missed in
     # pitr and rotate-secrets (2026-12-07 audit).
-    hits="$(grep -cE -- '-p"\$' "$f" || true)"
+    # Quoted before the dash too ("-p$pw"), as engines/_family/mysql.sh had it
+    # for every host-side backup and restore (found 2026-12-26).
+    hits="$(grep -cE -- '-p"?\$' "$f" || true)"
     want="${pw_exempt[$f]:-0}"
     if (( hits != want )); then
-        grep -nE -- '-p"\$' "$f" | sed "s#^#      $f:#" >&2 || true
+        grep -nE -- '-p"?\$' "$f" | sed "s#^#      $f:#" >&2 || true
         printf '      %s: %s password argument(s), %s allowed\n' "$f" "$hits" "$want" >&2
         pw_bad=$(( pw_bad + 1 ))
     fi
 done
 (( pw_bad == 0 )) || vfail "$pw_bad script(s) put a MySQL-family password on a command line (or an exemption's count is stale)"
+
+# The hooks themselves, driven with a stub engine: whatever a hook runs, the root
+# password is on no argument, and reaches the client all the same. The scan
+# above reads one spelling at a time; this reads what is executed.
+hook_pw="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+hook_dir="$MDB_VERIFY_BACKUP_DIR/hooks"
+mkdir -p "$hook_dir"
+hook_out="$(
+    MDB_ENGINE_NAME=mysql MDB_ENGINE_CLIENT=stub-client MDB_ENGINE_DUMP='stub-client --x'
+    MDB_ENGINE_ROOT_SECRET=mysql_root_password.txt
+    secret() { printf '%s' "$hook_pw"; }
+    compress_ext() { printf ''; }
+    # The engine's side: record the arguments, then run them with a client that
+    # says which password it was given and copies its stdin.
+    # shellcheck disable=SC2016  # expanded by the stub
+    printf '%s\n' '#!/bin/sh' 'printf "pwd=%s\n" "${MYSQL_PWD:-none}" >> "$HOOK_DIR/got"' \
+        'case "$*" in *" -e "*|*"--single-transaction"*) ;; *) cat >> "$HOOK_DIR/stdin" ;; esac' > "$hook_dir/stub-client"
+    chmod +x "$hook_dir/stub-client"
+    export HOOK_DIR="$hook_dir" PATH="$hook_dir:$PATH"
+    engine_exec() { shift; printf '%s\n' "$*" >> "$hook_dir/argv"; "$@"; }
+    # shellcheck source=../../engines/_family/mysql.sh
+    . "$MDB_ROOT/engines/_family/mysql.sh"
+    hook_ping </dev/null; hook_list_databases </dev/null; hook_describe_database shop </dev/null
+    hook_dump_database shop "$hook_dir/dump" </dev/null
+    hook_recreate_database shop </dev/null; hook_object_count shop </dev/null; hook_row_count shop </dev/null
+    printf 'RESTORED-LINE\n' | hook_restore_database shop
+    hook_provision_project shop shop_user app-pw "" ro-pw </dev/null
+    hook_drop_project shop shop_user </dev/null
+    printf 'done'
+)" || true
+[[ "$hook_out" == *done ]] || vfail "the MySQL-family hooks did not run against a stub engine: $hook_out"
+argv_n="$(wc -l < "$hook_dir/argv" | tr -d ' ')"
+(( argv_n >= 10 )) || vfail "only $argv_n client call(s) recorded from the MySQL-family hooks"
+if grep -qF -- "$hook_pw" "$hook_dir/argv"; then
+    vfail "a MySQL-family hook puts the root password on a command line ($(grep -cF -- "$hook_pw" "$hook_dir/argv") of $argv_n calls)"
+fi
+[[ "$(sort -u "$hook_dir/got")" == "pwd=$hook_pw" ]] || vfail "a MySQL-family hook's client did not get the root password in MYSQL_PWD"
+grep -qx 'RESTORED-LINE' "$hook_dir/stdin" || vfail "a restore's dump did not reach the client whole"
+grep -q 'CREATE DATABASE' "$hook_dir/stdin" || vfail "provisioning's SQL did not reach the client"
+if grep -qF -- "$hook_pw" "$hook_dir/stdin"; then vfail "the root password reached the client as SQL"; fi
+vinfo "$argv_n MySQL-family client calls: the root password is on none of their arguments"
 
 # The same scripts must not hand a secret to a container as `-e NAME=$secret`
 # either: that is the `docker run` command line. scripts/upgrade started its

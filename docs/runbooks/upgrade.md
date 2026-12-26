@@ -16,8 +16,12 @@ You are not racing a backup.
 
 ```bash
 make backup-all
+make down
 make upgrade ENGINE=pg FROM=17 TO=18
 ```
+
+The upgrade starts its own server on the old volume, so the stack has to be down first.
+`make upgrade` refuses while a container still uses either volume, and names it.
 
 `make upgrade` covers PostgreSQL, MySQL and MariaDB. MongoDB and Cassandra are
 manual, below.
@@ -34,7 +38,8 @@ wrong.
    environment); the dump is kept afterwards
 3. starts the new major against a fresh volume
 4. restores
-5. compares object and row counts, and **fails loudly if they disagree**
+5. checks that the restore succeeded and that the new server has databases. It does not
+   compare row counts, so look at your data before you remove the old volume
 6. tells you to set `MDB_PG_VERSION=18` — it does not edit `.env` for you
 
 Step 6 is deliberate. The upgrade proving it worked and you deciding to switch
@@ -54,7 +59,7 @@ changes `MDB_PG_DATA_MOUNT` too; `make check-env` refuses a mismatched pair, and
 
 ```bash
 make up
-make psql -c '\l'
+scripts/runtime exec pg psql -U postgres -c '\l'
 ```
 
 ## Rolling back
@@ -103,11 +108,11 @@ MDB_MARIADB_BASE_IMAGE=docker.io/library/mariadb:11.4.13@sha256:1292844148b311e4
 ```
 
 ```bash
-scripts/build mariadb          # dbpantry-mariadb:11.4, labelled unsupported
+scripts/build mariadb          # localhost/dbpantry-mariadb:11.4, labelled unsupported
 ```
 
-If you already built or pulled `dbpantry-mariadb:11.4` before 0.2.0, it is still
-local and this step is not needed. Then set the target version, remove the
+An image built or pulled under the old registry name is not used: build it
+again as above, or tag it `localhost/dbpantry-mariadb:11.4`. Then set the target version, remove the
 override, build it, and upgrade as usual:
 
 ```bash
@@ -124,6 +129,7 @@ start that it is unsupported.
 Same command, same guarantee:
 
 ```bash
+make down
 make upgrade ENGINE=mysql FROM=8.4 TO=9.7
 ```
 

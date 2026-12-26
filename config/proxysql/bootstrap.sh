@@ -58,9 +58,11 @@ admin_pw="$(tr -d '\n' < "$admin_pw_file" 2>/dev/null || echo "")"
 # mounted at /certs for exactly this.
 UPSTREAM_ARGS="--protocol=TCP --ssl-ca=${MDB_CA_FILE:-/certs/ca.crt}"
 
+# The password goes in MYSQL_PWD and the admin statements on stdin, because some
+# carry a password: an argument is in the process list (design.md D-159).
 mysql_up() {
     # shellcheck disable=SC2086  # deliberately word-split into arguments
-    mysql -h "$upstream" -P "$upstream_port" -u"$pooler_user" -p"$pooler_pw" \
+    MYSQL_PWD="$pooler_pw" mysql -h "$upstream" -P "$upstream_port" -u"$pooler_user" \
         $UPSTREAM_ARGS -N -B -e "$1" 2>/dev/null
 }
 
@@ -70,8 +72,8 @@ mysql_up() {
 # published, precisely because that interface can read every verifier ProxySQL
 # holds -- and the last bootstrap step replaces it with the generated secret.
 admin() {
-    mysql -h 127.0.0.1 -P 6032 -uadmin -padmin \
-        --protocol=TCP -N -B -e "$1" 2>/dev/null
+    printf '%s\n' "$1" | mysql -h 127.0.0.1 -P 6032 -uadmin -padmin \
+        --protocol=TCP -N -B 2>/dev/null
 }
 
 echo "proxysql: waiting for ${upstream}:${upstream_port}"
@@ -81,7 +83,7 @@ until mysql_up "SELECT 1" >/dev/null; do
     if [ "$i" -gt 120 ]; then
         echo "proxysql: upstream never became reachable; last error was:" >&2
         # shellcheck disable=SC2086
-        mysql -h "$upstream" -P "$upstream_port" -u"$pooler_user" -p"$pooler_pw" \
+        MYSQL_PWD="$pooler_pw" mysql -h "$upstream" -P "$upstream_port" -u"$pooler_user" \
             $UPSTREAM_ARGS -e "SELECT 1" >&2 2>&1 || true
         exit 1
     fi

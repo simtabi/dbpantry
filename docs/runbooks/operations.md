@@ -6,15 +6,23 @@ rotation and high availability.
 ## The prod profile is the entry point
 
 ```bash
-make init-prod
+make init-prod ENV_FILE=.env
 make up PROFILES=pg,pooler,backup,metrics,prod
 ```
+
+Without `ENV_FILE`, `init-prod` writes `.env.prod`, which `make up` does not read. It never
+replaces a file that exists.
 
 `prod` is not decoration. `check-env` refuses to start the stack if:
 
 - `MDB_TLS_ENFORCE` is not `true`
-- an engine that requires a pooler does not have one
+- `MDB_PGBOUNCER_POOL_MODE` is empty (it does not check that the `pooler` profile is on, so
+  include it yourself)
 - a UI route is exposed without basic auth
+- `MDB_BACKUP_ENCRYPT` is not `true`
+- `MDB_PG_PITR` is not `true`
+- `MDB_PGBACKREST_REPO_TYPE` is not `s3`, or its key files in `secrets/` are missing
+- `ha` is on and `MDB_HA_ETCD_SCHEME` is not `https`
 - `COMPOSE_FILE` does not include the prod overlay (`compose.prod.yml` and the
   generated `compose.prod.engines.yml`)
 
@@ -36,7 +44,8 @@ looks fine until it is on the internet.
 
 ## Exposure
 
-The default binds every engine to `127.0.0.1`. On a server, the question is not
+By default no engine publishes a port. When one does, it binds to `127.0.0.1`
+(`MDB_BIND_ADDR`). On a server, the question is not
 "which port do I open" but "should this port be reachable at all".
 
 **Preferred: do not expose the database.** `MDB_PUBLISH=none` is the default and
@@ -47,7 +56,7 @@ When you need host access, reach it over an SSH tunnel rather than a published
 port:
 
 ```bash
-MDB_PUBLISH=direct     # PostgreSQL lands on MDB_PORT_BASE + 0
+# in .env: MDB_PUBLISH=direct   (PostgreSQL lands on MDB_PORT_BASE + 0)
 ssh -L 5432:127.0.0.1:54000 you@server
 ```
 
@@ -157,7 +166,7 @@ Give the *database's* share, not the machine's total. On a 32 GB server also
 running your application, `MDB_MEM=16` is honest and `MDB_MEM=32` will get
 something OOM-killed.
 
-Per-service hard ceilings:
+Per-service hard ceilings, applied by the prod overlay:
 
 ```
 MDB_PG_CPU_LIMIT=4
@@ -200,6 +209,9 @@ the scheduled sidecars (`PROFILES=...,backup`) all use it, so they write and pru
 `MDB_BACKUP_DIR` in the environment wins over `.env` for all of them. Create a custom directory before
 `make up`: one that is missing is created by the container engine, which on Linux makes it root's.
 
+The `backup` profile schedules PostgreSQL, MySQL and MariaDB only. Schedule `make backup-all` on the host
+for MongoDB and Cassandra.
+
 Each backup run, scheduled or `make backup-all`, prunes dumps
 (`<engine>_<db>_<timestamp>.*`) older than `MDB_BACKUP_RETAIN_DAILY` days. Other
 files in the directory are left alone. That includes the backup checks in
@@ -210,9 +222,10 @@ read by nothing yet.
 Dumps are compressed and checksummed, and with `MDB_BACKUP_ENCRYPT=true` encrypted with
 [age](https://github.com/FiloSottile/age) before they are kept or pushed to S3 (design.md D-113).
 `init --prod` turns it on, and `check-env` refuses the prod profile without it. Each dump becomes
-`<name>.age`, no plaintext is left beside it, and the `.sha256` is of the ciphertext. A dump written
-from the host is mode 0600 whether or not it is encrypted, and a backups directory `make backup`
-creates is 0700; an existing directory keeps its mode, because the backup sidecar writes there too.
+`<name>.age`, no plaintext is left beside it, and the `.sha256` is of the ciphertext. A plaintext
+dump written from the host is mode 0600, and an encrypted one 0644 so the backup sidecar can read and
+push it. A backups directory `make backup` creates is 0700, or 0755 with encryption on; an existing
+directory keeps its mode, because the sidecar writes there too.
 
 - **The public key** is `MDB_BACKUP_AGE_RECIPIENT` in `.env`. It is not secret, so the backup
   sidecars hold it. You can put your own public key there and keep the private key off the
@@ -305,6 +318,9 @@ removes exactly these units and leaves the stack running. Elsewhere, `install
 --print` shows the units to write by hand. The firewall is left alone: by default
 nothing is published beyond loopback, and Docker bypasses host firewalls such as
 ufw for published ports.
+
+`dbpantry up` also leaves the [dashboard](../guides/dashboard.md) running on
+127.0.0.1:8484. `MDB_DASHBOARD=off` in `.env` turns that off.
 
 ## Monitoring
 
@@ -427,14 +443,9 @@ named — earlier files replay in full, the final one stops at a byte offset.
 The procedure is: restore the base dump, then replay. Dumps record the
 coordinate they were taken at, so the replay knows where to start.
 
-**MySQL configures binary logging but does not claim PITR.** The log is written
-and can be shipped off-site; what is missing is a tool to read it back. The
-official `mysql:8.4` image is `mysql-community-server-minimal` on Oracle Linux
-9 with no `mysqlbinlog`, the only one in its repos conflicts with the server
-package, and MySQL Shell's binlog utilities arrived after the version it ships.
-A log nothing can replay is an audit trail rather than a recovery path, so
-`engines/mysql/engine.conf` says so rather than implying otherwise. Use MariaDB
-if you need PITR from that family.
+**MySQL works the same way.** The official image ships no `mysqlbinlog`, so the dbpantry
+image adds the one from the matching MySQL client package. Set `MDB_MYSQL_PITR=true` and
+use `ENGINE=mysql` (check 108).
 
 ## High availability
 
@@ -445,8 +456,8 @@ make up PROFILES=ha
 That is three Patroni nodes, a three-member etcd quorum, and HAProxy in front.
 
 **`ha` replaces the `pg` profile rather than joining it.** HAProxy owns the
-PostgreSQL port and routes it to whichever node is currently leader, so asking
-for both binds 5432 twice — `check-env` refuses that combination outright.
+PostgreSQL port and routes it to whichever node is currently leader. Both name 5432
+by default, so `check-env` refuses the pair.
 
 ```
 MDB_HA_CLUSTER_NAME=mdb-pg
