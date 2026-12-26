@@ -17,7 +17,7 @@ the toolkit, but pulled from its own vendor.
 **The repository is MIT.** Every script, Dockerfile, descriptor and document
 here is MIT, and you can do what you like with them.
 
-**A published image inherits the licence of what it is built FROM.** That was
+**An image inherits the licence of what it is built FROM.** That was
 always true — `dbpantry-pg` contains PostgreSQL under the PostgreSQL licence,
 `dbpantry-mysql` contains MySQL under GPLv2 — and it is not a caveat unique to
 this project. Our layers are MIT; the database inside is whatever its authors
@@ -25,13 +25,13 @@ chose.
 
 ## Per-engine
 
-| Engine | Licence | OSI approved | We publish an image |
+| Engine | Licence | OSI approved | Our image, built by `make build` |
 |---|---|---|---|
 | PostgreSQL | PostgreSQL | Yes | Yes |
 | MySQL | GPL-2.0 | Yes | Yes |
 | MariaDB | GPL-2.0 | Yes | Yes |
 | Apache Cassandra | Apache-2.0 | Yes | Yes |
-| FerretDB | Apache-2.0 | Yes | Yes |
+| FerretDB | Apache-2.0 | Yes | Not yet |
 | **MongoDB** | **SSPL-1.0** | **No** | **No — referenced** |
 
 ## MongoDB and the SSPL
@@ -52,8 +52,8 @@ discover that.
   upstream image does not
 - the same commands
 
-The only difference is that `scripts/runtime compose up` pulls `mongo:7.0.x` from
-MongoDB's own registry rather than `dbpantry-mongodb` from ours.
+The only difference is that the stack pulls `docker.io/library/mongo`, the Docker
+Official Image, where the other engines use an image `make build` made here.
 
 **What the SSPL asks of you**, in practice: its service clause binds anyone
 *offering MongoDB as a service* to release the source of the service stack.
@@ -83,8 +83,10 @@ withdraw.
 
 ## Verifying what you run
 
-Every image `make build` produces carries an accurate
-`org.opencontainers.image.licenses` label for its own contents:
+Every image `make build` produces carries an `org.opencontainers.image.licenses` label.
+On the PostgreSQL, MySQL and MariaDB images it names the licence of our layers, MIT; the
+database inside keeps its own, in the table above. On the others it names the licence of
+the software they contain:
 
 ```bash
 docker inspect localhost/dbpantry-pg:17 \

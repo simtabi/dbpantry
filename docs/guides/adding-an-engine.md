@@ -41,6 +41,7 @@ MDB_ENGINE_DEFAULT_VERSION=7.4
 
 MDB_ENGINE_PORT=6379
 MDB_ENGINE_HOST_PORT_DEFAULT=6379
+MDB_ENGINE_PORT_OFFSET=6   # host port = MDB_PORT_BASE + this; unique per engine
 MDB_ENGINE_DATA_DIR=/data
 MDB_ENGINE_USER=redis
 # @credential-literal-exempt: the secret FILE's name under secrets/, not a secret
@@ -76,8 +77,8 @@ MDB_ENGINE_OVERRIDES_DIR=/mdb/overrides
 Then pin every version's base in `images/bases.tsv`:
 
 ```
-redis	7.2	redis:7.2.x@sha256:...
-redis	7.4	redis:7.4.x@sha256:...
+redis	7.2	docker.io/library/redis:7.2.x@sha256:...
+redis	7.4	docker.io/library/redis:7.4.x@sha256:...
 ```
 
 Run `make verify-structure` and then check 31, which will tell you exactly what
@@ -87,7 +88,8 @@ non-OSI licence carries both a note and `PUBLISH=reference`.
 
 ## 2. Write the family hooks, if the family is new
 
-`engines/_family/redis.sh`. Six functions, written against a contract the
+`engines/_family/redis.sh`. Ten functions, plus `hook_client` for `dbpantry shell` and
+`hook_drop_project` for `dbpantry project drop`, written against a contract the
 caller provides (`engine_exec`, `secret`, `compress_ext`):
 
 ```sh
@@ -105,7 +107,7 @@ hook_provision_project()  # $1 db  $2 user  $3 password
                           # $5 read-only password
 ```
 
-Two of these have non-obvious contracts, both learned the hard way:
+Some of these have non-obvious contracts, learned the hard way:
 
 **`hook_ping` must not be `hook_list_databases`.** They answer different
 questions. A healthy, freshly initialised server has no user databases, so
@@ -155,7 +157,7 @@ is barely better than authentication that is off.
 make verify-structure                       # harness is well-formed
 scripts/verify/31-engine-descriptors.sh     # your descriptor is complete
 scripts/verify/32-every-engine-auth.sh      # your engine refuses anonymous access
-make build <name> && make up PROFILES=<name>
+scripts/build <name> && make up PROFILES=<name>
 ```
 
 Your engine inherits check 32 by existing. That is deliberate: remembering to
@@ -168,13 +170,14 @@ engine with no coverage is one nobody can trust.
 `scripts/check-env`, or any existing check. All of them read descriptors.
 
 If your engine needs a service-level setting with no generic equivalent —
-PostgreSQL's `shm_size`, Cassandra's JVM heap — there are two escape hatches
+PostgreSQL's `shm_size`, Cassandra's JVM heap — there are three escape hatches
 next to the descriptor:
 
 | File | Merged into |
 |---|---|
 | `engines/<name>/compose-env.yml` | the service's `environment:` block |
 | `engines/<name>/compose-extra.yml` | the service itself |
+| `engines/<name>/compose-pooler.yml` | the pooler's `environment:` block; without it no pooler service is generated |
 
 Reach for those before editing the generator. If neither fits, the generator
 has a genuine gap and that is worth an issue.

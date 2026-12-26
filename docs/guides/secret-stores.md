@@ -24,7 +24,7 @@ Lines starting with `#` are comments. A file not listed keeps working as before.
 ## Setting it up
 
 1. Put each value in the store.
-2. Write `secrets.refs` in the home (`~/.config/dbpantry` by default, or `--home`).
+2. Write `secrets.refs` in the home: the checkout, or `~/.config/dbpantry` when you run the binary alone. `--home` names another.
 3. On a new home, run `dbpantry init`: it fetches the listed secrets and generates the rest. A listed secret the store cannot give fails `init` rather than being generated.
 4. On an existing home, run `dbpantry secrets pull`. It writes only files that are missing (see below).
 

@@ -7,8 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-The first release published by CI: the GitHub release, with the source tarball
-and its provenance, once every engine image and the cli image has built and passed
+The first release published by CI: the GitHub release, with the `dbpantry` binaries, the
+source archive, checksums, SBOMs and provenance, once every engine image and the cli image has built and passed
 the Trivy gate on amd64 and arm64. Container images are no longer published. It
 also renames the project to dbpantry and fixes the findings that failed the Trivy
 gate on every image, replacing Cassandra's vulnerable vendored JARs rather than
@@ -178,7 +178,7 @@ waiving them.
   client certs.
 - **A step tree, progress bars and tables on a terminal** (design.md D-81). `make up` shows each step with a spinner and its time, and groups Compose's work into networks, images and containers. Each image build gets a bar with its percentage and an estimated time left. The run ends with a Connect table for the engines you started. `make down` shows what it removed. `make new-project` shows what it generated, the roles and each extension (with a warning for one that could not be created), a table of the project, and the `.env` block flush left between rules. Off a terminal, or with `--plain`, output is unchanged. `--pretty` forces the view.
 - **`make start`: everything in one command.** It boots `PROFILES`, provisions `PROJECTS=name[:engine],…` on every engine in them, then serves the dashboard. Every step is idempotent; `NO_DASHBOARD=1` stops after provisioning.
-- **`make dashboard`**: a read-only web dashboard on `http://127.0.0.1:8484/`, built with Tabler 1.7.5's CSS and JavaScript embedded in the binary. Tabler's two-row header and icon menu lead to Overview, Services (state, health, uptime, image), Images, Engines (one page each: addresses, pooler, TLS, extensions, principals), Projects, Backups and Connect. Each project's page has its paste-ready `.env` block, the password blurred until shown, with copy buttons. Pages refresh every five seconds, and the same data, without passwords, is at `/api/status`.
+- **`make dashboard`**: a web dashboard on `http://127.0.0.1:8484/`, built with Tabler 1.7.5's CSS and JavaScript embedded in the binary. Tabler's two-row header and icon menu lead to Overview, Services (state, health, uptime, image), Images, Engines (one page each: addresses, pooler, TLS, extensions, principals), Projects, Backups and Connect. Each project's page has its paste-ready `.env` block, the password blurred until shown, with copy buttons. Pages refresh every five seconds, and the same data, without passwords, is at `/api/status`.
 - `scripts/new-project --format json`: the provisioning result as one JSON object. `--show` prints an existing project's block without provisioning or generating anything.
 - `dbpantry endpoints` names each engine's admin user (`postgres`, `root`, `cassandra`; MongoDB's
   `MDB_MONGODB_ROOT_USER` overrides it), from a new optional descriptor key `MDB_ENGINE_ADMIN_USER`.
@@ -188,7 +188,7 @@ waiving them.
   files under `secrets/fixture/`, which `fixture down` removes; `make endpoints FIXTURE=1` (`endpoints
   --fixture`) reports the fixture's ports and those files. A test run that names its own project gets
   its own database, so concurrent runs no longer collide (laranail/settings pilot findings 1 and 4).
--- **The `dbpantry` command tree for every existing feature** (refactor plan phase 2): `init`, `config
+- **The `dbpantry` command tree for every existing feature** (refactor plan phase 2): `init`, `config
   validate|render|prod-overlay`, `up`, `down`, `status`, `logs`, `forward`, `destroy`, `runtime`, `shell`,
   `tools`, `project new`, `backup run|verify`, `restore`, `pitr`, `data import|export`, `upgrade`, `ha`,
   `certs`, `secrets rotate`, `images build|scan`, `verify`, `dev lint|release-notes`, `self-update`, beside
@@ -199,7 +199,7 @@ waiving them.
 - **`dbpantry pooler sync ENGINE`** restarts a pooler that copies credentials when it starts (ProxySQL), so
   users created or rotated afterwards can log in through it. `project new` and `secrets rotate` run it
   (refactor plan §14, N8).
- **Mutual TLS through the pooler** (design.md D-74). Under `MDB_MTLS=true` pgBouncer requires a toolkit-CA client
+- **Mutual TLS through the pooler** (design.md D-74). Under `MDB_MTLS=true` pgBouncer requires a toolkit-CA client
   certificate (`client_tls_sslmode = verify-full`), presents its own (`certs/pooler/client.crt`) to PostgreSQL and
   verifies PostgreSQL's by name, and PostgreSQL admits the pooler from its fixed address with `clientcert=verify-ca`
   while every other client keeps `verify-full`. `scripts/certs --client NAME` issues role certificates,
@@ -237,9 +237,9 @@ waiving them.
 - **Kubernetes operators for MySQL, MariaDB, MongoDB and Cassandra: plan only** (design.md D-67,
   [Operators](docs/guides/operators.md)): the pattern and candidate operators, with a commented
   `operators:` stub in the chart's values.yaml. Nothing reads it yet.
-- **Incus through incus-compose, untested** (design.md D-66, [Incus](docs/guides/incus.md)): `MDB_BACKEND=incus`
-  runs the same Compose files on Incus system containers with incus-compose. Built from the incus-compose
-  documentation and checked against stub binaries only (check 58); it has not been run on a live Incus host.
+- **Incus through incus-compose** (design.md D-66, [Incus](docs/guides/incus.md)): `MDB_BACKEND=incus`
+  runs the same Compose files on Incus system containers with incus-compose. Check 58 pins the
+  mapping against stub binaries, and every engine has run on a live host by hand (design.md D-137).
 - **Apple container (macOS 26) through socktainer** (design.md D-63,
   [Apple container](docs/guides/runtime-apple-container.md)): detected as a Docker provider;
   `compose.apple.yml` sizes each engine's VM and is required there; builds pass `--load`.
@@ -256,7 +256,7 @@ waiving them.
   - `make runtime` / `scripts/runtime info` shows what was detected.
   - There are guides for [Docker and the Docker-API products](docs/guides/runtime-docker.md),
     [Podman](docs/guides/runtime-podman.md) and [nerdctl](docs/guides/runtime-nerdctl.md).
-  - Runtimes are pluggable adapters in `scripts/runtimes/` (interface in `scripts/runtimes/README.md`); a new backend is a new file. Kubernetes, LXC/Incus and Apple's `container` tool are planned as follow-up adapters.
+  - Runtimes are pluggable adapters in `scripts/runtimes/` (interface in `scripts/runtimes/README.md`); a new backend is a new file.
   - The Podman adapter refuses a rootless connection on a rootful podman machine, because `podman compose` would use the other container store.
 - Checks 48 (runtime detection, make's project name, no direct `docker` calls), 49
   (fully-qualified image references) and 50 (quoted env values, and readers that unquote them).
@@ -276,10 +276,8 @@ waiving them.
   volume left intact.
 - **Releases are built and published by CI.** A `vX.Y.Z` tag on `main` runs
   `release.yml`: every image is built natively on amd64 and arm64, scanned, and
-  proven by the full harness on both before anything is pushed to
-  `ghcr.io/simtabi/dbpantry-<engine>`, with an SBOM and build provenance attached.
-  Engines are tagged `<major>-<release>`, which never moves, and `<major>`; see
-  [Release](docs/guides/release.md).
+  proven by the full harness on both before the GitHub release is published. No image is
+  pushed to a registry; see [Release](docs/guides/release.md).
 - `scripts/release-notes` prints a version's CHANGELOG section, the body of its
   GitHub release; `scripts/release-notes Unreleased` previews the next one.
 - Check 44 fails on any leftover use of the old names outside the history they belong to.
@@ -375,17 +373,17 @@ waiving them.
   consumer read the fixture's old ports (searched simtabi, laranail and sangehq, 11,677 files). Check 64
   now looks for the fixture's containers and volumes in its own project, and fails if it finds no fixture
   container or one in the stack's project.
--- **The make targets run the `dbpantry` binary** (refactor plan phase 2, design.md D-80). Every target
+- **The make targets run the `dbpantry` binary** (refactor plan phase 2, design.md D-80). Every target
   except `help`, `dbpantry` and the `go-*` targets now runs a `dbpantry` command, which runs the script the
   target used to run, with the same arguments, and exits with that script's status. Check 74 holds each
   target to the command `docs/reference/parity.tsv` names. `make test-profile` is `dbpantry up --profile test`,
-  `make shell` is `dbpantry tools`, and the engine shells pass their client to `dbpantry shell SERVICE --`.
+  `make shell` is `dbpantry tools`, and the engine shells are `dbpantry shell ENGINE`.
 - **`dbpantry` usage errors exit 64, not 2**, following the exit-code table dbpantry shares with mesobia.
   A typed confirmation refused under `--no-input` exits 7. An unknown subcommand is now a usage error
   rather than the parent's help with exit 0.
 - **`scripts/exposure-notice` lists every engine the stack can run** from the descriptors, not `pg` and
   `mysql` only (refactor plan §14.2).
- **Container images are no longer published.** A release publishes the GitHub release only, with
+- **Container images are no longer published.** A release publishes the GitHub release only, with
   the notes and the source tarball (owner, 2026-11-13). The `ghcr.io/simtabi/dbpantry-*` images are
   frozen: no new tag is pushed and nothing is deleted from ghcr.io. Build the images with
   `make build` (design.md D-77).
@@ -478,6 +476,13 @@ waiving them.
   maintained menu. Each still runs through `MDB_<ENGINE>_BASE_IMAGE`, unsupported.
 
 ### Fixed
+- **`make upgrade` ran beside a server still using the volume.** It starts the old version on the old volume to dump
+  it. With the stack up, two servers shared one data directory, and PostgreSQL cannot see the other one from inside a
+  container, so the data could be corrupted. It now refuses, names the container and changes nothing: run `make down`
+  first (check 29, design.md D-160).
+- **The docs match the code again.** A page-by-page review against the scripts corrected commands that did not exist
+  or took other arguments, backup file names, what `check-env` checks under prod, what the backup profile covers, and
+  text that predated MySQL recovery, the Incus runs and local images. The acceptance page now has a row for every check.
 - **`make verify` no longer piles checks onto a container engine that has stopped answering.** While other
   checks run, it starts no more until the engine lists its containers within `VERIFY_ENGINE_SLOW` seconds
   (5). The summary says when it waited, and names containers the engine lists without a name, which only
@@ -791,7 +796,7 @@ waiving them.
 - **`make upgrade` could not upgrade MySQL or MariaDB** (D-123). It dumped `--all-databases`, the server's own
   `mysql` schema included, and restoring that into the next version failed (`Column count of mysql.proc is
   wrong`). It now moves the user databases and the accounts separately. MariaDB's path is proven by check 106;
-  MySQL's has not been run yet.
+  MySQL's by check 108.
 - **`verify-backups` could restore into a server that was about to restart** (D-123): the throwaway container's
   init-time server answered first. It now waits for the final server, which caused check 93's flake.
 - **`make upgrade` put the MySQL and MariaDB root password on command lines** (D-123), in `docker run -e` and every
@@ -1038,8 +1043,7 @@ waiving them.
   started; check 26 ran `make down` without starting anything. Each now runs in a stack of its own
   (`scratch_stack`, with a new `scratch_call` helper for runtime functions), and 26 no longer stops a stack.
   Check 60 fails any check that runs a whole-stack down outside its own stack (through make, Compose, the
-  runtime or the `dbpantry` binary); check 27's pre-boot
-  `make down` (its stack needs the ports the operator's holds) is its one exemption.
+  runtime or the `dbpantry` binary).
 - **`make logs` works on Incus.** It passed Compose's `--tail=100`, which incus-compose (1.3.5) refuses
   because its `logs` takes only `-f` and service names. The Incus backend now drops Compose-only log options
   with a note and shows the whole log. It also sends follow as `--follow`: a bare `-f` was read as `--file`,
@@ -1102,8 +1106,7 @@ waiving them.
 - **`scripts/backup` and `scripts/verify-backups` ignored `MDB_BACKUP_DIR` in `.env`.** Only the
   environment was read, so a directory configured in `.env` was not the one written to,
   verified or pruned. The environment still wins (the sidecars set `/backups`); a relative value
-  is relative to the checkout. The sidecars still bind `./backups`, so a different host
-  directory for them remains a Compose override.
+  is relative to the checkout.
 - **Verify-suite hygiene:** check 20 leaked one socket volume per MySQL-family engine on every
   run (it removed the volume while its container still held it); check 15 counted every `mdb_*`
   volume on the machine, so an isolated project could pass on the operator's real volumes; and
@@ -1121,11 +1124,6 @@ waiving them.
   and it logged "complete" either way, so a corrupt or truncated dump left an empty or partial
   database behind a success message. It now prints the client's last lines and exits non-zero,
   saying the database was already recreated (check 56, which runs in a scratch checkout).
-- **`make init-prod` claimed the backups were encrypted; they never were.** It set
-  `MDB_BACKUP_ENCRYPT=true` and printed "backups encrypted", but nothing reads that variable:
-  dumps in `backups/` and their S3 copies are plaintext, and only the pgBackRest repository is
-  encrypted. `init --prod` now says so, the variable is documented as reserved, and `check-env`
-  warns on `true` (check 06). Real dump encryption is future work.
 - Patroni HA (Compose too): `pg_hba` was under `bootstrap:`, so after any member restart the image's
   hardening rewrote it without replication rules and replicas were refused. Members also lacked the
   root to postgres `pg_ident` map, so host-side `make backup`, restore and psql failed with peer auth.
@@ -1180,6 +1178,10 @@ waiving them.
   database is dumped and that retention spares non-dump files.
 
 ### Security
+- **The MySQL and MariaDB passwords are off every command line.** Backup, restore, `project new`, `project drop` and
+  the readiness probe passed the root password to the client inside the container as `-p<password>`, and the ProxySQL
+  poolers did the same with their own account and put new passwords in a statement on the command line. Any process
+  listing on the host shows those. They now go in on stdin or in `MYSQL_PWD` (check 87, design.md D-159).
 - **The binary and the images build on Go 1.27.5.** govulncheck found six standard-library vulnerabilities
   at go1.27.4, all fixed in 1.27.5; one (GO-2026-7037, excessive allocations parsing a media type) is
   reachable from the dashboard's login form. `src/go.mod`'s toolchain, `images/bases.tsv` and the six

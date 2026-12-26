@@ -24,7 +24,7 @@ Establish which of these you have, because the answer changes everything:
 ## Restore one database
 
 ```bash
-make restore ENGINE=pg DB=myapp FILE=backups/pg/myapp-2026-08-07.dump
+make restore ENGINE=pg DB=myapp FILE=backups/pg_myapp_20260807T030000Z.dump.zst
 ```
 
 It shows you what it is about to do — engine, database, file, timestamp — and
@@ -43,7 +43,7 @@ An encrypted dump (`*.age`) is opened with the private key in `keys/backup.age-i
 is refused with nothing changed. Restoring on another machine: copy the private key there first,
 from wherever you keep it off the server.
 
-Without `FILE=`, it lists what is available and asks.
+`FILE=` is required. `ls backups/` lists the dumps.
 
 ## Restore into a copy instead
 
@@ -52,8 +52,8 @@ beside the original, compare, then move what you need:
 
 ```bash
 make new-project NAME=myapp_recovery
-make restore ENGINE=pg DB=myapp_recovery FILE=backups/pg/myapp-2026-08-07.dump
-make psql USER_NAME=myapp_recovery
+make restore ENGINE=pg DB=myapp_recovery FILE=backups/pg_myapp_20260807T030000Z.dump.zst
+scripts/runtime exec pg psql -U postgres -d myapp_recovery
 ```
 
 Nothing in production is touched, and if the dump turns out to be wrong too you
@@ -87,10 +87,9 @@ Common causes, most likely first:
 
 **Disk full.** Free space, then start. Nothing is corrupted.
 
-**Version mismatch.** `MDB_PG_VERSION` was changed and PostgreSQL is pointed at
-a data directory from another major. Set the variable back to the version that
-wrote the data and it starts. Volumes are per major precisely so this is
-recoverable rather than destructive — see [Upgrade](upgrade.md) to migrate.
+**Version changed.** With another `MDB_PG_VERSION`, PostgreSQL starts on that major's
+own volume, so your databases look missing. Set the variable (and
+`MDB_PG_DATA_MOUNT`) back and they return. See [Upgrade](upgrade.md) to migrate.
 
 **Unclean shutdown.** Databases recover from this themselves on start. Let it
 finish; do not interrupt recovery and do not restore over it.
@@ -104,11 +103,11 @@ After losing a machine:
 ```bash
 make init                     # regenerates certs; keeps existing secrets
 make up PROFILES=pg,mysql
-for db in ...; do make restore ENGINE=pg DB=$db FILE=backups/pg/$db-<date>.dump; done
+for db in ...; do make restore ENGINE=pg DB=$db FILE=backups/pg_${db}_<timestamp>.dump.zst; done
 ```
 
 For PostgreSQL, restore the globals first if you have them
-(`backups/pg/globals-<date>.sql`) — they carry roles and grants, which every
+(`backups/pg_globals_<timestamp>.sql.zst`) — they carry roles and grants, which every
 per-database dump assumes already exist.
 
 > If `secrets/` was lost with the machine, restored databases keep the passwords
@@ -118,15 +117,17 @@ per-database dump assumes already exist.
 ## Where backups are
 
 ```
-backups/<engine>/<database>-<timestamp>.<ext>[.zst]
-backups/pg/globals-<timestamp>.sql
+backups/<engine>_<database>_<timestamp>.<ext>[.zst][.age]
+backups/pg_globals_<timestamp>.sql[.zst][.age]
 ```
+
+Each has a `.sha256` beside it.
 
 Retention, schedule, compression and encryption are in `.env` under Backup.
 
-The toolkit writes backups to `MDB_BACKUP_DIR` and does not ship them
-anywhere — copying them off the machine is yours to arrange. If you have not
-done that yet, do it before you need this page again: a backup on the machine
+The toolkit writes backups to `MDB_BACKUP_DIR`, and copies them to an S3-compatible
+store when `MDB_S3_BUCKET` is set ([Operations](operations.md#backups)). Without it,
+copying them off the machine is yours to arrange. If you have not done that yet, do it before you need this page again: a backup on the machine
 that failed is not a backup.
 
 ---

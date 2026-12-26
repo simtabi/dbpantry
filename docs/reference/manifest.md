@@ -92,7 +92,7 @@ repeating the primary one. ClickHouse, when it lands, is `relational` with
 | `pooled` | the pooler, when the engine has one: `network`, `published` (direct mode only), `superuser: false` |
 | `enabled` | whether the active profiles start the service |
 | `boot_budget_seconds` | how long to wait for it to become ready |
-| `principals` | admin, plus `app` and `read-only` with `--project NAME` |
+| `principals` | admin, plus `app` and `read-only` with `--project NAME`, and `creator` when the project has one |
 
 Published ports are the ones `scripts/gen-compose` writes: `MDB_PORT_BASE` plus the engine's
 offset, a pooler at plus 100, unless `MDB_<ENGINE>_HOST_PORT` or `MDB_<ENGINE>_POOLER_HOST_PORT`
@@ -112,7 +112,9 @@ Principals are paths, never values. `admin` is the engine's root secret,
 creates: `app` (user `<name>_user`, `/run/secrets/<engine>_<name>_user_password.txt`) and `read-only`
 (user `<name>_user_readonly`, `/run/secrets/<engine>_<name>_user_readonly_password.txt`). On the host
 the same files are `secrets/<engine>_<name>_user[_readonly]_password.txt`. The files exist once the
-project has been provisioned.
+project has been provisioned. A PostgreSQL project made with `--creator` also has `creator` (user
+`<name>_user_creator`), reported only once provisioned. The `read-only` role on PostgreSQL is a group
+role that cannot log in.
 
 ## Fixtures
 

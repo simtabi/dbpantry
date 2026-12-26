@@ -103,7 +103,7 @@ is used as it is. The old `ghcr.io/simtabi/dbpantry-*` images are frozen
 Build the images first, on the same architecture as the cluster's nodes:
 
 ```bash
-make build                       # every enabled engine, plus pgbouncer and patroni
+make build                       # every image: the engines, cli, caddy, pgbouncer and patroni
 ```
 
 **kind** loads them for you: on a `kind-*` context `make up` runs
@@ -232,7 +232,7 @@ Run a backup now, or read one back:
 
 ```bash
 kubectl -n <ns> create job --from=cronjob/<release>-backup-pg manual-1
-make backup ENGINE=pg      # host side: streams into MDB_BACKUP_DIR (environment) or backups/
+make backup ENGINE=pg      # host side: streams into MDB_BACKUP_DIR (environment or .env), else backups/
 ```
 
 Dumps in the claim stay in the cluster. Copy them off the cluster, for
@@ -242,8 +242,8 @@ of your own.
 ### Restore checks
 
 With the backup profile, each engine also gets a CronJob,
-`<release>-verify-backup-<engine>`, that restores the newest dump in its claim
-into a throwaway server and checks that rows came back, as `make
+`<release>-verify-backup-<engine>`, that restores the newest dump of each database
+in its claim into a throwaway server and checks that rows came back, as `make
 verify-backups` does under Compose (design.md D-120). The server runs inside
 the job's own pod, as a native sidecar on an empty data directory with a
 password made for that run, so the engine's own server is never touched. It
@@ -299,9 +299,9 @@ it at the engine's Service; with `ha`, `pg-pooler` follows the primary through
 here and loaded into kind like the engines'. Passwords stay in files: each
 exporter reads its own as it starts.
 
-ProxySQL copies the server's users when it starts, so after `project new` or a
-password rotation, `dbpantry pooler sync mysql` restarts its Deployment
-(`kubectl rollout restart`) to copy them again. pgBouncer looks each login up and
+ProxySQL copies the server's users when it starts. `project new --engine mysql`
+restarts its Deployment for you (`kubectl rollout restart`); for a user you create
+another way, run `dbpantry pooler sync mysql`. pgBouncer looks each login up and
 needs nothing.
 
 Prometheus keeps its data in an `emptyDir`; set `MDB_K8S_PROMETHEUS_STORAGE=10Gi`
@@ -351,7 +351,7 @@ The Services are `ClusterIP`. Set `service.type: LoadBalancer` in an
 
 - **No Caddy.** An optional Ingress fronts the UIs and Prometheus instead
   ([above](#an-ingress-for-the-uis)), so `prod` is not deployed; `make up`
-  names any profile it skips. `make pitr` restore and `make upgrade`
+  names any profile it skips. `make pitr-restore` and `make upgrade`
   need the Compose backend and refuse to run here.
 - **No Ingress for the databases.** Their protocols are not HTTP, so an
   Ingress cannot carry them; use a Service of type LoadBalancer, or a TCP route
@@ -377,7 +377,7 @@ The Services are `ClusterIP`. Set `service.type: LoadBalancer` in an
 | `ErrImagePull` on another cluster | `global.imageRegistry` is `localhost`, which no cluster can pull from: push the images and set `MDB_IMAGE_PREFIX` (see [Images](#images)) |
 | `another operation (install/upgrade/rollback) is in progress` | an interrupted `make up` left the release `pending-upgrade`. Run `helm --kube-context <ctx> -n <ns> history <release>`, then `helm ... rollback <release> <last deployed revision>`, and run `make up` again |
 | CloudNativePG: `conflict with "kubectl-annotate" ... cnpg.io/hibernation` | a Cluster hibernated by an older dbpantry. Run `kubectl annotate clusters.postgresql.cnpg.io <release>-pg cnpg.io/hibernation-`, then `make up` (current versions do this themselves) |
-| HA: a replica logs `no pg_hba.conf entry for replication` | a dbpantry-patroni image from before D-65; rebuild or pull it and delete the pod |
+| HA: a replica logs `no pg_hba.conf entry for replication` | a dbpantry-patroni image from before D-65; rebuild it and delete the pod |
 | MongoDB: `Permission denied` on the password file | the chart mounts MongoDB's Secret `0444` because its entrypoint reads it as `mongodb`; keep `engines.mongodb.secretMode` |
 
 ## Operators for the other engines

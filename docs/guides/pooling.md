@@ -29,8 +29,8 @@ That is memory gone to *existing*, not to serving. Past a few hundred
 connections the machine also spends real time context-switching between
 processes that are mostly idle.
 
-So pgBouncer is **mandatory** under the prod profile, and `check-env` refuses to
-start a prod stack without it. Your application opens a thousand connections to
+So run pgBouncer in production: include `pooler` in the profiles. `check-env` requires
+`MDB_PGBOUNCER_POOL_MODE` under prod, but does not check that the pooler is on. Your application opens a thousand connections to
 pgBouncer; pgBouncer keeps twenty-five to PostgreSQL.
 
 ```bash
@@ -77,7 +77,8 @@ at the end of every transaction, so anything that lives on a *session* breaks:
 - session-level `SET` (use `SET LOCAL`, inside the transaction)
 - `LISTEN` / `NOTIFY`
 - advisory locks held across transactions
-- prepared statements outside a transaction
+- SQL-level `PREPARE` and `EXECUTE` across transactions (a driver's protocol-level
+  prepared statements work, up to `MDB_PGBOUNCER_MAX_PREPARED_STATEMENTS`)
 - cursors declared `WITHOUT HOLD`
 
 This matters for the RLS kit: `SET LOCAL app.tenant_id` is correct precisely
@@ -235,11 +236,15 @@ pooler yields what a read of that table would — not a set of usable passwords.
 proxysql: mirrored 7 user verifier(s); no cleartext password was read
 ```
 
-Two consequences worth knowing:
+Three consequences worth knowing:
 
-**It mirrors on start.** A user created after the pooler booted is not known to
-it until it restarts. `make new-project` followed by
-`scripts/runtime compose restart mysql-pooler` is the sequence.
+**It mirrors on start.** `make new-project ENGINE=mysql` and `make rotate-secrets`
+restart a running pooler for you. For a user you create another way, run
+`dbpantry pooler sync mysql`.
+
+**This is tested with MySQL only.** `mariadb-pooler` starts, but it copies
+`caching_sha2_password` users and MariaDB's accounts use another method, so it has no
+application user to let in ([follow-ups](../reference/follow-ups.md)).
 
 **ProxySQL gets its own narrow account**, not root — root stays restricted to
 the local socket. The account has exactly two privileges: `SELECT` on

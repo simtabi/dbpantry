@@ -251,7 +251,7 @@ _mdb_be_incus_image_load()   { :; }   # incus-compose pulls, or builds `build:` 
 _mdb_be_incus_secrets_sync() { :; }   # secrets/ is a bind-mounted file, as on Compose
 
 _mdb_be_incus_info() {
-    printf 'backend:   incus (MDB_BACKEND=%s) -- UNTESTED, see docs/guides/incus.md\n' "$MDB_BACKEND"
+    printf 'backend:   incus (MDB_BACKEND=%s) -- tested by hand, see docs/guides/incus.md\n' "$MDB_BACKEND"
     printf 'project:   %s\n' "$(_mdb_incus_project)"
     printf 'pool:      %s\n' "${MDB_INCUS_POOL:-default}"
     if command -v incus >/dev/null 2>&1; then

@@ -30,8 +30,8 @@ the GitHub release, and nothing else:
 The images are the toolkit's product, but they are built where they run:
 `make build` builds every engine image, the `cli` image and the derived
 `dbpantry-pgbouncer` and `dbpantry-patroni` images from the digest-pinned bases.
-Before a release is published, CI still builds every engine image and the `cli`
-image on **amd64 and arm64**, on native runners, and scans each one. There is no
+Before a release is published, CI still builds every image (the engines, `cli`,
+`caddy`, `pgbouncer` and `patroni`) on **amd64 and arm64**, on native runners, and scans each one. There is no
 emulated build: an engine with no arm64 upstream image fails the release rather
 than shipping as a QEMU image that corrupts data under load.
 
@@ -115,7 +115,7 @@ early as it can:
 
 | Job | What it does | Refuses when |
 |---|---|---|
-| resolve release | refuses first unless the tag is a `vX.Y.Z` (or `vX.Y.Z-rc.N`) tag on GitHub, then checks it out, reads the version from it and the images to scan from the engine descriptors | the tag is not a version tag on GitHub, the tag is not on `main`, a final version has no `CHANGELOG.md` section, or MongoDB is in the matrix |
+| resolve release | refuses first unless the tag is a `vX.Y.Z` (or `vX.Y.Z-rc.N`) tag on GitHub, then checks it out, reads the version from it and the images to scan from the engine descriptors and `images/` | the tag is not a version tag on GitHub, the tag is not on `main`, a final version has no `CHANGELOG.md` section, or MongoDB is in the matrix |
 | scan | builds every image on both architectures and runs the Trivy gate | any image fails to build or has a fixable HIGH or CRITICAL finding |
 | verify | runs `make verify` on amd64 and arm64 | any check fails |
 | GitHub release | once scan and verify have passed, `simtabi/.github`'s shared `go-release.yml` runs GoReleaser on [`src/.goreleaser.yaml`](../../src/.goreleaser.yaml): `make kit`, the binaries for every target, the archives, the source archive, checksums and SBOMs, the `src/vX.Y.Z` alias tag and the provenance; the contributors are then appended to the notes | the release already exists, or the GoReleaser config holds a publisher block (Homebrew, Scoop, an image, ...) |

@@ -58,8 +58,7 @@ Updated: `docker-compose.yml`, `compose.ha.yml`, `scripts/render-config`,
 
 Why: nineteen flat files mixed three audiences, and the README index already
 grouped them that way (Guides / Reference / Recipes). The folders now match the
-index. The runbooks keep their upper-case names because SPEC section 15 names them
-and the repository refers to them by name. `IMAGE-PROVENANCE.md` was the only
+index. The runbooks kept their upper-case names then; D-61 has since made them lowercase. `IMAGE-PROVENANCE.md` was the only
 document at the root that is neither a GitHub health file nor part of the build
 contract, so it joins the reference set.
 
@@ -129,8 +128,8 @@ the new location by the next `make up`. The old copies are safe to delete.
 - **The backup-profile checks run retention against the operator's real
   `backups/`.** Dumps older than `MDB_BACKUP_RETAIN_DAILY` days are pruned by
   design whenever the sidecar or `backup-all` runs, including under
-  `make verify`. Pointing the harness at a scratch `MDB_BACKUP_DIR` is open
-  work.
+  `make verify`. Done since: every check gets a private `MDB_BACKUP_DIR`
+  (check 60).
 - **GFS retention is documented but only the daily tier exists.**
   `MDB_BACKUP_RETAIN_WEEKLY` and `MDB_BACKUP_RETAIN_MONTHLY` are read by
   nothing; operations.md now says so. Implementing the tiers is open work.

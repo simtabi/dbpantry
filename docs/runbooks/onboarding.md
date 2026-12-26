@@ -15,22 +15,21 @@ one.
 ```bash
 make up PROFILES=pg
 make new-project NAME=myapp
-make import ENGINE=pg DB=myapp FROM=/path/to/dump.sql
+make import ENGINE=pg DB=myapp FROM=/path/to/myapp.dump
 ```
 
 A dump from outside dbpantry has no `.sha256`, so `import` restores it as given
 (`make restore` would refuse it); if a `.sha256` sits beside it, it is checked.
 
-`import` accepts what the engine's own tools accept: for PostgreSQL a `pg_dump`
-custom archive or plain SQL, for the MySQL family a `mysqldump` file, for
-MongoDB a `mongodump` directory or archive. Compression is detected from the
-content, not the file extension — a file named `.zst` containing gzip is a real
-thing that happens and it is handled.
+`import` takes a file: for PostgreSQL a `pg_dump -Fc` custom archive (load plain SQL
+with `psql`), for the MySQL family a SQL dump, for MongoDB a `mongodump --archive`
+file. A name ending in `.zst` is decompressed with zstd and one ending in `.age` is
+decrypted; anything else is read as it is.
 
 ## From a running database on another host
 
 ```bash
-make import ENGINE=pg DB=myapp --from-host db.old.example --from-user postgres
+make import ENGINE=pg DB=myapp FROM_HOST=db.old.example FROM_USER=postgres
 ```
 
 It dumps from the source over the network and restores locally in one pass. The
@@ -47,13 +46,10 @@ make new-project NAME=myapp
 make import ENGINE=pg DB=myapp FROM=/tmp/myapp.dump
 ```
 
-Then **check the port**. A native PostgreSQL on 5432 collides with the toolkit's
-default, and the failure is confusing rather than obvious: connections succeed,
-against the wrong server. Either stop the native service, or move the toolkit:
-
-```
-MDB_PG_HOST_PORT=5433
-```
+Then **check the port** your application uses. The native PostgreSQL keeps 5432 and the
+toolkit does not: it publishes nothing by default, and `MDB_PUBLISH=direct` uses 54000. An
+application still pointed at 5432 therefore works, against the old server. The `ha`
+profile's HAProxy does publish 5432; move it with `MDB_HAPROXY_WRITE_PORT`.
 
 ## Roles, grants and passwords
 
@@ -74,7 +70,7 @@ in the old server. If you do import globals, the passwords come with them — ru
 Do not skip this. The dump succeeded is not the same as the data arrived.
 
 ```bash
-make psql USER_NAME=myapp
+scripts/runtime exec pg psql -U postgres -d myapp
 ```
 
 ```sql

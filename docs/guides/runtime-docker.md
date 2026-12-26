@@ -23,7 +23,8 @@ answers. Set `CONTAINER_RUNTIME=docker` to make that explicit.
 
 This works with no extra configuration. `scripts/runtime info` reports
 `provided by orbstack`. OrbStack's optional Kubernetes cluster runs beside the
-stack; dbpantry doesn't use it.
+stack; dbpantry uses it only with `MDB_BACKEND=kubernetes`
+([Kubernetes](kubernetes.md)).
 
 Testing note: this is the setup dbpantry is developed on. If `/var/run/docker.sock`
 has been repointed (Podman Desktop and `podman machine start` can do this), the

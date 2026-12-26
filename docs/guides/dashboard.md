@@ -2,7 +2,7 @@
 
 The web UI served by `dbpantry dashboard`. It shows the stack and runs the same
 commands as the command line, as jobs whose output streams into a drawer
-(design.md D-86, `.claude/design/dbpantry/management-plan.md`).
+(design.md D-86).
 
 ## Start it
 
@@ -23,7 +23,8 @@ A second `up` finds it running and starts no other. It is not started with
 `.env`, or on CI (`CI=true`). `make verify` sets `MDB_DASHBOARD=off` for its
 scratch stacks.
 
-To serve it in the foreground instead:
+To serve it in the foreground instead, start the stack with `dbpantry up --no-dashboard`
+or stop the background one first, since both use port 8484:
 
 ```bash
 dbpantry dashboard
@@ -47,7 +48,9 @@ http://127.0.0.1:8484/?token=…
 ```
 
 Open that link once. Reloads keep the session cookie. For a local demo with no
-sign-in (loopback only):
+sign-in (loopback only), give the demo a home that has a `.env`: run
+`MDB_HOME=/tmp/mdb-live make init` once. The demo stops whatever is listening on port
+8484, including the dashboard `make up` left running.
 
 ```bash
 make demo-dashboard          # detached AUTH=none; survives the terminal
@@ -58,8 +61,9 @@ make dashboard AUTH=none MDB_HOME=/tmp/mdb-live
 ```
 
 Demo URL (no token): **http://127.0.0.1:8484/** — open that exact address in
-the browser (not a rewritten host). `LISTEN=0.0.0.0:8484` still prints
-`http://127.0.0.1:8484/` so the link is clickable. The detached demo uses
+the browser (not a rewritten host). An address beyond loopback, such as `0.0.0.0:8484`,
+is refused with `AUTH=none`, and needs `--tls-cert` and `--tls-key` with any other mode.
+The detached demo uses
 `scripts/demo-dashboard` (`start_new_session`) so an agent/make SIGHUP does
 not take it down.
 
@@ -70,16 +74,16 @@ over 1 MiB is cut and marked.
 
 ## Navigation
 
-The menu is five groups, not a flat list of every page:
+The menu is six entries, not a flat list of every page:
 
 | Group | Contains |
 |---|---|
 | **Overview** | The home page |
 | **Stack** | Services, Images, and every engine (enabled first) |
 | **Data** | **Databases & users** (hosting-style wizard), Projects (badge = password-file count; orphaned listed), Backups |
-| **Operate** | Operations, **Add-ons**, **System** (`doctor`), Clients (connection details, project `.env`, provision, verify), Configuration, Jobs, Status |
+| **Operate** | Operations, **Environments**, **Primary & replicas**, **Add-ons**, **System** (`doctor`), Clients (connection details, project `.env`, provision, verify), Configuration, Jobs, Status |
 | **Connect** | How an application reaches this stack |
-| **Help** | In-app Help and About, language switcher (en/es/fr/de/pt/ja), shells, TLS, status JSON, CLI and licensing docs on GitHub |
+| **Help** | Help, About, Status, the API action list, and the CLI and licensing docs on GitHub. The language menu (en/es/fr/de/pt/ja) is in the header |
 
 ## What each page does
 
@@ -99,9 +103,8 @@ The menu is five groups, not a flat list of every page:
 | Backups | Dumps, PITR on/off, last verify | Back up, verify, restore, PITR info/backup |
 | Connect | Publish modes (`#publish` cards), every engine's address (copy in Quick access), compose `networks:` snippet, TLS CA, UI front ends when `ui` is up, and **Run from this dashboard** (scoped jobs) | Switch `MDB_PUBLISH` + Start to apply; ⋮ engine menu; `project.new`, `stack.start`, `up`/`down`, `verify`; shell commands stay Copy (+ Logs) |
 | Page header → history | Back / Forward for in-app navigation (session stack) | — |
-| Header → Instance menu | Short links: Configuration, Connect, About, Status JSON, WebUIs, sign-in | — |
+| Header → Instance menu | Short links: Status, Configuration, Connect, Jobs, Status JSON, Help, About and the web UIs | — |
 | Configuration | Instance summary (profiles, network, env file) plus every `MDB_` key with origin (`env` / `file` / `unset`) | Validate, render, set a key, add the prod overlay (admin; `config prod-overlay` on this instance's `.env`); switch profiles / subnet / project name |
-| Connect | Publish modes (`MDB_PUBLISH`) with mode alerts, engine addresses (copy in Quick access), equal-height join/TLS, scoped jobs | Switch publish mode, Start to apply, copy addresses, provision |
 | Status | Health %, services up/down, engines, images/projects, jobs, Live badge legend | Open JSON, verify, deep-link services/engines |
 | Operations | Security, topology, health, destroy, API tokens and webhooks (listed to admins) | Issue and renew the engines' certificates; list, trust, untrust and clean up the browser certificates (`certs.prune`, typed PRUNE) on the machine the dashboard runs on; secrets rotate, HA, pooler, verify, destroy; create and revoke API tokens; create and delete webhooks (the signing secret is shown once) |
 | Jobs | In-memory jobs and the audit log | Re-open a job's output |
@@ -159,5 +162,6 @@ Password mode reads `secrets/dashboard_password.txt`. Create API tokens with
 
 The dashboard reads and writes the instance home (`MDB_HOME` / `--home` /
 `~/.config/dbpantry` when running from the embedded kit): `.env`, `secrets/`,
-`certs/`, `backups/`, `audit/dashboard.jsonl`, `api-tokens.json`. It never
+`certs/`, `backups/`, `audit/dashboard.jsonl`, `api-tokens.json`,
+`webhooks.json` and `run/`. It never
 edits the kit (design.md D-84, D-85).

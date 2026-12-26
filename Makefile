@@ -180,7 +180,7 @@ destroy: $(DBPANTRY) ## Delete data volumes, KEEPING recovery repos (typed confi
 	@$(DBPANTRY) destroy $(if $(VOLUME),--volume "$(VOLUME)",--all)
 
 .PHONY: test-profile
-test-profile: $(DBPANTRY) ## Boot the tmpfs speed profile and run its checks
+test-profile: $(DBPANTRY) ## Boot the tmpfs speed profile
 	@# render-config, gen-compose, then scripts/runtime up with
 	@# docker-compose.yml, compose.engines.yml and compose.test.yml named
 	@# explicitly: any -f replaces COMPOSE_FILE, so the engines file must be one.

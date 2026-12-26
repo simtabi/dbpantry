@@ -17,19 +17,20 @@ disclosure.
 
 ## Supported versions
 
-The most recent minor release of dbpantry is supported. Engine images track
-upstream PostgreSQL, MySQL, and MariaDB support windows; an engine major that
-upstream has ended support for is removed from the version menu at the next
-minor release, announced in `CHANGELOG.md`.
+The most recent minor release of dbpantry is supported. Engine versions follow
+[Supported versions](docs/guides/versions.md): the newest supported line of each
+engine and the one before it. Removing one is a major release, announced in
+`CHANGELOG.md`.
 
 ## Verifying what you run
 
 Container images are no longer published; `make build` builds them from
 digest-pinned bases, and CI scans every one before a release. Each release's
-source tarball carries a build-provenance attestation:
+files carry a build-provenance attestation:
 
 ```bash
-gh attestation verify dbpantry-X.Y.Z.tar.gz --repo simtabi/dbpantry
+gh attestation verify dbpantry_X.Y.Z_source.tar.gz --repo simtabi/dbpantry \
+  --signer-workflow simtabi/.github/.github/workflows/go-release.yml
 ```
 
 Images are pinned by digest throughout this repository. If a digest in
@@ -38,7 +39,8 @@ a security issue and report it.
 
 ## Security posture
 
-- No ports are published by default; apps join the internal network by service name.
+- No database port is published by default; apps join the internal network by service
+  name. The browser UIs bind to 127.0.0.1 only.
 - Secrets are passed only via the `_FILE` convention or Docker secrets, never as
   plain environment values, and never baked into an image layer.
 - `make check-env` refuses to start the stack with sentinel or placeholder

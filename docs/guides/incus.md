@@ -6,7 +6,7 @@ default backend, on Incus system containers, through
 Configuration stays in `.env`; profiles, healthchecks and secrets work as they
 do on Compose.
 
-> **Tested once, on one host.** On 2026-11-04 the `pg` and `ui` profiles were
+> **Tested by hand, not in CI.** On 2026-11-04 the `pg` and `ui` profiles were
 > run end to end on Ubuntu 26.04 (arm64) with Incus 7.0.2 and incus-compose
 > 1.3.5: `make init`, `make up` with every service `healthy`, `make status`,
 > `make logs`, a query through the backend's exec, `make backup ENGINE=pg`,
@@ -33,7 +33,7 @@ do on Compose.
 > by itself when the VM restarted. **MariaDB** then passed the same five steps, once its image said `USER 0`
 > (below). **MySQL** gets past the same error but never becomes healthy: its entrypoint loops trying to `chown`
 > files under `/dev`. **MongoDB** stops with "Permission denied" on its password file. FerretDB is not built yet.
-> MySQL and MongoDB are open [follow-ups](../reference/follow-ups.md).
+> The MySQL and MongoDB faults are fixed since, and both ran on 2026-12-08, above.
 
 ## Requirements
 

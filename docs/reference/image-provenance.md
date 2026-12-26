@@ -22,7 +22,7 @@ Maintained by Docker in partnership with upstream, on the library namespace.
 | `mongo` | MongoDB (referenced, not rebuilt — see [licensing](../guides/licensing.md)) |
 | `cassandra` | Cassandra engine base; vulnerable vendored JARs replaced from Maven Central (see below) |
 | `debian` | the `cli` image base |
-| `golang` | build stage only: rebuilds gosu, rclone and postgres_exporter from their upstream tags ([D-51](../../design.md)), and Caddy with caddy-l4 through xcaddy (D-133); never shipped |
+| `golang` | build stage only: rebuilds gosu, rclone, postgres_exporter, age and mongodb_exporter from their upstream tags ([D-51](../../design.md)), and Caddy with caddy-l4 through xcaddy (D-133); never shipped |
 | `caddy` | UI front door: the runtime stage, its binary replaced by the one built on `golang` |
 | `haproxy` | HA routing |
 | `adminer` | SQL UI |
@@ -52,7 +52,7 @@ a Docker Official base plus the PGDG package by `images/pgbouncer/Dockerfile`,
 so nothing in this toolkit depends on a community rebuild.
 
 The vendor's own `pgbouncer/pgbouncer` is not used because it is amd64-only and
-stuck at 1.15.0 against a current 1.25.x — it would break the arm64 half of the
+stuck at 1.15.0, years behind the 1.26.1 installed here — it would break the arm64 half of the
 matrix and ship a years-old pooler. Building from PGDG gets the current version
 on both architectures from the PostgreSQL project itself. The package is
 pinned (`PGBOUNCER_VERSION`, 1.26.1), so a rebuild cannot move it on its own.

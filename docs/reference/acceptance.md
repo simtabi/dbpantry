@@ -13,7 +13,7 @@ so a green `make verify` is the criteria being met rather than a proxy for it.
 | 1 | Clone → `make init` → `make up` gives PG + Adminer in two commands; profiles bring the rest; Caddy serves every UI over HTTPS | `15-compose-lifecycle`, `18-ui-front-door` | Covered |
 | 2 | `make init-prod` renders a prod env passing `check-env`, TLS enforced, nothing published but Caddy, ports remappable from `.env` | `26-prod-profile-guards`, `06-check-env-enforces`, `147-init-prod-builds-caddy` (a host with no image built and no `age`) | Covered |
 | 3 | Each engine image runs standalone with only a password env; EMBED toggles self-backup and metrics | `08-pg-standalone-run`, `16-mysql-family-boot`, `24-metrics-and-embed` | Covered |
-| 4 | Version switch 17→18 uses a new volume, leaves the old intact; `make upgrade` migrates; same for MySQL 8.4→9.7 (SPEC wrote 16→17 and 8.0→8.4; moved to the maintained pairs by D-57) | `14-version-switch`, `29-upgrade-migrates-data` | Covered |
+| 4 | Version switch 17→18 uses a new volume, leaves the old intact; `make upgrade` migrates, and refuses while a container uses the volume (D-160); same for MySQL 8.4→9.7 (SPEC wrote 16→17 and 8.0→8.4; moved to the maintained pairs by D-57) | `14-version-switch`, `29-upgrade-migrates-data` | Covered |
 | 5 | MySQL and MariaDB run concurrently, phpMyAdmin sees both | `16-mysql-family-boot`, `18-ui-front-door` | Covered |
 | 6a | Two projects per engine, isolated roles, cross-access denied | `13-triplet-isolation`, `28-new-project`, `34-new-project-every-engine` | Covered |
 | 6b | PG RLS demo passes | `36-rls-demo` | Covered |
@@ -67,7 +67,7 @@ so a green `make verify` is the criteria being met rather than a proxy for it.
 | Kubernetes HA renders Patroni (Kubernetes DCS, pg/pg-ro on role labels, pg_hba and pg_ident under postgresql:) or a CloudNativePG Cluster only with its operator, and backup CronJobs wait for the database and prune only their own claim | `55-kubernetes-ha` |
 | A restore that fails exits non-zero and says FAILED instead of "complete", and good pg and mysql dumps still restore; run in an isolated scratch checkout | `56-restore-failures` |
 | rotate-secrets changes MySQL and MariaDB root (every host row), project owner and read-only passwords, the new ones log in over TCP and the old ones are refused; run in a scratch checkout, with the operator's secrets/ hashed before and after | `57-rotate-secrets` |
-| The Incus backend (untested on a live host) keeps the verb contract, maps every verb onto incus-compose and incus pinned to the project, and reads ic-healthd health; against stub binaries | `58-incus-backend` |
+| The Incus backend (run by hand on a live host, D-137; not in CI) keeps the verb contract, maps every verb onto incus-compose and incus pinned to the project, and reads ic-healthd health; against stub binaries | `58-incus-backend` |
 | `scripts/backup` and `verify-backups` honour `MDB_BACKUP_DIR` from `.env`; `restore` refuses a dump with no checksum unless `MDB_RESTORE_ALLOW_UNVERIFIED=yes`; `upgrade` exits non-zero when its restore fails; against a stub runtime in a throwaway root | `59-data-scripts-refuse` |
 | Checks track every volume they create, count only their own project's volumes, and wait past a budget only while work is visibly in progress; no check removes a volume or uses a project without a test prefix (`mdbverify`, `mdbscratch`, `mdb-verify-`), names an operator volume, or reaches the checkout's `backups/`, every check gets a private `MDB_BACKUP_DIR`, and no check stops the operator's stack: a `make down` runs only in the check's own stack (`scratch_stack` or `use_test_project`) | `60-verify-hygiene` |
 | `rotate-secrets` republishes `secrets/` to the backend after the superuser changes, so a CloudNativePG operator takes the new password; on a kind cluster (`MDB_VERIFY_KIND_CONTEXT`), `make up` returns with the Cluster ready and the Secret, file and database agree after rotation | `61-cnpg-rotate-secrets` |
@@ -77,7 +77,7 @@ so a green `make verify` is the criteria being met rather than a proxy for it.
 | With `MDB_BACKUP_ENCRYPT=true` every dump, from the host or the backup sidecar, is age ciphertext with no plaintext beside it and a checksum of the ciphertext; it restores only with the private key, which no container can read; `verify-backups` restores it; check-env refuses encryption without a valid public key | `93-backup-encryption`, `06-check-env-enforces` |
 | A failed backup (also on the schedule), low disk, a stale backup, an expiring certificate and a stopped engine each raise an alert to `MDB_ALERT_WEBHOOK_URL`, as JSON with a bearer token that never appears on a command line; `dbpantry watch` is quiet and exits 0 on a healthy stack, 1 when it raised one | `94-alerts` |
 | MariaDB, MongoDB and Cassandra export metrics; the monitoring profile's Prometheus scrapes only the engines in `MDB_PROFILES`, all up, loads the dbpantry alert rules and publishes no port; no exporter shows a password in `docker inspect` | `95-metrics` |
-| A server certificate near expiry is renewed by `dbpantry watch` and by `certs --heal` (`up`) from the same CA, served with no engine restart; with `MDB_CERT_AUTO_RENEW=false` it is only alerted; no script puts a MySQL-family password on a command line beyond the counted exemptions | `96-cert-renewal`, `87-probes-bounded-and-quiet` |
+| A server certificate near expiry is renewed by `dbpantry watch` and by `certs --heal` (`up`) from the same CA, served with no engine restart; with `MDB_CERT_AUTO_RENEW=false` it is only alerted; no script, engine hook or pooler puts a MySQL-family password on a command line, on the host or in the container | `96-cert-renewal`, `87-probes-bounded-and-quiet` |
 | `dbpantry install` writes systemd units (system or `--user`) or launchd agents that start the stack at boot and schedule `watch` and `backup verify`, by absolute path and with no secret; installing again changes nothing; `uninstall` removes exactly those and does not stop the stack | `97-host-install` |
 | `secrets.refs` fills `secrets/` from `op`, `vault` or `sops` with no value on a command line; a differing store value is reported and never written over the file; `up --heal` tolerates drift and an outage; `init` takes a listed secret from the store | `98-secret-sources` |
 | `secrets rotate` applies a listed secret's new store value to PostgreSQL, then the file; leaves it alone while the store is unchanged; changes nothing when the store is unreadable | `99-rotate-from-store` |
@@ -105,6 +105,75 @@ so a green `make verify` is the criteria being met rather than a proxy for it.
 | Configuration reproduces, data persists, recovery data outlives `destroy` | `41-state-survives` |
 | Every image is official, upstream, or justified | `42-image-provenance` |
 | The RLS kit isolates tenants, including from the table owner | `36-rls-demo` |
+| Repository layout matches spec.md section 15 | `01-repo-structure` |
+| No floating tags anywhere; every upstream image is digest-pinned | `02-pinned-versions` |
+| Every shell script is shellcheck-clean | `04-shellcheck-clean` |
+| Every MDB_ variable in use is documented in .env.example | `05-env-documented` |
+| Every image that has a Dockerfile builds, and all four eventually exist | `07-images-build` |
+| Every extension named in spec section 5 actually creates | `09-pg-extensions` |
+| S6 init stages run in order and PostgreSQL shuts down cleanly | `10-s6-init-and-shutdown` |
+| Engines run non-root, cap-dropped, and read-only where tolerated | `11-container-hardening` |
+| Our images honour the official images' env and initdb.d semantics | `17-official-env-compat` |
+| The test profile runs on tmpfs with durability deliberately off | `25-test-profile` |
+| MDB_PUBLISH and MDB_PORT_BASE set in the environment but not in the env file are refused by gen-compose, not ignored | `75-publish-reads-env-file` |
+| New-project's PostgreSQL extension loop runs each CREATE EXTENSION with the default IFS, so the compose command still splits into words | `76-pg-extension-loop-ifs` |
+| With MDB_HOME apart from the kit, the stack boots, provisions and backs up, and nothing is written into the kit | `77-separate-home` |
+| The dbpantry binary alone, in an empty directory, extracts its kit with checksums, runs init into ~/.config/dbpantry, plans up, and restores a tampered kit | `78-bare-binary` |
+| A secret file named in .env resolves against the instance home on the host and /run/secrets in a container | `81-secret-paths` |
+| A project's volumes are its own, never another project's whose name starts the same way | `82-project-volumes` |
+| A subnet moved off an overlapping pool is written only to the env file of the project being started | `83-network-subnet-owner` |
+| Every service that runs one of our own images can build it, so `up` builds whatever is missing | `84-images-build-on-demand` |
+| Up re-issues a server certificate whose SANs no longer cover the stack, from the same CA, and leaves current ones alone | `85-certs-heal` |
+| Scripts/build builds every `images/<name>/Dockerfile` by name, and a full build builds them all | `86-images-buildable-by-name` |
+| Scripts/scan scans every image scripts/build builds, under the same tag, and an unknown name fails | `88-images-scannable-by-name` |
+| Every file the binary keeps in the instance home is gitignored, so a checkout used as the home cannot commit one | `89-instance-files-ignored` |
+| The detached demo dashboard runs on its own home's stack, never the caller's project or profiles | `90-demo-dashboard-own-home` |
+| Build-go-tool retries every step that reaches the network (clone, module fetches) three times before it fails the image build | `104-go-tool-retry` |
+| No MySQL-family file setting points into /dev, so the official entrypoint never chowns /dev (no container) | `115-mysql-family-no-dev-paths` |
+| An engine that runs its upstream image reads its root password from a file it can open as its own user (0644, mounted as a Compose secret), and an older 0600 file is healed on up (scratch home, nothing booted) | `116-upstream-image-secret` |
+| The self-hosted workflow is opt-in through RUNS_ON (simtabi/ci-vm's switch), never runs a fork's pull request, and keeps a read-only token and a timeout on every job (no container) | `117-self-hosted-workflow` |
+| No check pipes a container's logs, a file it prints with cat, or a page it fetched with curl, into an early-exiting grep, which under pipefail reads a found line as missing (no container) | `118-no-early-exit-log-grep` |
+| `MDB_BACKEND=<backend> make init` writes the backend into the new .env, and a plain init leaves the template's default (no container) | `119-init-keeps-backend` |
+| Scripts/pitr itself recovers a MySQL and a MariaDB database to a binary-log coordinate on a scratch stack, with the root password never on a command line (scratch stack) | `120-pitr-script-mysql` |
+| Every image under images/ is built and Trivy-scanned by CI and by a release, not only the engines | `121-every-image-scanned` |
+| No script writes a temporary file at a predictable name such as /tmp/name.$$; temporary files come from mktemp, private to the operator | `122-no-predictable-temp-files` |
+| The off-site push skips, and names, dumps the pushing user cannot read, instead of failing the whole push; check-env warns when plaintext dumps meet an S3 push | `123-backup-push-skips-unreadable` |
+| Every workflow a pull request starts cancels its superseded runs (a concurrency group with cancel-in-progress), and the release workflow never cancels one | `124-workflow-concurrency` |
+| No check passes because no container runtime is reachable; a missing runtime fails (need_runtime), it is never a skip or a pass | `125-no-pass-without-runtime` |
+| Rotate-secrets writes each new password beside the file it replaces, inside secrets/, and removes it however the script ends | `126-rotate-secrets-temp-files` |
+| Every service in docker-compose.yml has a healthcheck, and Caddy's probes a loopback-only listener in both Caddyfiles | `127-ui-healthchecks` |
+| PgAdmin runs with the hardening anchor on an unprivileged port that Caddy and its healthcheck use, and in server mode (its own login) under prod | `128-pgadmin-hardening` |
+| The HA images install exact, verified versions: Patroni's Python packages from a hash-locked requirements file, pgBouncer at a pinned package version, and the chart's CloudNativePG image by digest | `129-ha-supply-pins` |
+| The HA etcd quorum is wired for TLS with client and peer certificate auth, switched by MDB_HA_ETCD_SCHEME alone, with Patroni and the certificates following it | `130-etcd-tls-wiring` |
+| With MDB_HA_ETCD_SCHEME=https the HA stack elects a leader over TLS, and etcd refuses plain http and any client without a certificate from the toolkit CA | `131-etcd-tls-live` |
+| On a real cluster Cassandra serves its metrics through the cassandra-metrics Service, and Prometheus scrapes it and reports the cassandra job up (needs a local cluster) | `132-kubernetes-cassandra-metrics` |
+| Cassandra is healthy only once its superuser credential is settled over CQL, in the image and in the chart | `133-cassandra-ready-marker` |
+| PostgreSQL is healthy only once its convergence (pooler objects, PITR stanza and first full backup) has finished, in the image and in the chart, with a start period that covers it and no convergence step that can outlast it | `134-pg-converged-marker` |
+| PostgreSQL's first PITR backup waits long enough for WAL under load, retries, and logs why it failed | `135-pg-first-backup-resilient` |
+| Live checks and new-project tell a running-but-unhealthy engine from a broken provisioning hook | `136-live-checks-need-healthy` |
+| Up refuses to take over a Compose project another existing home runs, recognises this home's own containers under the engine's translated paths, and takes over, saying so, a project whose home has been deleted | `137-up-refuses-another-home` |
+| PostgreSQL's convergence waits for the real server (the supervised postmaster, ready), never the entrypoint's init server, whatever listen_addresses says, and always finishes and writes its marker, within its deadline, when pgBackRest hangs, fails without an ERROR line or fails with one (the real script, stubbed commands, no container) | `138-pg-converge-finishes` |
+| Scripts/build and the Compose backend's up stop before work when the container engine is not answering, naming every installed engine and its state, and a build that runs out of disk says where the engine's disk is and how to grow or reclaim it (stubbed adapters, no container) | `139-build-explains-engine` |
+| MySQL and MariaDB convergence waits for the real server, never the entrypoint's temporary init server, which answers on the same socket with networking off (the script's own readiness loop, stubbed client, no container) | `140-mysql-converge-waits-real-server` |
+| The harness runs checks in VERIFY_JOBS lanes at once (at most 8), slowest last run first, runs a check marked "# alone:" first with nothing beside it, reports the rest in numeric order, still stops one that outruns its timeout, stops and fails a run that reaches VERIFY_BUDGET, and on an interrupt stops every check and waits for its cleanup (a planted harness, no container) | `141-parallel-lanes` |
+| No product script or library pipes into an early-exiting grep, and no check pipes a whole array or file into one, which under pipefail can read a found line as missing (no container) | `142-no-early-exit-grep-in-scripts` |
+| A lane that ends without writing its check's verdict (killed, out of memory, a full temp dir) is failed and named, and the run still ends (a planted harness, no container) | `143-lane-lost-verdict` |
+| No check installs its own EXIT trap, which would replace the harness's and skip its container and file cleanup (no container) | `144-checks-keep-the-harness-trap` |
+| A lane's search for free ports stops at the end of the lane's own block rather than walking into the next lane's (no container) | `145-lane-port-walk-bounded` |
+| A check stopped by its timeout runs no further line, whether or not it traps TERM (no container) | `146-timeout-stops-check-first` |
+| Rotate-secrets says why a MySQL-family password change failed, in the client's own words, without printing any part of the new password (no container) | `148-rotate-shows-mysql-error` |
+| MySQL and MariaDB are healthy only once the real server runs, never on the entrypoint's temporary init server, in the image and in the chart, with a start period that covers a slow first boot | `149-mysql-health-real-server` |
+| Every path an image declares as a VOLUME is mounted by the service that runs it, for PostgreSQL 17 and 18, so no start creates an anonymous volume that make down leaves behind | `150-image-volumes-mounted` |
+| A stack on PostgreSQL 18 keeps its data in the named pg18 volume, so it survives make down and make up | `151-pg18-data-survives-down` |
+| A closed terminal (HUP) or a TERM stops the checks the harness is running, in lanes, alone or one at a time, and lets each clean up (a planted harness, no container) | `152-hangup-stops-every-check` |
+| A laned run whose output goes to a file names a failed check at once and reports progress while an earlier check holds the results back, and its summary gives the host's load (a planted harness, no container) | `153-harness-shows-progress` |
+| Every healthcheck, in the Compose files and the images, gives its probe at least 30 seconds, so a busy host does not report a working service unhealthy (no container) | `154-health-probe-timeouts` |
+| Stopping the Kubernetes backend's port-forward stops kubectl itself, and no check leaves one running (a stub kubectl, no cluster) | `155-port-forward-stops` |
+| A harness run first removes what the checks of a killed run left (their projects, containers, volumes, networks and scratch trees), and never a running check's or anything without a test name | `156-dead-run-swept` |
+| A laned run starts no second check that uses the container engine while it answers slowly, goes on once it answers, never stops altogether, and names containers the engine lost track of (a planted harness and a stub engine) | `159-slow-engine-holds-lanes` |
+| Every script that reads a file's mode tries GNU stat before BSD's, whose -f means the file system on Linux | `160-stat-gnu-first` |
+| Stopping a finished command's watchdog is immediate however early it comes, and a check's cleanup runs in the check itself, never in a process it started (no container) | `161-watchdog-stop-race` |
+| Every engine, pooler and backup service stops when asked, and none has to be killed at the end of the grace period | `162-services-stop-cleanly` |
 
 ## What is not proven
 
@@ -115,9 +184,9 @@ one that is openly outstanding.
 the engine descriptors, images built per version per architecture, each scanned
 by trivy — and the repository now has a GitHub remote, but this local copy
 cannot see whether a run there has gone green. What is verified locally: the YAML parses, `scripts/ci-matrix`
-produces the twelve (engine, version) pairs, the exact build path succeeds for
+produces the seven (engine, version) pairs, the exact build path succeeds for
 a non-default version, and the trivy invocation was run by hand against a built
-image (it found seventeen real findings, now waived with reasons). Calling that
+image; no waiver is left in `.trivyignore.yaml`. Calling that
 "green" would still be a claim about something that has not run.
 
 This is the one criterion that cannot be closed from a local checkout: it is
@@ -140,10 +209,10 @@ existed. Recorded here so the harness's size is explained rather than assumed.
 ## A note on running the harness
 
 Every check has been observed green, individually or in a clean run. The last
-full `make verify`, on OrbStack on 2026-12-24, ran 156 checks in 72m51s in 4
-lanes: 151 passed, 0 failed and 5 skipped (the Kubernetes checks below, which
-passed on their own the same day). Other projects were using the machine, whose
-load average reached 164 on 12 CPUs, so that run was given a larger budget
+full run was on 2026-12-26, on Ubuntu 26.04 (arm64) with Docker Engine 29, the
+Kubernetes checks on a kind cluster included (design.md D-151 to D-156). On
+OrbStack on 2026-12-24, 156 checks took 72m51s in 4 lanes on a machine other
+projects were using, so that run was given a larger budget
 (`VERIFY_BUDGET=5400`). On a quieter machine, 142 checks took 29m27s on
 2026-12-09, which leaves the default 1800s budget little margin.
 
@@ -184,7 +253,7 @@ MDB_VERIFY_K8S_CONTEXT=kind-dbpantry-verify MDB_VERIFY_KIND_CONTEXT=kind-dbpantr
 | `MDB_VERIFY_KIND_CONTEXT` | the live half of 61 (its stub half always runs) | a kind context, `kind-<name>`, with the CloudNativePG operator installed ([Kubernetes](../guides/kubernetes.md#cloudnativepg)) |
 
 - **Each check deploys into its own throwaway `mdbscratch*` namespace** and deletes it afterwards, so the cluster's other workloads are left alone.
-- **Set both variables on a full `make verify`** to run these checks with the rest, in the same lanes and under the same `VERIFY_BUDGET`. The 26m07s run above was measured without them.
+- **Set both variables on a full `make verify`** to run these checks with the rest, in the same lanes and under the same `VERIFY_BUDGET`.
 - **Create a kind cluster** with `kind create cluster --name dbpantry-verify`; its context is then `kind-dbpantry-verify`. The [Kubernetes guide](../guides/kubernetes.md) lists the tools the backend needs.
 
 ---
