@@ -329,10 +329,10 @@ func TestWatchDoesNotCopyTheWholeOutputPerLine(t *testing.T) {
 	seen, final := 0, 0
 	err = r.Watch(ctx, j.ID, 0, func(n int, _ string, _ time.Time) error {
 		seen++
-		switch {
-		case n == kept-1:
+		switch n {
+		case kept - 1:
 			runtime.ReadMemStats(&before)
-		case n == kept+more-1:
+		case kept + more - 1:
 			runtime.ReadMemStats(&after)
 		}
 		if n >= kept-1 && n < kept+more-1 {
