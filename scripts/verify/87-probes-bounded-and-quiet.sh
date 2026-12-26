@@ -95,7 +95,7 @@ hook_dir="$MDB_VERIFY_BACKUP_DIR/hooks"
 mkdir -p "$hook_dir"
 hook_out="$(
     MDB_ENGINE_NAME=mysql MDB_ENGINE_CLIENT=stub-client MDB_ENGINE_DUMP='stub-client --x'
-    MDB_ENGINE_ROOT_SECRET=unused
+    MDB_ENGINE_ROOT_SECRET=mysql_root_password.txt
     secret() { printf '%s' "$hook_pw"; }
     compress_ext() { printf ''; }
     # The engine's side: record the arguments, then run them with a client that

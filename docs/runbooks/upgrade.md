@@ -111,7 +111,7 @@ MDB_MARIADB_BASE_IMAGE=docker.io/library/mariadb:11.4.13@sha256:1292844148b311e4
 scripts/build mariadb          # localhost/dbpantry-mariadb:11.4, labelled unsupported
 ```
 
-An image built or pulled under the old `ghcr.io/simtabi/` name is not used: build it
+An image built or pulled under the old registry name is not used: build it
 again as above, or tag it `localhost/dbpantry-mariadb:11.4`. Then set the target version, remove the
 override, build it, and upgrade as usual:
 

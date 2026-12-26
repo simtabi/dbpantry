@@ -77,7 +77,7 @@ done < <(git ls-files -z)
 frozen_lines() {
     case "$1" in
         .github/workflows/release.yml) echo 1 ;;          # the header: images on ghcr.io/simtabi are frozen
-        CHANGELOG.md) echo 3 ;;                           # history, and the D-77/D-78 entries
+        CHANGELOG.md) echo 2 ;;                           # the D-77 and D-78 entries
         README.md) echo 1 ;;                              # the images are frozen
         design.md) echo 4 ;;                              # D-02, D-23 and D-77 history, D-78
         docs/guides/kubernetes.md) echo 1 ;;              # nothing falls back to the frozen images
