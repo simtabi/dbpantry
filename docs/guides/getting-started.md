@@ -143,9 +143,20 @@ once and browsers accept every UI without a warning:
 make certs-trust        # dbpantry certs trust; macOS asks for your password
 ```
 
-On Linux, Chrome keeps its own store, which `certs-trust` writes with `certutil`: install
-`libnss3-tools` (Debian, Ubuntu) or `nss-tools` (Fedora, Oracle Linux) first. In Firefox, and in
-Chromium installed as a snap, import `certs/web/root.crt` in the browser's certificate settings.
+On Linux, most browsers read stores of their own, not the system's. `certs-trust` writes them all: Chrome,
+Chromium, Brave, Edge, Vivaldi and Opera, and every profile of Firefox and its forks, from a package, a
+snap or a flatpak. It needs `certutil`, so install `libnss3-tools` (Debian, Ubuntu) or `nss-tools`
+(Fedora, Oracle Linux) first. Three things to know there:
+
+- Start a new browser once before you run it, and run it again after you add a Firefox profile: a store
+  exists only from the first start.
+- Restart a browser that is open, so it reads its store again.
+- A Firefox profile with a primary password locks its store. `certs-trust` names that profile and fails;
+  import `certs/web/root.crt` there in Firefox's certificate settings.
+
+On macOS and Windows, Firefox reads the system's store as Safari, Edge and Chrome do. If it still warns,
+turn on **Settings › Privacy & Security › Certificates › Allow Firefox to automatically trust third-party
+root certificates you install**.
 
 `make certs-untrust` removes it. A deleted home or an old demo leaves its own CA trusted:
 `make certs-list` shows every one this machine trusts, and `make certs-prune` removes those that

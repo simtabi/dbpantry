@@ -207,23 +207,107 @@ trusted_linux() {
     fi
     return 0
 }
-# nss_dbs -- the certificate stores Chrome and Chromium may read on Linux: they
-# use ~/.pki/nssdb when it exists, and the one in the XDG data directory, where
-# a new installation makes it, otherwise (design.md D-150).
+# nss_dbs -- every certificate store a browser on Linux may read (design.md
+# D-150, D-158), one per line. Most of them ignore the system's store.
+#   Chromium and everything built on it: ~/.pki/nssdb when it exists, and the
+#     one in the XDG data directory, where a new installation makes it, otherwise.
+#   Firefox and its forks: one in each profile.
+# A browser from a snap or a flatpak has the same, in a home directory of its own.
 nss_dbs() {
-    local db
-    for db in "$HOME/.pki/nssdb" "${XDG_DATA_HOME:-$HOME/.local/share}/pki/nssdb"; do
-        [[ ! -d "$db" ]] || printf '%s\n' "$db"
-    done
+    local home dir data="${XDG_DATA_HOME:-$HOME/.local/share}" config="${XDG_CONFIG_HOME:-$HOME/.config}"
+    {
+        [[ ! -d "$data/pki/nssdb" ]] || printf '%s\n' "$data/pki/nssdb"
+        for home in "$HOME" "$HOME"/snap/*/current "$HOME"/snap/*/common "$HOME"/.var/app/*; do
+            for dir in "$home/.pki/nssdb" "$home/.local/share/pki/nssdb"; do
+                [[ ! -d "$dir" ]] || printf '%s\n' "$dir"
+            done
+            for dir in "$home"/{.mozilla/firefox,.librewolf,.waterfox,.floorp,.zen}; do
+                firefox_dbs "$dir"
+            done
+            [[ "$home" != "$HOME" ]] || continue
+            [[ ! -d "$home/data/pki/nssdb" ]] || printf '%s\n' "$home/data/pki/nssdb" # a flatpak's XDG_DATA_HOME
+            for dir in "$home"/{.config,config}; do firefox_config_dbs "$dir"; done
+        done
+        firefox_config_dbs "$config"
+    } | awk '!seen[$0]++'
 }
-nss_names() { certutil -d "sql:$1" -L 2>/dev/null | grep -oE '^dbpantry-[A-Za-z0-9_.-]+-web-ca' || true; }
-# chrome_installed SYSROOT -- a browser that reads those stores is installed.
+# firefox_config_dbs CONFIG_DIR -- since Firefox 147 a new installation keeps
+# its profiles in the XDG configuration directory.
+firefox_config_dbs() {
+    local dir
+    for dir in "$1"/{mozilla/firefox,librewolf/librewolf,waterfox,floorp,zen}; do firefox_dbs "$dir"; done
+}
+# firefox_dbs DIR -- the profiles in DIR that have a store, and those its
+# profiles.ini names by a full path because they are kept somewhere else.
+firefox_dbs() {
+    local profile
+    [[ -d "$1" ]] || return 0
+    for profile in "$1"/*/; do
+        [[ ! -f "$profile/cert9.db" ]] || printf '%s\n' "${profile%/}"
+    done
+    [[ -f "$1/profiles.ini" ]] || return 0
+    while IFS= read -r profile; do
+        [[ ! -f "$profile/cert9.db" ]] || printf '%s\n' "${profile%/}"
+    done <<<"$(sed -n 's/\r$//; s/^Path=\(\/.*\)/\1/p' "$1/profiles.ini")"
+}
+# nss_names DIR -- what certutil calls each certificate in it that may be a web
+# CA of ours: the name trust gives it, or the one Firefox gives an import by hand.
+nss_names() {
+    certutil -d "sql:$1" -L 2>/dev/null \
+        | sed -nE 's/^(.*dbpantry.*[^ ]) +[A-Za-z]*,[A-Za-z]*,[A-Za-z]* *$/\1/p' || true
+}
+nss_fp() { certutil -d "sql:$1" -L -n "$2" -a 2>/dev/null | web_ca_line | cut -f1; }
+# nss_trusts DIR FINGERPRINT -- it has that certificate, trusted for websites.
+nss_trusts() {
+    local nick all
+    all="$(certutil -d "sql:$1" -L 2>/dev/null)" || return 1
+    while IFS= read -r nick; do
+        [[ -n "$nick" && "$(nss_fp "$1" "$nick")" == "$2" ]] || continue
+        ! awk -v n="$nick" 'index($0, n) == 1 && $NF ~ /^[A-Za-z]*C/ { found = 1 } END { exit !found }' <<<"$all" || return 0
+    done <<<"$(nss_names "$1")"
+    return 1
+}
+# nss_delete DIR FINGERPRINT -- that certificate, whatever it is called there.
+nss_delete() {
+    local nick
+    while IFS= read -r nick; do
+        [[ -n "$nick" && "$(nss_fp "$1" "$nick")" == "$2" ]] || continue
+        nss_write "$1" -D -n "$nick" || return 1
+    done <<<"$(nss_names "$1")"
+}
+# nss_write DIR ARGS... -- certutil with an empty password file: a Firefox
+# primary password makes it fail here instead of asking for that password.
+nss_write() {
+    local dir="$1"; shift
+    certutil -d "sql:$dir" "$@" -f /dev/null 2>/dev/null
+}
+# chrome_installed SYSROOT -- a browser that reads ~/.pki/nssdb is installed.
 chrome_installed() {
     local b
-    for b in google-chrome google-chrome-stable chromium chromium-browser; do
+    for b in google-chrome google-chrome-stable chromium chromium-browser brave-browser \
+             microsoft-edge microsoft-edge-stable vivaldi vivaldi-stable opera; do
+        # Ubuntu's chromium-browser only starts the snap, which has its own home.
+        [[ "$b" != chromium-browser || ! -x "$1/snap/bin/chromium" ]] || continue
         [[ ! -x "$1/usr/bin/$b" ]] || return 0
     done
     return 1
+}
+# browsers_unstarted SYSROOT STORES -- browsers that make their store on their
+# first start, are installed, and have none in STORES yet.
+browsers_unstarted() {
+    local b id
+    for b in firefox chromium brave opera; do
+        [[ -x "$1/snap/bin/$b" ]] || continue
+        grep -qF "$HOME/snap/$b/" <<<"$2" || printf '%s\n' "$b"
+    done
+    if [[ -x "$1/usr/bin/firefox" && ! -x "$1/snap/bin/firefox" ]]; then
+        grep -qE '/(\.mozilla|mozilla)/firefox/' <<<"$2" || printf 'firefox\n'
+    fi
+    for id in org.mozilla.firefox org.chromium.Chromium com.google.Chrome com.brave.Browser \
+              com.microsoft.Edge com.vivaldi.Vivaldi com.opera.Opera io.gitlab.librewolf-community; do
+        [[ -e "$1/var/lib/flatpak/exports/bin/$id" || -e "$HOME/.local/share/flatpak/exports/bin/$id" ]] || continue
+        grep -qF "$HOME/.var/app/$id/" <<<"$2" || printf '%s\n' "$id"
+    done
 }
 trusted_wsl() {
     # PowerShell, not certutil.exe -store: certutil's labels are translated.
@@ -235,7 +319,7 @@ trusted_wsl() {
 untrust_macos() { security delete-certificate -t -Z "$1" "$HOME/Library/Keychains/login.keychain-db" >/dev/null; }
 untrust_wsl() { certutil.exe -user -delstore Root "$1" >/dev/null; }
 untrust_linux() {
-    local f nick db sys="${MDB_TRUST_SYSROOT:-}"
+    local f db sys="${MDB_TRUST_SYSROOT:-}"
     for f in "$sys"/usr/local/share/ca-certificates/dbpantry-*-web-ca.crt \
              "$sys"/etc/pki/ca-trust/source/anchors/dbpantry-*-web-ca.crt; do
         [[ -f "$f" && "$(web_ca_line <"$f" | cut -f1)" == "$1" ]] || continue
@@ -249,11 +333,7 @@ untrust_linux() {
     if command -v certutil >/dev/null 2>&1; then
         while IFS= read -r db; do
             [[ -n "$db" ]] || continue
-            while IFS= read -r nick; do
-                [[ -n "$nick" ]] || continue
-                [[ "$(certutil -d "sql:$db" -L -n "$nick" -a 2>/dev/null | web_ca_line | cut -f1)" == "$1" ]] || continue
-                certutil -d "sql:$db" -D -n "$nick"
-            done <<<"$(nss_names "$db")"
+            nss_delete "$db" "$1" || store_refused "$db"
         done <<<"$(nss_dbs)"
     fi
 }
@@ -351,7 +431,8 @@ trust_macos() {
 trust_linux() {
     # MDB_TRUST_SYSROOT prefixes the store directories: empty on a real
     # system, a scratch tree in check 92 (or a chroot).
-    local name db dbs dst="" sys="${MDB_TRUST_SYSROOT:-}"
+    local name fp db dbs b failed=0 dst="" sys="${MDB_TRUST_SYSROOT:-}"
+    fp="$(web_fp)"
     name="dbpantry-$(web_project)-web-ca"
     # Debian has the directory without the ca-certificates package too, and the
     # tool is in /usr/sbin, which is not on every user's PATH.
@@ -371,31 +452,51 @@ trust_linux() {
         return 1
     fi
     printf 'system store: %s %s\n' "$([[ "$TRUST" == add ]] && printf added || printf removed)" "$dst"
-    # Chrome and Chromium on Linux read their own store, not the system's.
+    # Most browsers on Linux read stores of their own, not the system's.
     dbs="$(nss_dbs)"
     if [[ "$TRUST" == add ]] && { [[ -n "$dbs" ]] || chrome_installed "$sys"; }; then
         if ! command -v certutil >/dev/null 2>&1; then
-            printf 'Chrome still refuses the pages: it reads its own store, and certutil, which writes it, is not installed.\n' >&2
+            printf 'Browsers still refuse the pages: they read their own stores, and certutil, which writes them, is not installed.\n' >&2
             printf 'Install libnss3-tools (Debian, Ubuntu) or nss-tools (Fedora, Oracle Linux), then run this again.\n' >&2
             return 1
         fi
-        if [[ -z "$dbs" ]]; then
+        if chrome_installed "$sys" && [[ ! -d "$HOME/.pki/nssdb" && ! -d "${XDG_DATA_HOME:-$HOME/.local/share}/pki/nssdb" ]]; then
             # Installed and never started: every version reads this one if it exists.
-            dbs="$HOME/.pki/nssdb"
-            ( umask 077; mkdir -p "$dbs" )
-            certutil -d "sql:$dbs" -N --empty-password
+            ( umask 077; mkdir -p "$HOME/.pki/nssdb" )
+            certutil -d "sql:$HOME/.pki/nssdb" -N --empty-password
+            dbs="$HOME/.pki/nssdb${dbs:+$'\n'$dbs}"
         fi
     fi
     if [[ -n "$dbs" ]] && command -v certutil >/dev/null 2>&1; then
         while IFS= read -r db; do
+            # One store that refuses must not keep the root from the others.
             if [[ "$TRUST" == add ]]; then
-                certutil -d "sql:$db" -A -t "C,," -n "$name" -i "$WEB_DIR/root.crt"
+                if nss_trusts "$db" "$fp"; then
+                    printf 'browser store (%s): already trusted\n' "$db"
+                    continue
+                fi
+                if ! nss_write "$db" -A -t "C,," -n "$name" -i "$WEB_DIR/root.crt"; then
+                    # A locked store takes the certificate and refuses its trust.
+                    nss_write "$db" -D -n "$name" || true
+                    store_refused "$db"; failed=1; continue
+                fi
             else
-                certutil -d "sql:$db" -D -n "$name" 2>/dev/null || true
+                nss_write "$db" -D -n "$name" || true
+                if ! nss_delete "$db" "$fp" || nss_trusts "$db" "$fp"; then store_refused "$db"; failed=1; continue; fi
             fi
             printf 'browser store (%s): updated\n' "$db"
         done <<<"$dbs"
     fi
+    if [[ "$TRUST" == add ]]; then
+        while IFS= read -r b; do
+            [[ -z "$b" ]] || printf '%s has not been started yet, so it has no store to write; start it once, then run this again\n' "$b"
+        done <<<"$(browsers_unstarted "$sys" "$dbs")"
+    fi
+    return "$failed"
+}
+# store_refused DIR -- a Firefox primary password locks its profile's store.
+store_refused() {
+    printf 'browser store (%s): could not write it; add or remove %s in that browser'"'"'s certificate settings\n' "$1" "$WEB_DIR/root.crt" >&2
 }
 trust_wsl() {
     # The browsers are Windows': the current user's Root store, which asks for

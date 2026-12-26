@@ -505,6 +505,12 @@ waiving them.
 - **`make init-prod` and `up` work on a server without `age`.** The backup key is made in the `cli` image
   there, which nothing had built yet, so both stopped. It is now built when needed (check 147, design.md
   D-151).
+- **`dbpantry certs trust` covers every browser on Linux.** Besides Chrome's stores it now writes those of
+  Firefox and its forks, one in each profile, and those of browsers installed as a snap or a flatpak, which
+  have a home directory of their own. `certs untrust`, `list` and `prune` cover them too, a root imported by
+  hand included. A store that
+  refuses, such as a Firefox profile with a primary password, is named and fails the run without stopping
+  the others (check 92, design.md D-158).
 - **`dbpantry certs trust` makes Chrome on Linux accept the UIs.** It missed the store new Chrome versions use
   (`~/.local/share/pki/nssdb`), and skipped the browser silently when `certutil` was not installed, as on
   Ubuntu. It now covers both of Chrome's stores, and fails naming the package when `certutil` is missing

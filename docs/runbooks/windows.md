@@ -92,8 +92,9 @@ before WSL2 is ready. Restart Docker Desktop.
 
 The browser UIs (`https://adminer.db.localhost`) open in a Windows browser too. Run
 `dbpantry.exe certs trust` once: it adds the toolkit's web CA to your Windows user
-certificate store (Windows asks you to confirm), so Edge and Chrome accept the UIs.
-Firefox keeps its own store; import `certs/web/root.crt` there if you use it.
+certificate store (Windows asks you to confirm), so Edge, Chrome and Firefox
+accept the UIs. If Firefox still warns, turn on **Settings › Privacy & Security › Certificates › Allow
+Firefox to automatically trust third-party root certificates you install**, which is on by default.
 
 ## Git Bash and PowerShell
 

@@ -1049,7 +1049,7 @@ Not adopted: extending check 142 to pipes into `head`. Those producers print onc
 - **Chrome does not use the system store there.** It reads `~/.pki/nssdb` when that exists, and otherwise `pki/nssdb` in the XDG data directory (`~/.local/share`), which is where it now makes its store. D-112 wrote the first only. `trust`, `untrust`, `list` and `prune` now cover both.
 - **Installed and never started, Chrome has no store.** `trust` makes `~/.pki/nssdb`, readable by the user only, since older and newer versions both read it.
 - **No `certutil` is a failure.** Ubuntu does not install it, and `trust` skipped the browser without a word. When Chrome or Chromium is installed, or has a store, it now updates the system store, names the package to install and exits non-zero. A machine without them needs no `certutil`.
-- **Not covered:** Firefox, which keeps a store per profile, and Chromium from a snap, which has its own home directory.
+- **Not covered:** Firefox, which keeps a store per profile, and Chromium from a snap, which has its own home directory. D-158 covers both.
 
 **D-151: the backup key builds the image it needs (2026-12-26).** On a host with no `age` and no `cli` image, `make init-prod` turned backup encryption on, said `up` would make the key, and then failed its own `check-env` for want of it. `up` makes the key before anything builds an image, so it stopped there too. Every production server without `age` installed hit this; it was found by the first full live run on such a host.
 
@@ -1087,6 +1087,19 @@ Not adopted: extending check 142 to pipes into `head`. Those producers print onc
 - **Check 162 stops a stack of all of these** and fails on any that had to be killed. Check 15 requires that `make down` leaves no crash recovery behind, and check 72 requires `KILL` wherever a supervisor runs a server.
 
 **D-157: a check never pipes cat into `grep -q` (2026-12-26).** Check 97 failed at random on Ubuntu 26.04, 43 of 120 runs under load, saying a logged call was missing. Its `calls | grep -q` prints the log with `cat`, which there writes again after grep has left at its first match, takes the SIGPIPE, and under `pipefail` turns a found line into a missing one. Check 92 had the same form. Both match a here-string now, and check 118, which already forbade this for container logs and fetched pages, forbids it for `cat` too.
+
+**D-158: trust reaches every browser on Linux (2026-12-26).** D-150 covered Chrome and left Firefox and browsers from a snap out. On an Ubuntu 26.04 desktop, in a throwaway VM, eight browsers refused the UIs before `trust`: Firefox from Mozilla, a snap and a flatpak, Chromium from a snap and a flatpak, Brave from a package and a flatpak, and the LibreWolf flatpak. After D-150's `trust` five of them still did. Only the Chromium and Brave flatpaks read the system's store. All eight now accept them, and refuse them again after `untrust`.
+
+- **Firefox and its forks keep a store in each profile.** `certs` writes every profile that has a `cert9.db`: under `~/.mozilla/firefox`, under `mozilla/firefox` in the XDG configuration directory, where newer versions start, and wherever a `profiles.ini` names by a full path. LibreWolf, Waterfox, Floorp and Zen are found the same way.
+- **A snap or a flatpak has a home directory of its own**, `~/snap/<name>/current` or `common` and `~/.var/app/<id>`. The same places are looked for in each, so a browser nobody listed here is covered too.
+- **Brave, Edge, Vivaldi and Opera read Chrome's store**, so they count as Chrome when `trust` decides whether to make one.
+- **A store that refuses is named and fails the run, after the others are written.** A Firefox primary password locks its profile's store. `certutil` then asks for that password on the terminal, or waits forever, so it is given an empty password file and fails at once. It also leaves the certificate in without its trust, which `trust` takes out again.
+- **A root imported by hand is recognised.** The guides told people to do that, and Firefox names the import its own way. `trust` leaves it alone when it is trusted, and `untrust`, `list` and `prune` find it by its certificate.
+- **A browser never started has no store.** `trust` says to start it once and run again, and does not fail: Ubuntu ships Firefox, and someone who uses only Chrome should not see a failure.
+- **macOS and Windows needed no change.** Firefox reads the system's store there: `security.enterprise_roots.enabled` is on by default, and its code reads the user's keychain trust settings and the Windows user's Root store, which `trust` writes. The guides said to import by hand and are corrected.
+- **Rejected:** Firefox's `policies.json` (`Certificates.Install`). It is one system-wide file another administrator may own, it needs `sudo`, and it marks the browser as managed by an organization.
+
+Relied on: [Chromium's Linux certificate notes](https://chromium.googlesource.com/chromium/src/+/main/docs/linux/cert_management.md), Firefox's [`nsXREDirProvider.cpp`](https://github.com/mozilla-firefox/firefox/blob/main/toolkit/xre/nsXREDirProvider.cpp), [`EnterpriseRoots.cpp`](https://github.com/mozilla-firefox/firefox/blob/main/security/manager/ssl/EnterpriseRoots.cpp) and [`StaticPrefList.yaml`](https://github.com/mozilla-firefox/firefox/blob/main/modules/libpref/init/StaticPrefList.yaml), and [mkcert's NSS store list](https://github.com/FiloSottile/mkcert/blob/master/truststore_nss.go).
 
 ## 8. arm64 deliverability
 
