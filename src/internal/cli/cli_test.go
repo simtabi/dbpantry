@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -17,7 +18,9 @@ func run(t *testing.T, args ...string) (int, string, string) {
 	}
 	var out, errb bytes.Buffer
 	environ := func() []string {
-		return []string{"DBPANTRY_DIR=" + root, "MDB_ENV_FILE=" + filepath.Join(root, ".env.example")}
+		// PATH, because the scripts start with `env bash`, and the env of some
+		// Linux systems (uutils, on Ubuntu 26.04) finds nothing without one.
+		return []string{"PATH=" + os.Getenv("PATH"), "DBPANTRY_DIR=" + root, "MDB_ENV_FILE=" + filepath.Join(root, ".env.example")}
 	}
 	code := Execute(context.Background(), args, &out, &errb, environ)
 	return code, out.String(), errb.String()
