@@ -25,7 +25,7 @@ _MYSQL_AS_ROOT='IFS= read -r MYSQL_PWD; export MYSQL_PWD; exec "$@"'
 _mysql_as_root() {
     local client="$1" hargs=() a; shift
     while IFS= read -r a; do [ -n "$a" ] && hargs+=("$a"); done < <(_mysql_host_args)
-    engine_exec "$MDB_ENGINE_NAME" sh -c "$_MYSQL_AS_ROOT" sh "$client" ${hargs[@]+"${hargs[@]}"} -uroot "$@"
+    engine_exec "$MDB_ENGINE_NAME" sh -c "$_MYSQL_AS_ROOT" sh "$client" ${hargs[@]+"${hargs[@]}"} "-uroot" "$@"
 }
 
 _mysql_client() {
