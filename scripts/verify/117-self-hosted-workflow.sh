@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# verify: the self-hosted workflow is opt-in through RUNS_ON (simtabi/ci-vm's switch), never runs a fork's pull request, and keeps a read-only token and a timeout on every job (no container)
+# verify: the self-hosted workflow is opt-in through RUNS_ON (the switch), never runs a fork's pull request, and keeps a read-only token and a timeout on every job (no container)
 # tags: ci fast
 # phase: 1
 
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 # .github/workflows/self-hosted.yml sends jobs to a runner on the owner's Mac,
-# started by simtabi/ci-vm (design.md D-132). dbpantry is public, so a fork's
+# the switch below turns on (design.md D-132). dbpantry is public, so a fork's
 # pull request must never reach it: its code would run there. Each job
-# therefore carries the same guard: the RUNS_ON variable, ci-vm's documented
+# therefore carries the same guard: the RUNS_ON variable, the documented
 # switch, opts the repository in and names the labels, and a pull request runs
 # only when its head is this repository.
 
@@ -45,4 +45,4 @@ for other in .github/workflows/*.yml; do
     grep -qE 'self-hosted|vars\.RUNS_ON' "$other" && vfail "$other targets a self-hosted runner (self-hosted or vars.RUNS_ON); keep them in $wf, under its guard"
 done
 (( guarded >= 1 )) || vfail "no job in $wf runs on fromJSON(vars.RUNS_ON); the guard inspected nothing"
-vinfo "$wf: $guarded of $jobs job(s) on ci-vm's runners, each opt-in through RUNS_ON and closed to forks; read-only token, timeouts set"
+vinfo "$wf: $guarded of $jobs job(s) on a self-hosted runner, each opt-in through RUNS_ON and closed to forks; read-only token, timeouts set"
