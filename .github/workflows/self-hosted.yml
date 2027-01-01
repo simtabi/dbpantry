@@ -1,10 +1,11 @@
 name: Self-hosted
 
-# The acceptance harness on a self-hosted arm64 runner in a VMPal VM, started
-# by simtabi/ci-vm (design.md D-132). Nothing here runs until the owner sets
-# the repository or org variable RUNS_ON, ci-vm's switch, to the runner labels
-# (by default ["self-hosted","linux","arm64","ci-vm"]), and a fork's pull
-# request never reaches the runner: its code would run on the owner's machine.
+# The acceptance harness on a self-hosted arm64 runner (design.md D-132).
+# Nothing here runs until the owner sets the repository or org variable RUNS_ON
+# to a runner's labels, such as ["self-hosted","linux","arm64"], and a fork's
+# pull request never reaches the runner: its code would run on the owner's
+# machine. probaci runners (simtabi/probaci) serves private repositories only,
+# so while this repository is public it starts no runner for it.
 # ci.yml stays the hosted gate; this is the same harness on minutes that are
 # not billed.
 
@@ -40,8 +41,8 @@ jobs:
           go-version-file: src/go.mod
           cache-dependency-path: src/go.sum
 
-      # The ci-vm VM provides docker, make, jq and shellcheck; fail here rather than skip
-      # checks without them.
+      # The runner has to provide docker, make, jq and shellcheck; fail here rather than
+      # skip checks without them.
       - name: Confirm the runner's tools
         run: |
           docker info

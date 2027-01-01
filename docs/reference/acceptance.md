@@ -131,7 +131,7 @@ so a green `make verify` is the criteria being met rather than a proxy for it.
 | Build-go-tool retries every step that reaches the network (clone, module fetches) three times before it fails the image build | `104-go-tool-retry` |
 | No MySQL-family file setting points into /dev, so the official entrypoint never chowns /dev (no container) | `115-mysql-family-no-dev-paths` |
 | An engine that runs its upstream image reads its root password from a file it can open as its own user (0644, mounted as a Compose secret), and an older 0600 file is healed on up (scratch home, nothing booted) | `116-upstream-image-secret` |
-| The self-hosted workflow is opt-in through RUNS_ON (simtabi/ci-vm's switch), never runs a fork's pull request, and keeps a read-only token and a timeout on every job (no container) | `117-self-hosted-workflow` |
+| The self-hosted workflow is opt-in through RUNS_ON (the switch), never runs a fork's pull request, and keeps a read-only token and a timeout on every job (no container) | `117-self-hosted-workflow` |
 | No check pipes a container's logs, a file it prints with cat, or a page it fetched with curl, into an early-exiting grep, which under pipefail reads a found line as missing (no container) | `118-no-early-exit-log-grep` |
 | `MDB_BACKEND=<backend> make init` writes the backend into the new .env, and a plain init leaves the template's default (no container) | `119-init-keeps-backend` |
 | Scripts/pitr itself recovers a MySQL and a MariaDB database to a binary-log coordinate on a scratch stack, with the root password never on a command line (scratch stack) | `120-pitr-script-mysql` |
